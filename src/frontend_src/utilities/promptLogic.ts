@@ -27,7 +27,7 @@ ActiveToolActions,
 PendingToolAction,
 LanguageModel,
 messageType,
-charactersuppressionType,
+characterSuppressionType,
 } from '../types';
 import type { ModelTemplate } from '../dictionaries/modelTemplates';
 import type { OpenAIMessage } from '../services/ProviderCacheStrategy';
@@ -1007,7 +1007,7 @@ numberOfMessagesByParticipant: number;
 delimiters: PromptDelimiters;
 allRawInteractionDataShells?: RawInteractionData[];
 /** Active suppression probabilities (0–1) read from the character's latest message. */
-characterSuppressions?: Record<charactersuppressionType, number | undefined>;
+characterSuppressions?: Partial<Record<characterSuppressionType, number>>;
 }
 function selectModelSummary(msg: TextMessage | ToolMessage, modelId: string): string {
 if ('modelTextSummaries' in msg && msg.modelTextSummaries?.[modelId]) {

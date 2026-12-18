@@ -649,6 +649,7 @@ export interface Character extends ObjectData {
   contextSensitivity: number;
   maximumActionStamina: number;
   actionStaminaRegenerationRate: number // Stamina per second. Default is 0.03 stamina per second.
+  characterSuppressions?: Partial<Record<characterSuppressionType, number>>;
   languageModelTokenSampler?: TokenSampler | undefined;
   textToSpeechModelTokenSampler?: TokenSampler | undefined;
   stopPatterns?: StopPattern[];
@@ -698,6 +699,7 @@ export interface RawCharacter extends RawData {
   memoryRetentionWeight: number;
   contextSensitivity: number;
   maximumActionStamina: number;
+  characterSuppressions?: Partial<Record<characterSuppressionType, number>>;
   actionStaminaRegenerationRate: number // Stamina per second. Default is 0.03 stamina per second.
   languageModelTokenSamplerId?: string | undefined;
   textToSpeechModelTokenSamplerId?: string | undefined;
@@ -809,9 +811,9 @@ export interface BaseMessage {
   inventory?: Inventory,
   physicalKeyIds?: string[]; // Physical Key Ids currently held by the character at this message node.
   remoteKeyIds?: string[]; // Remote Key Ids currently held by the character at this message node.
-  characterClothingWearingStatuses: Record<string, boolean>
+  characterClothingWearingStatuses?: Record<string, boolean>
   mindControlPrompts?: Record<string, string[]>; // Controller character Ids -> An array of commands from the controller.
-  characterSuppressions?: Record<characterSuppressionType, number | undefined> // Convert zero to undefined to reduce wasting of space.
+  characterSuppressions?: Partial<Record<characterSuppressionType, number>>; // Convert zero to undefined to reduce wasting of space.
   unconsciousDuration?: number; // The number of turns for the character to be unconscious (unable to participate in conversation and action turns). Undefined (Do not use zero) -> The character is conscious.
   isPresent?: boolean;
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.
@@ -883,9 +885,9 @@ export interface RawBaseMessage {
   inventory?: Inventory,
   physicalKeyIds?: string[]; // Physical Key Ids currently held by the character at this message node.
   remoteKeyIds?: string[]; // Remote Key Ids currently held by the character at this message node.
-  characterClothingWearingStatuses: Record<string, boolean>
+  characterClothingWearingStatuses?: Record<string, boolean>
   mindControlPrompts?: Record<string, string[]>; // Controller character Ids -> An array of commands from the controller.
-  characterSuppressions?: Record<characterSuppressionType, number | undefined> // Convert zero to undefined to reduce wasting of space.
+  characterSuppressions?: Partial<Record<characterSuppressionType, number>>; // Convert zero to undefined to reduce wasting of space.
   unconsciousDuration?: number; // The number of turns for the character to be unconscious (unable to participate in conversation and action turns). Value of zero -> Triggers a message that the character just woke up and allow the character to interact with the world again. Undefined (the undefined value must be set on the next turn by the time character encounter zero) -> The character is conscious.
   isPresent?: boolean;
   isConverged?: boolean; // Because when traversing the messages in reverse at convergence, it would take the wrong path as it does not see it made that jump.

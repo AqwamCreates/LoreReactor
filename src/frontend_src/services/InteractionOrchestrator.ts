@@ -691,9 +691,8 @@ export async function runTurnSequence(
                             ...(newLastEntry.remoteKeyIds !== undefined ? { remoteKeyIds: [...newLastEntry.remoteKeyIds] } : {}),
                             inventory: newLastEntry.inventory ? { ...newLastEntry.inventory } : undefined,
                             activeToolActions: newLastEntry.activeToolActions ? { ...newLastEntry.activeToolActions } : undefined,
-                            characterClothingWearingStatuses: {
-                                ...(newLastEntry.characterClothingWearingStatuses ?? {}),
-                            },
+                            characterClothingWearingStatuses: newLastEntry?.characterClothingWearingStatuses && {...(newLastEntry?.characterClothingWearingStatuses)},
+                            characterSuppressions: newLastEntry?.characterSuppressions && {...(newLastEntry.characterSuppressions)},
                             currentTools: {
                                 ...(newLastEntry.currentTools ?? resolveInitialCurrentTools(speaker, resultData.profile)),
                             },

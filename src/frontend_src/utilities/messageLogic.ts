@@ -390,6 +390,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
                 character: { ...msg.character },
                 ...(msg.characterAppearance ? { characterAppearance: { ...msg.characterAppearance } } : {}),
                 ...(clonedMindControl ? { mindControlPrompts: clonedMindControl } : {}),
+                ...(msg.characterSuppressions ? { characterSuppressions: { ...msg.characterSuppressions } } : {}),
                 ...(msg.unconsciousDuration !== undefined ? { unconsciousDuration: msg.unconsciousDuration } : {}),
                 ...(msg.physicalKeyIds ? { physicalKeyIds: [...msg.physicalKeyIds] } : {}),
                 ...(msg.remoteKeyIds ? { remoteKeyIds: [...msg.remoteKeyIds] } : {}),
@@ -498,6 +499,7 @@ export interface CreateMessageOptions {
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     characterAppearance?: Character;
     mindControlPrompts?: Record<string, string[]>;
+    characterSuppressions?: Record<string, number | undefined>;
     unconsciousDuration?: number;
     clothingWearingStatuses?: Record<string, boolean>;
     physicalKeyIds?: string[];
@@ -571,6 +573,14 @@ export function createMessage(character: Character, options?: CreateMessageOptio
             ? cloneMindControlPrompts(options.mindControlPrompts)
             : cloneMindControlPrompts(prev?.mindControlPrompts);
 
+    // ─── STRICT SUPPRESSION INHERITANCE ─────────────────────────────────────
+    const characterSuppressions =
+        options !== undefined && 'characterSuppressions' in options
+            ? options.characterSuppressions
+            : (prev?.characterSuppressions
+                ? { ...prev.characterSuppressions }
+                : (character.characterSuppressions ? { ...character.characterSuppressions } : undefined));
+
     const unconsciousDuration =
         options !== undefined && 'unconsciousDuration' in options
             ? options.unconsciousDuration
@@ -615,6 +625,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ...(timelineId !== undefined ? { timelineId } : {}),
         ...(characterAppearance ? { characterAppearance } : {}),
         ...(mindControlPrompts ? { mindControlPrompts } : {}),
+        ...(characterSuppressions && Object.keys(characterSuppressions).length > 0 ? { characterSuppressions: characterSuppressions as any } : {}),
         ...(unconsciousDuration !== undefined ? { unconsciousDuration } : {}),
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
         remainingChatStamina,
