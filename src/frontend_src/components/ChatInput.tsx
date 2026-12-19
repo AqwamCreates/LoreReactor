@@ -42,13 +42,6 @@ interface ChatInputProps {
     onOpenProfiles?: () => void;
 }
 
-const SUPPRESSION_TOOLS = [
-    { name: 'knowledge_suppression', icon: '📚', label: 'Knowledge' },
-    { name: 'memory_suppression', icon: '🧠', label: 'Memory' },
-    { name: 'history_suppression', icon: '🕰️', label: 'History' },
-    { name: 'identity_suppression', icon: '🎭', label: 'Identity' },
-];
-
 export function ChatInput({
     viewMode,
     inputText, setInputText, pendingFiles, setPendingFiles,
@@ -87,12 +80,6 @@ export function ChatInput({
             }
         }
         requestAnimationFrame(() => { if (fileInputRef.current) fileInputRef.current.value = ''; });
-    };
-
-    const handleSuppressionClick = (toolName: string) => {
-        setInputText(prev => prev + (prev && !prev.endsWith(' ') ? ' ' : '') + `/${toolName} `);
-        setShowSuppressionMenu(false);
-        textareaRef.current?.focus();
     };
 
     const hasSendableInput = isVideoChat
