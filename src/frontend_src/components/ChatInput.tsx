@@ -1,6 +1,6 @@
 // src/frontend_src/components/ChatInput.tsx
 
-import React, { useState } from 'react';
+import type React from 'react';
 import type { LanguageModelStrategy, InteractionData, Character, viewMode } from '../types';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useSlashAutocomplete } from '../hooks/useSlashAutocomplete';
