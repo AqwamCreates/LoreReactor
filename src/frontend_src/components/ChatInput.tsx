@@ -67,7 +67,6 @@ export function ChatInput({
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const isBottomUiHidden = useUIStore(s => s.isBottomUiHidden);
     const showStopButton = isLoading || isNarrating;
-    const [showSuppressionMenu, setShowSuppressionMenu] = useState(false);
 
     const handleFilesDropped = (droppedFiles: File[]) => {
         if (isLoading || !isModelReady || isBottomUiHidden) return;
