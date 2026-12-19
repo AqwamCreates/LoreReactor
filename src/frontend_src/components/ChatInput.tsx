@@ -1,6 +1,6 @@
 // src/frontend_src/components/ChatInput.tsx
 
-import type React from 'react';
+import React, { useState } from 'react';
 import type { LanguageModelStrategy, InteractionData, Character, viewMode } from '../types';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useSlashAutocomplete } from '../hooks/useSlashAutocomplete';
@@ -42,6 +42,13 @@ interface ChatInputProps {
     onOpenProfiles?: () => void;
 }
 
+const SUPPRESSION_TOOLS = [
+    { name: 'knowledge_suppression', icon: '📚', label: 'Knowledge' },
+    { name: 'memory_suppression', icon: '🧠', label: 'Memory' },
+    { name: 'history_suppression', icon: '🕰️', label: 'History' },
+    { name: 'identity_suppression', icon: '🎭', label: 'Identity' },
+];
+
 export function ChatInput({
     viewMode,
     inputText, setInputText, pendingFiles, setPendingFiles,
@@ -60,6 +67,7 @@ export function ChatInput({
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const isBottomUiHidden = useUIStore(s => s.isBottomUiHidden);
     const showStopButton = isLoading || isNarrating;
+    const [showSuppressionMenu, setShowSuppressionMenu] = useState(false);
 
     const handleFilesDropped = (droppedFiles: File[]) => {
         if (isLoading || !isModelReady || isBottomUiHidden) return;
@@ -80,6 +88,12 @@ export function ChatInput({
             }
         }
         requestAnimationFrame(() => { if (fileInputRef.current) fileInputRef.current.value = ''; });
+    };
+
+    const handleSuppressionClick = (toolName: string) => {
+        setInputText(prev => prev + (prev && !prev.endsWith(' ') ? ' ' : '') + `/${toolName} `);
+        setShowSuppressionMenu(false);
+        textareaRef.current?.focus();
     };
 
     const hasSendableInput = isVideoChat
@@ -212,6 +226,7 @@ export function ChatInput({
                     📎
                 </button>
                 <input ref={fileInputRef} type="file" multiple hidden onChange={handleInternalFileSelected} />
+                
                 <button
                     type="button"
                     onClick={onToggleMicrophone}
@@ -221,6 +236,68 @@ export function ChatInput({
                 >
                     {micIcon}
                 </button>
+
+                {/* ─── Suppression Tools Dropdown ─── */}
+                <div style={{ position: 'relative' }}>
+                    <button
+                        type="button"
+                        onClick={() => setShowSuppressionMenu(prev => !prev)}
+                        className="attach-button toolbar-button"
+                        title="Suppression Tools (Amnesia / Memory Loss)"
+                    >
+                        📉
+                    </button>
+                    {showSuppressionMenu && (
+                        <div 
+                            className="suppression-menu" 
+                            style={{ 
+                                position: 'absolute', 
+                                bottom: '100%', 
+                                left: '50%', 
+                                transform: 'translateX(-50%)', 
+                                background: 'var(--bg, #222)', 
+                                border: '1px solid var(--border, #444)', 
+                                borderRadius: '8px', 
+                                padding: '8px', 
+                                display: 'flex', 
+                                gap: '8px', 
+                                zIndex: 10,
+                                marginBottom: '8px',
+                                boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
+                            }}
+                        >
+                            {SUPPRESSION_TOOLS.map(tool => (
+                                <button
+                                    key={tool.name}
+                                    type="button"
+                                    onClick={() => handleSuppressionClick(tool.name)}
+                                    className="suppression-menu-item"
+                                    title={`${tool.label} Suppression`}
+                                    style={{ 
+                                        background: 'var(--social-bg, #333)', 
+                                        border: '1px solid var(--border, #444)', 
+                                        borderRadius: '6px', 
+                                        cursor: 'pointer', 
+                                        fontSize: '1.2rem', 
+                                        padding: '8px', 
+                                        display: 'flex', 
+                                        flexDirection: 'column', 
+                                        alignItems: 'center', 
+                                        gap: '4px', 
+                                        minWidth: '60px',
+                                        transition: 'background 0.2s'
+                                    }}
+                                    onMouseEnter={e => (e.currentTarget.style.background = 'var(--accent-bg, #444)')}
+                                    onMouseLeave={e => (e.currentTarget.style.background = 'var(--social-bg, #333)')}
+                                >
+                                    <span>{tool.icon}</span>
+                                    <span style={{ fontSize: '0.7rem', opacity: 0.8, whiteSpace: 'nowrap' }}>{tool.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
                 {!isVideoChat && (
                     <textarea
                         ref={textareaRef}

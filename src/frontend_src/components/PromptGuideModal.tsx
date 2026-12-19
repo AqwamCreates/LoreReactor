@@ -497,8 +497,8 @@ const DIRECTORY_ITEMS = [
 
     // Operators
     { key: 'prefix{{key}}suffix', desc: 'External Affixes. Any letters, numbers, hyphens, or apostrophes attached directly outside the braces (without spaces) are applied to EVERY item in the resolved array. E.g., `{{characters}}-sama` -> `Aqwam-sama and Alice-sama`.', cat: 'Operators' },
-    { key: '>', desc: 'List formatting operator. Placed at the very end of any array variable to output a Markdown bullet list instead of inline text (e.g., {{characters>}}, {{tools[0:3]>}}).', cat: 'Operators' },
-    { key: '[start:end]', desc: 'Slice operator. Extracts a range of elements (e.g., {{characters[0:2]}}, {{tools[1:]}}).', cat: 'Operators' },
+    { key: '>', desc: 'List formatting operator. Placed at the very end of any array variable to output a Markdown bullet list instead of inline text (e.g., {{characters>}}, {{tools[1:3]>}}).', cat: 'Operators' },
+    { key: '[start:end]', desc: 'Slice operator (1-indexed). Extracts a range of elements (e.g., {{characters[1:2]}}, {{tools[2:]}}).', cat: 'Operators' },
     { key: '#', desc: 'Count operator. Returns the length/count of items instead of the content (e.g., {{chatHistory#}}).', cat: 'Operators' },
     { key: '!', desc: 'Exclusion operator. Returns everything EXCEPT the specified slice (e.g., {{tools[2:]!}}).', cat: 'Operators' },
     { key: '- / +', desc: 'Scope suffixes. "-" restricts to co-located or reachable; "+" forces all session entities (e.g., {{characters-}}, {{locations+>}}).', cat: 'Operators' },
@@ -551,7 +551,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
     const [activeTab, setActiveTab] = useState<GuideTabId>('basics');
 
     const [playgroundInput, setPlaygroundInput] = useState(
-        "I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n{{silentStart}}This action is visible in chat, but never narrated by TTS.{{silentEnd}}\n{{hideStart}}This inner thought is collapsible in UI and hidden from other characters.{{hideEnd}}\n\nDolt-{{protagonists}}'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}"
+        "I am {{character?2}}.\nI bow to {{characters-[1:2]?2}}-sama.\n{{silentStart}}This action is visible in chat, but never narrated by TTS.{{silentEnd}}\n{{hideStart}}This inner thought is collapsible in UI and hidden from other characters.{{hideEnd}}\n\nDolt-{{protagonists}}'s inventory:\n{{inventory}}\n\nAll session characters:\n{{characters+?2>}}\n\nReachable locations:\n{{locations->}}"
     );
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -706,21 +706,21 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
 
                             <span className="editor-section-title" style={{ marginTop: '20px' }}>List Mode <code>&gt;</code> (Final Formatting Operator)</span>
                             {renderComparison(
-                                '{{characters[0:2]}}',
-                                resolveTemplate('{{characters[0:2]}}', mockTemplateContext, mockDelimiters),
+                                '{{characters[1:2]}}',
+                                resolveTemplate('{{characters[1:2]}}', mockTemplateContext, mockDelimiters),
                                 'Without > : Array defaults to clean inline comma-separated prose.'
                             )}
                             {renderComparison(
-                                '{{characters[0:2]>}}',
-                                resolveTemplate('{{characters[0:2]>}}', mockTemplateContext, mockDelimiters),
+                                '{{characters[1:2]>}}',
+                                resolveTemplate('{{characters[1:2]>}}', mockTemplateContext, mockDelimiters),
                                 'With > : Appended at the end to format the selected slice as a Markdown list.'
                             )}
 
-                            <span className="editor-section-title" style={{ marginTop: '20px' }}>Slicing <code>[start:end]</code></span>
+                            <span className="editor-section-title" style={{ marginTop: '20px' }}>Slicing <code>[start:end]</code> (1-Indexed)</span>
                             {renderComparison(
-                                '{{tools[0:3]}}',
-                                resolveTemplate('{{tools[0:3]}}', mockTemplateContext, mockDelimiters),
-                                'Extracts elements from index 0 up to but not including 3.'
+                                '{{tools[1:3]}}',
+                                resolveTemplate('{{tools[1:3]}}', mockTemplateContext, mockDelimiters),
+                                'Extracts elements from index 1 up to and including 3 (the first 3 tools).'
                             )}
                             {renderComparison(
                                 '{{characters[-2:]}}',
@@ -758,8 +758,8 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                 'Prefix: Prepends "Dolt-" to all protagonists.'
                             )}
                             {renderComparison(
-                                "{{characters[0:2]}}'s",
-                                resolveTemplate("{{characters[0:2]}}'s", mockTemplateContext, mockDelimiters),
+                                "{{characters[1:2]}}'s",
+                                resolveTemplate("{{characters[1:2]}}'s", mockTemplateContext, mockDelimiters),
                                 "Possessive Suffix: The 's is placed outside the braces, applying cleanly to the sliced array."
                             )}
                             {renderComparison(
@@ -897,10 +897,10 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                     <pre
                                         className="entity-raw-pre"
                                         style={{ margin: '8px 0 0 0', background: 'var(--bg)' }}
-                                        onClick={() => copyToClipboard('{{characterTags[0:3]%all*?2>}}')}
+                                        onClick={() => copyToClipboard('{{characterTags[1:3]%all*?2>}}')}
                                         title="Click to copy"
                                     >
-                                        {'{{characterTags[0:3]%all*?2>}}'}
+                                        {'{{characterTags[1:3]%all*?2>}}'}
                                     </pre>
                                     <span style={{ fontSize: '0.75rem', opacity: 0.9, marginTop: '8px', display: 'block' }}>
                                         Takes the first 3 tags, forces 'all' scope, forces 'static' insertion, reveals up to 2 oldest known names per character, and formats as a Markdown bullet list with <code>&gt;</code> at the end.
@@ -924,7 +924,7 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                                     className="editor-textarea"
                                     value={playgroundInput}
                                     onChange={e => setPlaygroundInput(e.target.value)}
-                                    placeholder={'e.g., I am {{character?2}}.\nI bow to {{characters-[1:3]?2}}-sama.\n\nAll session characters:\n{{characters+?2>}}'}
+                                    placeholder={'e.g., I am {{character?2}}.\nI bow to {{characters-[1:2]?2}}-sama.\n\nAll session characters:\n{{characters+?2>}}'}
                                     style={{ fontFamily: 'monospace', minHeight: '120px', textAlign: 'left' }}
                                 />
                             </div>
