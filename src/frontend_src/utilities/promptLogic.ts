@@ -4524,12 +4524,6 @@ export async function createChatHistoryArray(
                 (p.msg as ChatMessage).toolExecutionResults,
                 false
             );
-            // Strip any invisible tags that were introduced by the tool results
-            historyText = sanitizeInvisibleSyntax(historyText);
-        } else {
-            // For self messages, keep think tokens and imperceptible thoughts, 
-            // but strip invisible tags that might have leaked from tool results.
-            historyText = sanitizeInvisibleSyntax(historyText);
         }
 
         const replacedText = resolveInnerText(historyText, ctx, ctx.delimiters);
@@ -5542,7 +5536,7 @@ export async function prepareTurnPromptSnapshot(
     }
 
     if (foundNewer && olderCount > 0 && newerCount < olderCount) {
-        mindControlReleaseNudgeText = 'I feel like myself again after acting inconsistently to my identity.';
+        mindControlReleaseNudgeText = 'Analyze if your past actions are inconsistent to your current identity.';
     }
 
     const mindControlPromptsText = excludedSet.has('Mind Control Prompts')
