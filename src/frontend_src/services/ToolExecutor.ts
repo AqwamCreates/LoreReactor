@@ -8,6 +8,7 @@ import { isEntityActiveWithCache, type TriggerEvaluationContext, type Combinatio
 import {
     getUniversalMessageFilterFlags,
     type EphemeralVisualAttachment,
+    getFullDisplayName,
 } from '../utilities/promptLogic';
 import {
     getActiveFiles,
@@ -1851,6 +1852,26 @@ function resolveCharacterInstance(
     };
 }
 
+function getActorPerspectiveName(
+    actor: Character,
+    actorTimelineId: number | undefined,
+    target: Character,
+    targetTimelineId: number | undefined,
+    interactionData: InteractionData
+): string {
+    const actorLatestMsg = findLatestMessage(interactionData, actor, undefined, actorTimelineId)?.message;
+    const knownNames = actorLatestMsg?.knownCharacterNames ?? {};
+    return getFullDisplayName(
+        target,
+        interactionData.participants || [],
+        knownNames,
+        actor.id,
+        targetTimelineId,
+        actorTimelineId,
+        interactionData
+    );
+}
+
 function listSessionCharacterInstances(interactionData: InteractionData): Array<{
     character_id: string;
     name: string;
@@ -2380,7 +2401,7 @@ function executeWhisper(args: string, nextMessage: BaseMessage, interactionData:
             if (!validTargetIds.includes(targetKey)) {
                 validTargetIds.push(targetKey);
             }
-            validTargetNames.push(targetInst.displayName);
+            validTargetNames.push(getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData));
         }
     }
     if (validTargetIds.length === 0) {
@@ -2990,7 +3011,7 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
             return { toolType: 'transport', args, text: '', displayReplacement: '' };
         }
         const passengerSuffix = validPassengers.length > 0
-            ? ` with ${validPassengers.map(p => p.displayName).join(', ')}`
+            ? ` with ${validPassengers.map(p => getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, p.character, p.timelineId, interactionData)).join(', ')}`
             : '';
         return {
             toolType: 'transport',
@@ -3503,7 +3524,7 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetInst = resolveCharacterInstance(targetQuery, interactionData);
         if (!targetInst) return { toolType: 'trade', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
-        if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target "${targetInst.displayName}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+        if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         const targetInv: Inventory = targetLatest.message.inventory ? { ...targetLatest.message.inventory } : {};
         const myQty = typeof myInv[item] === 'number' ? (myInv[item] as number) : 0;
         if (myQty < qty) return { toolType: 'trade', args, text: `[Error: Not enough "${item}". Have ${myQty}, need ${qty}]`, displayReplacement: '[Error: Lacks items]' };
@@ -3511,7 +3532,8 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         targetInv[item] = (typeof targetInv[item] === 'number' ? (targetInv[item] as number) : 0) + qty;
         nextMessage.inventory = myInv;
         targetLatest.message.inventory = targetInv;
-        return { toolType: 'trade', args, text: `Gave ${qty}x "${item}" to ${targetInst.displayName}.`, displayReplacement: `[🤝 Gave ${qty}x ${item} to ${targetInst.displayName}]` };
+        const targetName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
+        return { toolType: 'trade', args, text: `Gave ${qty}x "${item}" to ${targetName}.`, displayReplacement: `[🤝 Gave ${qty}x ${item} to ${targetName}]` };
     }
 
     if (action === 'take') {
@@ -3524,15 +3546,16 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         const targetInst = resolveCharacterInstance(targetQuery, interactionData);
         if (!targetInst) return { toolType: 'trade', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
-        if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target "${targetInst.displayName}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+        if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         const targetInv: Inventory = targetLatest.message.inventory ? { ...targetLatest.message.inventory } : {};
         const theirQty = typeof targetInv[item] === 'number' ? (targetInv[item] as number) : 0;
-        if (theirQty < qty) return { toolType: 'trade', args, text: `[Error: ${targetInst.displayName} only has ${theirQty}x "${item}"]`, displayReplacement: '[Error: Target lacks items]' };
+        if (theirQty < qty) return { toolType: 'trade', args, text: `[Error: Target only has ${theirQty}x "${item}"]`, displayReplacement: '[Error: Target lacks items]' };
         if (theirQty <= qty) delete targetInv[item]; else targetInv[item] = theirQty - qty;
         myInv[item] = (typeof myInv[item] === 'number' ? (myInv[item] as number) : 0) + qty;
         nextMessage.inventory = myInv;
         targetLatest.message.inventory = targetInv;
-        return { toolType: 'trade', args, text: `Took ${qty}x "${item}" from ${targetInst.displayName}.`, displayReplacement: `[🤝 Took ${qty}x ${item} from ${targetInst.displayName}]` };
+        const targetName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
+        return { toolType: 'trade', args, text: `Took ${qty}x "${item}" from ${targetName}.`, displayReplacement: `[🤝 Took ${qty}x ${item} from ${targetName}]` };
     }
 
     if (action === 'offer') {
@@ -3556,7 +3579,8 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         offers.push(newOffer);
         activeActions.tradeOffers = offers;
         nextMessage.activeToolActions = activeActions;
-        return { toolType: 'trade', args, text: `Offered trade [${offerId}] to ${targetInst.displayName} (Give: ${JSON.stringify(giveItems)}, Take: ${JSON.stringify(takeItems)}).`, displayReplacement: `[🤝 Offered trade to ${targetInst.displayName}]` };
+        const targetName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
+        return { toolType: 'trade', args, text: `Offered trade [${offerId}] to ${targetName} (Give: ${JSON.stringify(giveItems)}, Take: ${JSON.stringify(takeItems)}).`, displayReplacement: `[🤝 Offered trade to ${targetName}]` };
     }
 
     if (action === 'list_offers') {
@@ -3616,7 +3640,8 @@ function executeInvite(args: string, nextMessage: BaseMessage, interactionData: 
             characterName: targetInst.displayName,
         },
     });
-    return { toolType: 'invite', args, text: `Invited ${targetInst.displayName}.`, displayReplacement: `[📨 Invited ${targetInst.displayName}]` };
+    const targetName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
+    return { toolType: 'invite', args, text: `Invited ${targetName}.`, displayReplacement: `[📨 Invited ${targetName}]` };
 }
 
 // ─── Kick ───────────────────────────────────────────────────────────────────────
@@ -3661,7 +3686,7 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
         return { toolType: 'kick', args, text: `[Error: Character "${targetQuery}" is not in this location to be kicked]`, displayReplacement: '[Error: Target not here]' };
     }
     const targetInstanceId = formatCharacterInstanceId(matchingCoLocated.character.id, matchingCoLocated.timelineId);
-    const targetDisplayName = formatCharacterInstanceName(matchingCoLocated.character.name, matchingCoLocated.timelineId);
+    const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, matchingCoLocated.character, matchingCoLocated.timelineId, interactionData);
     const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, selfTimelineId);
     if (reachable.length === 0) {
         return { toolType: 'kick', args, text: `[Error: Cannot kick ${targetDisplayName}- there are no accessible exits from ${currentLocation.name}]`, displayReplacement: '[Error: No exits]' };
@@ -3772,7 +3797,9 @@ function executeMindReader(args: string, _nextMessage: BaseMessage, interactionD
     if (!targetInst) {
         return { toolType: 'mind_reader', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[❌ Target not found]' };
     }
-    const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+    const { character: targetChar, timelineId: targetTimelineId } = targetInst;
+    const targetDisplayName = getActorPerspectiveName(_nextMessage.character, _nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
+    
     const history = getGlobalMessageHistory(interactionData);
     const targetMessages = history.filter(
         m =>
@@ -3853,7 +3880,8 @@ function executeSuppressionTool(
             displayReplacement: '[Error: Target not found]',
         };
     }
-    const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+    const { character: targetChar, timelineId: targetTimelineId } = targetInst;
+    const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
@@ -4137,7 +4165,7 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
         }
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
         if (!targetLatest) {
-            return { toolType: 'key', args, text: `[Error: Target "${targetInst.displayName}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+            return { toolType: 'key', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         }
         const hasRemote = myRemoteKeys.includes(keyId);
         const hasPhysical = myPhysicalKeys.includes(keyId);
@@ -4159,7 +4187,7 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 return {
                     toolType: 'key',
                     args,
-                    text: `[Error: Cannot give a physical key to "${targetInst.displayName}" because they are not co-located with you]`,
+                    text: `[Error: Cannot give a physical key to the target because they are not co-located with you]`,
                     displayReplacement: '[Error: Target not co-located]',
                 };
             }
@@ -4181,11 +4209,12 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             theirRem.push(keyId);
             targetLatest.message.remoteKeyIds = theirRem;
         }
+        const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return {
             toolType: 'key',
             args,
-            text: `Gave ${resolvedKeyType} key "${keyId}" to ${targetInst.displayName}.`,
-            displayReplacement: `[🔑 Gave ${resolvedKeyType} key to ${targetInst.displayName}]`,
+            text: `Gave ${resolvedKeyType} key "${keyId}" to ${targetDisplayName}.`,
+            displayReplacement: `[🔑 Gave ${resolvedKeyType} key to ${targetDisplayName}]`,
         };
     }
 
@@ -4203,13 +4232,13 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             return {
                 toolType: 'key',
                 args,
-                text: `[Error: Cannot take a key from "${targetInst.displayName}" because they are not co-located with you]`,
+                text: `[Error: Cannot take a key from the target because they are not co-located with you]`,
                 displayReplacement: '[Error: Target not co-located]',
             };
         }
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
         if (!targetLatest) {
-            return { toolType: 'key', args, text: `[Error: Target "${targetInst.displayName}" has no message history]`, displayReplacement: '[Error: Target missing]' };
+            return { toolType: 'key', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         }
         const theirPhys = targetLatest.message.physicalKeyIds !== undefined
             ? [...targetLatest.message.physicalKeyIds]
@@ -4219,7 +4248,7 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             return {
                 toolType: 'key',
                 args,
-                text: `[Error: ${targetInst.displayName} does not hold physical key "${keyId}"]`,
+                text: `[Error: Target does not hold physical key "${keyId}"]`,
                 displayReplacement: '[Error: Target lacks key]',
             };
         }
@@ -4227,11 +4256,12 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
         targetLatest.message.physicalKeyIds = theirPhys;
         myPhysicalKeys.push(keyId);
         nextMessage.physicalKeyIds = myPhysicalKeys;
+        const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return {
             toolType: 'key',
             args,
-            text: `Took physical key "${keyId}" from ${targetInst.displayName}.`,
-            displayReplacement: `[🔑 Took key from ${targetInst.displayName}]`,
+            text: `Took physical key "${keyId}" from ${targetDisplayName}.`,
+            displayReplacement: `[🔑 Took key from ${targetDisplayName}]`,
         };
     }
 
@@ -4790,7 +4820,8 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
     }
     const targetInst = resolveCharacterInstance(charQuery, interactionData);
     if (!targetInst) return { toolType: 'clothing', args, text: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
-    const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+    const { character: targetChar, timelineId: targetTimelineId } = targetInst;
+    const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
@@ -4947,7 +4978,7 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
         return {
             toolType: 'stretcher',
             args,
-            text: `[Error: Character "${resolvedTarget.displayName}" is not co-located with you at "${currentLocation.name}"]`,
+            text: `[Error: Character is not co-located with you at "${currentLocation.name}"]`,
             displayReplacement: '[Error: Target not co-located]',
         };
     }
@@ -4969,7 +5000,7 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
     }
 
     const targetInstanceId = formatCharacterInstanceId(matchingCoLocated.character.id, matchingCoLocated.timelineId);
-    const targetDisplayName = formatCharacterInstanceName(matchingCoLocated.character.name, matchingCoLocated.timelineId);
+    const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, matchingCoLocated.character, matchingCoLocated.timelineId, interactionData);
 
     appendPendingAction(nextMessage, {
         type: 'stretcher' as pendingToolActionType,
@@ -5058,7 +5089,8 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             displayReplacement: '[Error: Target not found]',
         };
     }
-    const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+    const { character: targetChar, timelineId: targetTimelineId } = targetInst;
+    const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
@@ -5221,7 +5253,8 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: '[Error: Target not found]',
         };
     }
-    const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+    const { character: targetChar, timelineId: targetTimelineId } = targetInst;
+    const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
@@ -5315,11 +5348,12 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
                 },
             });
         }
+        const appearanceName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, appearanceChar, undefined, interactionData);
         return {
             toolType: 'transfigure',
             args,
-            text: `${targetDisplayName} transfigured into the appearance of ${appearanceChar.name}.`,
-            displayReplacement: `[🪄 ${targetDisplayName} → ${appearanceChar.name}]`,
+            text: `${targetDisplayName} transfigured into the appearance of ${appearanceName}.`,
+            displayReplacement: `[🪄 ${targetDisplayName} → ${appearanceName}]`,
         };
     }
 
@@ -5436,21 +5470,23 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             ? (nextMessage.mindControlPrompts ?? latestMsg?.mindControlPrompts ?? {})
             : (latestMsg?.mindControlPrompts ?? {});
         const myCommands = (map[controllerId] || []).map((p, i) => ({ index: i + 1, prompt: p }));
+        const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return {
             toolType: 'mind_control',
             args,
             text: JSON.stringify({
                 character_id: targetInst.instanceId,
-                name: targetInst.displayName,
+                name: targetDisplayName,
                 commands: myCommands,
             }),
-            displayReplacement: `[🌀 Listed mind control on ${targetInst.displayName}]`,
+            displayReplacement: `[🌀 Listed mind control on ${targetDisplayName}]`,
         };
     }
 
     const { targetInst, error } = resolveTarget();
     if (error || !targetInst) return error!;
-    const { character: targetChar, timelineId: targetTimelineId, displayName: targetDisplayName } = targetInst;
+    const { character: targetChar, timelineId: targetTimelineId } = targetInst;
+    const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
@@ -5736,7 +5772,7 @@ function validateTimeTravelTransportAndPassengers(
                 error: {
                     toolType,
                     args,
-                    text: `[Error: Passenger "${resolvedInst.displayName}" is not co-located at "${currentLocation.name}"]`,
+                    text: `[Error: Passenger is not co-located at "${currentLocation.name}"]`,
                     displayReplacement: '[Error: Passenger not co-located]',
                 },
                 validPassengers: [],
@@ -5751,7 +5787,7 @@ function validateTimeTravelTransportAndPassengers(
                 error: {
                     toolType,
                     args,
-                    text: `[Error: Passenger "${resolvedInst.displayName}" does not have ${toolType} capability enabled]`,
+                    text: `[Error: Passenger does not have ${toolType} capability enabled]`,
                     displayReplacement: '[Error: Passenger lacks time-travel capability]',
                 },
                 validPassengers: [],
@@ -5878,7 +5914,7 @@ function executePastTimeTravel(
         }
         const transportSuffix = pullingTransport ? ` in "${pullingTransport.name}"` : '';
         const passengerSuffix = validPassengers.length > 0
-            ? ` with ${validPassengers.map(p => p.displayName).join(', ')}`
+            ? ` with ${validPassengers.map(p => getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, p.character, p.timelineId, interactionData)).join(', ')}`
             : '';
         return {
             toolType: 'past_time_travel',
@@ -5945,7 +5981,7 @@ function executeFutureTimeTravel(
     }
     const transportSuffix = pullingTransport ? ` in "${pullingTransport.name}"` : '';
     const passengerSuffix = validPassengers.length > 0
-        ? ` with ${validPassengers.map(p => p.displayName).join(', ')}`
+        ? ` with ${validPassengers.map(p => getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, p.character, p.timelineId, interactionData)).join(', ')}`
         : '';
     return {
         toolType: 'future_time_travel',
@@ -6235,14 +6271,15 @@ function executeInspect(args: string, _nextMessage: BaseMessage, interactionData
     if (!charQuery) return helpResult('inspect', 'character_id="..."', "examine character's visible state");
     const targetInst = resolveCharacterInstance(charQuery, interactionData);
     if (!targetInst) return { toolType: 'inspect', args, text: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
+    const targetDisplayName = getActorPerspectiveName(_nextMessage.character, _nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
     const latest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
     const loc = latest ? interactionData.locations?.find(l => l.id === latest.locationId)?.name || 'unknown' : 'unknown';
     const expr = latest?.message.characterExpression || 'neutral';
     const items = Object.keys(latest?.message.inventory || {}).length;
     return {
         toolType: 'inspect', args,
-        text: `${targetInst.displayName} (${targetInst.instanceId}): Location: ${loc}, Expression: ${expr}, Items: ${items}`,
-        displayReplacement: `[🔍 ${targetInst.displayName}: 📍${loc}, 😊${expr}, 📦${items}]`
+        text: `${targetDisplayName} (${targetInst.instanceId}): Location: ${loc}, Expression: ${expr}, Items: ${items}`,
+        displayReplacement: `[🔍 ${targetDisplayName}: 📍${loc}, 😊${expr}, 📦${items}]`
     };
 }
 
@@ -6877,7 +6914,7 @@ async function executeShell(args: string, _nextMessage: BaseMessage, _interactio
     return { toolType: 'shell', args, text: output, displayReplacement: `[💻 Shell: "${command}"]` };
 }
 
-// ─── Virtual HearingTool ──────────────────────────────────────────────────────
+// ─── Virtual Hearing Tool ───────────────────────────────────────────────────────
 async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const rawAction = pArgs.get(0, 'action', 'command')?.toLowerCase();
