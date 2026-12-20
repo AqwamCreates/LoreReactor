@@ -13,6 +13,10 @@ import {
     toolCallEndString,
     toolResultStartString,
     toolResultEndString,
+    outputFileStartString,
+    outputFileEndString,
+    scratchStartString,
+    scratchEndString,
 } from '../dictionaries/stringList';
 import { useChatStore } from '../hooks/useChatStore';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
@@ -264,10 +268,31 @@ function compileRawString(
     const resEndEsc = escapeRegex(toolResultEndString);
     const callStartEsc = escapeRegex(toolCallStartString);
     const callEndEsc = escapeRegex(toolCallEndString);
+    const outStartEsc = escapeRegex(outputFileStartString);
+    const outEndEsc = escapeRegex(outputFileEndString);
+    const scratchStartEsc = escapeRegex(scratchStartString);
+    const scratchEndEsc = escapeRegex(scratchEndString);
 
     // 1. Strip observation results completely
     const resultRegex = new RegExp(`${resStartEsc}[\\s\\S]*?(${resEndEsc}|$) *`, 'g');
     let processed = rawText.replace(resultRegex, '');
+
+    // 1b. Strip scratch (private reasoning) content: closed blocks from the inside out (so nesting is safe),
+    //     then an unclosed tail while streaming, then any stray closing marker. It is normally already
+    //     removed at generation time. It must also happen here, before tool placement below, so a tool's
+    //     display can never be inserted inside a block that the formatter then hides.
+    const scratchInnerRegex = new RegExp(
+        `${scratchStartEsc}(?:(?!${scratchStartEsc}|${scratchEndEsc})[\\s\\S])*${scratchEndEsc}[ \\t]*\\r?\\n?`,
+        'g'
+    );
+    const scratchTailRegex = new RegExp(`${scratchStartEsc}[\\s\\S]*$`);
+    const scratchStrayEndRegex = new RegExp(scratchEndEsc, 'g');
+    let scratchPrev: string;
+    do {
+        scratchPrev = processed;
+        processed = processed.replace(scratchInnerRegex, '');
+    } while (processed !== scratchPrev);
+    processed = processed.replace(scratchTailRegex, '').replace(scratchStrayEndRegex, '');
 
     // 2. Strip orphan closing delimiters
     const orphanEndRegex = new RegExp(`^ *(${resEndEsc}|${callEndEsc}) *`, 'g');
@@ -283,6 +308,8 @@ function compileRawString(
 
     // 4. Extract and Strip tool calls (non-greedy to preserve individual calls)
     const toolRegex = new RegExp(`${callStartEsc}([\\s\\S]*?)${callEndEsc}`, 'g');
+    const inlineOutputFileRegex = new RegExp(`${outStartEsc}[^${outEndEsc}\\r\\n]+${outEndEsc}`, 'g');
+
     const extractedTools: ExtractedTool[] = [];
     let cleanText = '';
     let lastIndex = 0;
@@ -294,14 +321,28 @@ function compileRawString(
         const startIndex = match.index;
 
         const stored = resultMap.get(rawMatch);
-        const display = stored
-            ? formatToolDisplay({ ...stored }, rawMatch, mode)
+
+        // Extract any ⟬...⟭ generated media tags so they ALWAYS stay inline and ALWAYS show
+        // regardless of toolUsageDisplayMode or toolUsageDisplayPlacementMode.
+        const inlineMediaTags = stored?.displayReplacement
+            ? (stored.displayReplacement.match(inlineOutputFileRegex) || []).join('')
+            : '';
+
+        const storedWithoutMedia = stored
+            ? {
+                  ...stored,
+                  displayReplacement: stored.displayReplacement.replace(inlineOutputFileRegex, '').trim(),
+              }
+            : undefined;
+
+        const display = storedWithoutMedia
+            ? formatToolDisplay(storedWithoutMedia, rawMatch, mode)
             : formatToolDisplay(getFallbackToolResult(innerString), rawMatch, mode);
 
-        // If the tool display is empty (e.g. tool disabled / mode 'none')
+        // If the tool display is empty (e.g. tool disabled / mode 'none') and has no inline media,
         // and the call sits on its own line, swallow the newlines AFTER it so we don't leave a
         // ghost paragraph. The text before it (and that text's own newlines) is always kept.
-        if (!display) {
+        if (!display && !inlineMediaTags) {
             const textBefore = processed.slice(lastIndex, startIndex);
             const trailingNewlines = processed
                 .slice(startIndex + rawMatch.length)
@@ -322,6 +363,10 @@ function compileRawString(
                 originalIndex: cleanText.length,
                 order: extractedTools.length,
             });
+        }
+
+        if (inlineMediaTags) {
+            cleanText += inlineMediaTags;
         }
 
         lastIndex = startIndex + rawMatch.length;

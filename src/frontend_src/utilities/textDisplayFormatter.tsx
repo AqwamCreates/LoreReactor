@@ -16,6 +16,8 @@ import {
     invisibleEndString,
     imperceptibleStartString,
     imperceptibleEndString,
+    scratchStartString,
+    scratchEndString,
     outputFileStartString,
     outputFileEndString,
     differenceCommandStartString,
@@ -83,14 +85,17 @@ const hideEndEsc = escapeRegex(hideEndString);
 const hideRegex = new RegExp(`${hideStartEsc}([\\s\\S]*?)(?:${hideEndEsc}|$)`);
 const hideEndCheckRegex = new RegExp(`${hideEndEsc}`);
 
-// Invisible and Imperceptible blocks are never displayed in the UI (even if unclosed during streaming)
+// Invisible, Imperceptible and Scratch blocks are never displayed in the UI (even if unclosed during streaming)
 const invisibleStartEsc = escapeRegex(invisibleStartString);
 const invisibleEndEsc = escapeRegex(invisibleEndString);
 const imperceptibleStartEsc = escapeRegex(imperceptibleStartString);
 const imperceptibleEndEsc = escapeRegex(imperceptibleEndString);
+const scratchStartEsc = escapeRegex(scratchStartString);
+const scratchEndEsc = escapeRegex(scratchEndString);
 const hiddenBlock =
     `(?:${invisibleStartEsc}[\\s\\S]*?(?:${invisibleEndEsc}|$)` +
-    `|${imperceptibleStartEsc}[\\s\\S]*?(?:${imperceptibleEndEsc}|$))`;
+    `|${imperceptibleStartEsc}[\\s\\S]*?(?:${imperceptibleEndEsc}|$)` +
+    `|${scratchStartEsc}[\\s\\S]*?(?:${scratchEndEsc}|$))`;
 // Adjacent hidden blocks are treated as one, so their whitespace doesn't pile up
 const hiddenRunRegex = new RegExp(`${hiddenBlock}(?:\\s*${hiddenBlock})*`, 'g');
 
