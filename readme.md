@@ -441,6 +441,20 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * As mentioned previously, sharing resources between host and clients requires bidirectional consent.
 
+### Optimization
+
+* Lazy-loading are everywhere, these includes:
+
+	* Interaction data (a.k.a. chat history data)
+
+	* File data
+
+	* Models
+
+	* Prompt blocks
+
+	* Many others
+
 ### Character Realism
 
 Rather than relying on naive timers or raw pixel/keypoint differences that make AI companions feel robotic or hyper-reactive to background noise, LoreReactor™ implements a unified, multi-disciplinary Character Realism Engine (`characterRealismLogic.ts`) grounded in peer-reviewed laws across psychophysics, visual and multisensory neuroscience, statistical physics, biomechanics, behavioral ecology, and microsociology:
