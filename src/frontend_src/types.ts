@@ -116,6 +116,29 @@ export interface RawTokenSampler extends RawData {
   maximumNumberOfTokens?: number;
 }
 
+export type ApplicationProgrammingInterfaceOrganization = "OpenWeather" | "OpenWeb Ninja" | "SerpApi"
+
+export type ApplicationProgrammingInterface = "OpenWeather" | "JSearch" | "Google Jobs API"
+
+export interface ApplicationProgrammingInterfaceKey {
+
+  applicationProgrammingInterface: ApplicationProgrammingInterface
+  key: string
+
+}
+
+export interface ApplicationProgrammingInterfaceKeyContainer extends ObjectData{
+
+  applicationProgrammingInterfaceKeys: Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterfaceKey[]>
+
+}
+
+export interface RawApplicationProgrammingInterfaceKeyContainer extends RawData{
+
+  applicationProgrammingInterfaceKeys: Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterfaceKey[]>
+  
+}
+
 export type searchEngine = "Google" | "Bing" | "DuckDuckGo" | "Yandex" | "Baidu";
 
 export type linkFetchMode = 'full' | 'summary' | 'extract'
@@ -1588,7 +1611,6 @@ export interface Profile extends ObjectData {
   randomizeTextCharacterInjection: boolean; 
   randomizeTextCharacterInjectionOnRetry: boolean; // Only randomize if the initial randomization fails. Default is true. This setting get revealed when randomizeTextCharacterInjection is true.
   maximumNumberOfTextCharacterRandomizationPerModel: number; // Number of retries to get the text generated per model. Default is 1. This setting get revealed when randomizeTextCharacterInjection is true.
-  weatherApiKey?: string;
   useFrontCameraImage: tristateInteger; // -1 -> Disabled for all character, 0 -> Per-Character (Default), 1 -> Enabled for all character.
   numberOfMessagesToDisableThinkPrompt: number;
   numberOfMessagesToDisableMetaThinkInstructions: number;
@@ -1676,7 +1698,6 @@ export interface RawProfile extends RawData {
   randomizeTextCharacterInjection: boolean;
   randomizeTextCharacterInjectionOnRetry: boolean; // Only randomize if the initial randomization fails. Default is true. This setting get revealed when randomizeTextCharacterInjection is true.
   maximumNumberOfTextCharacterRandomizationPerModel: number; // Number of retries to get the text generated per model. Default is 1. This setting get revealed when randomizeTextCharacterInjection is true.
-  weatherApiKey?: string;
   useFrontCameraImage: tristateInteger; // -1 -> Disabled for all character, 0 -> Per-Character (Default), 1 -> Enabled for all character.
   numberOfMessagesToDisableThinkPrompt: number;
   numberOfMessagesToDisableMetaThinkInstructions: number;
@@ -1776,10 +1797,11 @@ export interface RawWebpage extends RawData {
   text: string;
 }
 
-export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video chat' | 'interactive' | 'code editor';
+export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video chat' | 'interactive' | 'code editor' | 'job browser';
 
 export interface SessionData {
     selectedCharacterId?: string | null;
+    selectedDpplicationProgrammingInterfaceKeyContainerId?: string | null;
     selectedLanguageModelId?: string | null;
     selectedTextToSpeechModelId?: string | null;
     selectedSpeechToTextModelId?: string | null;
@@ -1844,6 +1866,7 @@ export type Entity =
   | StopPattern
   | Summarizer
   | RetrievalConfiguration
+  | ApplicationProgrammingInterfaceKeyContainer
   | Profile 
   | LanguageModelStrategy
   | TextToSpeechModelStrategy
@@ -1875,6 +1898,7 @@ export type entityType =
   | 'stopPattern'
   | 'summarizer'
   | 'retrievalConfiguration'
+  | 'applicationProgrammingInterfaceKeyContainer'
   | 'languageModelStrategy'
   | 'textToSpeechModelStrategy' 
   | 'speechToTextModelStrategy'

@@ -26,6 +26,7 @@ import sharp from 'sharp';
 import { GITHUB_API, GITHUB_REPOSITORIES, DIRECT_DOWNLOADS } from './externalUrls';
 
 // --- Configuration ---
+
 const app = express();
 const PORT = 8448;
 const ROOT_DIR = process.cwd();
@@ -33,6 +34,7 @@ const APP_NAME = "LoreReactor";
 const LOCAL_MODEL_BACKENDS_PATH = 'local_model_backends';
 
 // ── Platform helpers ────────────────────────────────────────────────
+
 const IS_WINDOWS = process.platform === 'win32';
 const IS_MACOS   = process.platform === 'darwin';
 
@@ -58,12 +60,10 @@ function isFfmpegAvailable(): boolean {
 function pythonBin(backendDir: string): string {
   const direct = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, bin('python'));
   if (fs.existsSync(direct)) return direct;
-
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', 'python.exe')
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', 'python');
   if (fs.existsSync(venvScript)) return venvScript;
-
   return direct;
 }
 
@@ -73,12 +73,10 @@ function pythonBin(backendDir: string): string {
 function venvBin(backendDir: string, executableName: string): string {
   const direct = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, bin(executableName));
   if (fs.existsSync(direct)) return direct;
-
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', bin(executableName))
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', executableName);
   if (fs.existsSync(venvScript)) return venvScript;
-
   return direct;
 }
 
@@ -385,12 +383,10 @@ const log = {
 };
 
 app.use(cors({ origin: '*', credentials: true }));
-
 app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
 });
-
 app.use(express.json({ limit: '50mb' }));
 
 // ─── Instant /ping Endpoint ───
@@ -399,6 +395,7 @@ app.get('/ping', (_req, res) => {
 });
 
 // ─── Real-Time Notifications & SSE Dispatcher (/language_models/notify) ─
+
 export interface BackendInstallNotification {
   backend: string;
   status: 'idle' | 'downloading' | 'extracting' | 'installing' | 'ready' | 'error';
@@ -425,7 +422,6 @@ function broadcastNotify(
   };
   activeNotifications.set(backend, notification);
   log.info(`[Notify:${backend}] (${notification.percent}%) ${message}`);
-
   const payload = `data: ${JSON.stringify(notification)}\n\n`;
   for (const client of notifySseClients) {
     try {
@@ -442,7 +438,6 @@ app.get('/language_models/notify', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
-
     notifySseClients.add(res);
     for (const notif of activeNotifications.values()) {
       res.write(`data: ${JSON.stringify(notif)}\n\n`);
@@ -463,6 +458,7 @@ app.post('/language_models/notify', (req, res) => {
 });
 
 // ─── Real-Time File Sync SSE Dispatcher (/sync) ─────────────
+
 const syncSseClients: Set<express.Response> = new Set();
 
 function broadcastSyncChange(method: string, path: string, clientId?: string) {
@@ -481,7 +477,6 @@ app.get('/sync', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
-
   syncSseClients.add(res);
   const ping = setInterval(() => res.write(':ping\n\n'), 15000);
   req.on('close', () => {
@@ -491,6 +486,7 @@ app.get('/sync', (req, res) => {
 });
 
 // ─── Automated On-Demand Installer Utilities ────────────────────────
+
 const cancelledInstalls = new Set<string>();
 
 function ensureDirectory(dir: string): void {
@@ -536,7 +532,6 @@ async function fetchGithubRelease(repo: string, tag?: string): Promise<any> {
   if (process.env.GITHUB_TOKEN) {
     headers['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
   }
-
   const urls = tag
     ? [
         `${GITHUB_API.REPOS_BASE_URL}/${repo}/releases/tags/${tag}`,
@@ -560,7 +555,6 @@ async function fetchGithubRelease(repo: string, tag?: string): Promise<any> {
       }
     } catch {}
   }
-
   throw new Error(`Could not fetch valid GitHub release with assets for ${repo}`);
 }
 
@@ -574,13 +568,11 @@ function selectBestReleaseAsset(
   } = {}
 ): any | null {
   if (!Array.isArray(assets) || assets.length === 0) return null;
-
   const candidates: { asset: any; score: number }[] = [];
 
   for (const asset of assets) {
     const name = String(asset.name || '').toLowerCase();
     if (!name || !asset.browser_download_url) continue;
-
     if (/(sha256|sha512|md5|sig|asc|key|txt|deb|rpm|apk|msi|pkg|dmg)$/i.test(name)) continue;
     if (options.excludePatterns?.some((rx) => rx.test(name))) continue;
     if (options.requirePrefix && !options.requirePrefix.test(name)) continue;
@@ -631,7 +623,6 @@ function selectBestReleaseAsset(
           const assetMinor = assetCudaMatch[2] ? Number.parseInt(assetCudaMatch[2], 10) : 0;
           const driverVersion = hw.cudaMajor + (hw.cudaMinor ?? 0) / 10;
           const assetVersion  = assetMajor + assetMinor / 10;
-
           if (assetVersion > driverVersion) {
             // Skip CUDA builds that require a newer driver than installed (e.g. 13.5 > 13.3)
             continue;
@@ -723,7 +714,6 @@ async function downloadFileWithProgress(
       try { fs.unlinkSync(destPath); } catch {}
       throw new Error(`Download cancelled for ${backendName}`);
     }
-
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {
@@ -734,6 +724,7 @@ async function downloadFileWithProgress(
       }
     }
   }
+
   await new Promise<void>((resolve, reject) => {
     fileStream.end((err?: Error | null) => (err ? reject(err) : resolve()));
   });
@@ -797,8 +788,8 @@ function hoistBinaryIfExists(
       }
     }
   }
-  walk(searchDir);
 
+  walk(searchDir);
   if (!matchedFilePath) return fs.existsSync(targetDest);
 
   const sourceDir = path.dirname(matchedFilePath);
@@ -849,6 +840,7 @@ async function ensureUv(): Promise<string> {
 
   broadcastNotify('uv', 'downloading', 10, 'Bootstrapping standalone Python manager (uv)...');
   ensureDirectory(uvDir);
+
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
   let asset = '';
   if (IS_WINDOWS) {
@@ -861,6 +853,7 @@ async function ensureUv(): Promise<string> {
 
   const uvUrl = `${DIRECT_DOWNLOADS.UV.BASE_URL}/${asset}`;
   const tempArchive = path.join(uvDir, `uv_archive${asset.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset)}`);
+
   await downloadFileWithProgress(uvUrl, tempArchive, (loaded, total) => {
     const pct = Math.round((loaded / total) * 100);
     broadcastNotify('uv', 'downloading', pct, `Downloading uv installer: ${pct}%`);
@@ -1332,8 +1325,8 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
   const destDir = config.cwd
     ? (path.isAbsolute(config.cwd) ? config.cwd : path.join(ROOT_DIR, config.cwd))
     : path.dirname(config.binaryPath);
-  ensureDirectory(destDir);
 
+  ensureDirectory(destDir);
   const hw = await getHardwareProfile();
   log.info(`[AutoInstaller] Initiating on-demand setup for "${backend}" (OS: ${hw.os}, Arch: ${hw.arch}, GPU: ${hw.gpuVendor}${hw.cudaMajor ? ` CUDA ${hw.cudaMajor}.${hw.cudaMinor ?? 0}` : ''})...`);
   broadcastNotify(backend, 'downloading', 0, `Initializing setup for ${backend} (${hw.gpuVendor.toUpperCase()})...`);
@@ -1358,7 +1351,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     log.info(`[AutoInstaller] Selected Llama.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `llama_pkg_${Date.now()}${ext}`);
-
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
@@ -1390,7 +1382,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     }
 
     hoistBinaryIfExists(destDir, bin('llama-server'), config.binaryPath, [bin('server')]);
-
   } else if (backend === 'whisper.cpp') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving whisper.cpp (MIT) release assets for hardware...');
     const release = await fetchGithubRelease('ggml-org/whisper.cpp');
@@ -1404,7 +1395,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     log.info(`[AutoInstaller] Selected whisper.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `whisper_pkg_${Date.now()}${ext}`);
-
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
@@ -1414,7 +1404,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     extractArchive(tempPath, destDir);
     try { fs.unlinkSync(tempPath); } catch {}
     hoistBinaryIfExists(destDir, bin('whisper-server'), config.binaryPath, [bin('whisper-whisper-server'), bin('server')]);
-
   } else if (backend === 'sherpa-onnx') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for sherpa-onnx (Apache-2.0)...');
@@ -1431,7 +1420,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     fs.writeFileSync(path.join(destDir, 'start.py'), SHERPA_ONNX_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
-
   } else if (backend === 'mistral.rs') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving mistral.rs release assets...');
     let installedFromRelease = false;
@@ -1490,7 +1478,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     if (!fs.existsSync(config.binaryPath)) {
       throw new Error(`Could not locate or install mistral.rs binary for ${hw.os}-${hw.arch}.`);
     }
-
   } else if (backend === 'Ollama') {
     broadcastNotify(backend, 'downloading', 10, 'Fetching portable Ollama runtime...');
     ensureDirectory(path.dirname(config.binaryPath));
@@ -1509,10 +1496,8 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       asset = release.assets.find((a: any) => new RegExp(`^ollama-linux-${archTag}\\.(tgz|tar\\.gz|tar\\.xz)$`, 'i').test(a.name))
         || selectBestReleaseAsset(release.assets, hw, { excludePatterns: [/rocm/i] });
     }
-
     const downloadUrl = asset?.browser_download_url || (IS_WINDOWS ? DIRECT_DOWNLOADS.OLLAMA_WINDOWS : null);
     if (!downloadUrl) throw new Error(`Could not locate portable Ollama asset for ${hw.os}-${hw.arch}.`);
-
     const assetName = asset?.name || 'ollama.zip';
     const ext = assetName.endsWith('.tar.gz') ? '.tar.gz' : (path.extname(assetName) || '.zip');
     const tempPath = path.join(destDir, `ollama_${Date.now()}${ext}`);
@@ -1531,7 +1516,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       try { fs.unlinkSync(tempPath); } catch {}
       if (!IS_WINDOWS) fs.chmodSync(config.binaryPath, 0o755);
     }
-
   } else if (backend === 'Ollaya') {
     broadcastNotify(backend, 'downloading', 10, 'Resolving Ollaya release assets...');
     ensureDirectory(path.dirname(config.binaryPath));
@@ -1588,14 +1572,12 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     if (!fs.existsSync(config.binaryPath)) {
       throw new Error(`Could not locate or install Ollaya binary for ${hw.os}-${hw.arch}.`);
     }
-
   } else if (backend === 'Flide') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.12 environment for Flide...');
     execSync(`"${uvBin}" python install 3.12`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.12`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
-
     broadcastNotify(backend, 'installing', 50, `Installing Flide decision engine for ${hw.gpuVendor.toUpperCase()}...`);
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch torchvision --torch-backend=auto`, {
@@ -1620,14 +1602,12 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       });
     }
     syncVenvExecutableConfig(backend, destDir, 'flide');
-
   } else if (backend === 'Laya') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for Laya...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
-
     broadcastNotify(backend, 'installing', 50, `Installing Laya System 1 engine for ${hw.gpuVendor.toUpperCase()}...`);
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
@@ -1652,14 +1632,12 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       });
     }
     syncVenvExecutableConfig(backend, destDir, 'laya-serve');
-
   } else if (backend === 'Transformers') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for Transformers...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
-
     broadcastNotify(backend, 'installing', 50, `Installing Apache-2.0 Transformers Serve CLI for ${hw.gpuVendor.toUpperCase()}...`);
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch torchvision pillow --torch-backend=auto`, {
@@ -1684,13 +1662,11 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       });
     }
     syncVenvExecutableConfig(backend, destDir, 'transformers');
-
   } else if (backend === 'LocalAI') {
     broadcastNotify(backend, 'downloading', 10, 'Locating prebuilt LocalAI distribution...');
     const release = await fetchGithubRelease(GITHUB_REPOSITORIES.LOCAL_AI);
     const asset = selectBestReleaseAsset(release.assets, hw, { allowRawBinary: true });
     if (!asset?.browser_download_url) throw new Error(`LocalAI prebuilt asset not found for ${hw.os}-${hw.arch}.`);
-
     log.info(`[AutoInstaller] Selected LocalAI asset: ${asset.name}`);
     const isArchive = /\.(zip|tar\.gz|tgz|tar\.xz)$/i.test(asset.name);
     if (isArchive) {
@@ -1712,14 +1688,12 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       }, backend);
       if (!IS_WINDOWS) fs.chmodSync(config.binaryPath, 0o755);
     }
-
   } else if (backend === 'ExLlamaV2') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for ExLlamaV2 (MIT)...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir);
-
     broadcastNotify(backend, 'installing', 45, `Installing ExLlamaV2 (MIT) + FastAPI/Uvicorn for ${hw.gpuVendor.toUpperCase()}...`);
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
@@ -1751,14 +1725,12 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV2_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
-
   } else if (backend === 'ExLlamaV3' || backend === 'ExLlamaV3 HF') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, `Provisioning isolated Python 3.12 environment for ${backend} (MIT)...`);
     execSync(`"${uvBin}" python install 3.12`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.12`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir);
-
     broadcastNotify(backend, 'installing', 45, `Installing ExLlamaV3 (MIT) + FastAPI/Uvicorn for ${hw.gpuVendor.toUpperCase()}...`);
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
@@ -1800,14 +1772,12 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV3_START_PY, 'utf-8');
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
-
   } else if (backend === 'vLLM') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 25, 'Provisioning portable Python 3.11 for vLLM...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir);
-
     broadcastNotify(backend, 'installing', 50, 'Fetching vLLM high-throughput engine wheels (with audio support)...');
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
@@ -1833,14 +1803,12 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     }
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
-
   } else if (backend === 'SGLang') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 25, 'Provisioning isolated Python environment for SGLang...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
     const venvPy = syncVenvPythonConfig(backend, destDir);
-
     broadcastNotify(backend, 'installing', 50, 'Installing sglang[srt] optimized runtime...');
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
@@ -1858,7 +1826,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     });
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
-
   } else if (backend === 'stable-diffusion.cpp') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving stable-diffusion.cpp release assets...');
     const release = await fetchGithubRelease(GITHUB_REPOSITORIES.STABLE_DIFFUSION_CPP);
@@ -1868,20 +1835,16 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     if (!asset?.browser_download_url) {
       throw new Error(`Could not locate a compatible stable-diffusion.cpp binary for ${hw.os}-${hw.arch} (${hw.gpuVendor}).`);
     }
-
     log.info(`[AutoInstaller] Selected stable-diffusion.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `sdcpp_pkg_${Date.now()}${ext}`);
-
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
     }, backend);
-
     broadcastNotify(backend, 'extracting', 85, 'Extracting stable-diffusion.cpp binaries...');
     extractArchive(tempPath, destDir);
     try { fs.unlinkSync(tempPath); } catch {}
-
     if (hw.os === 'windows' && /cuda|cublas|cu1[123]/i.test(asset.name)) {
       const cudartAsset = release.assets.find((a: any) => /cudart.*win/i.test(a.name));
       if (cudartAsset?.browser_download_url) {
@@ -1891,7 +1854,6 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         try { fs.unlinkSync(tempCudaZip); } catch {}
       }
     }
-
     hoistBinaryIfExists(destDir, bin('sd-server'), config.binaryPath, [bin('sd')]);
   }
 
@@ -1918,10 +1880,10 @@ function getFreePort(): Promise<number> {
 }
 
 // --- Cloud API Streaming Proxy (Bypasses Browser CORS for NVIDIA, etc.) ---
+
 app.post('/api/cloud/proxy', async (req, response) => {
   const headerTargetUrl = req.headers['x-proxy-target-url'];
   const isJsonRequest = String(req.headers['content-type'] || '').toLowerCase().includes('application/json');
-
   const targetUrl =
     typeof headerTargetUrl === 'string'
       ? headerTargetUrl
@@ -1991,13 +1953,11 @@ app.post('/api/cloud/proxy', async (req, response) => {
     });
 
     response.status(upstreamRes.status);
-
     const skipHeaders = new Set([
       'transfer-encoding', 'connection', 'keep-alive', 'content-encoding', 'content-length',
       'access-control-allow-origin', 'access-control-allow-credentials',
       'access-control-allow-headers', 'access-control-allow-methods',
     ]);
-
     upstreamRes.headers.forEach((value, key) => {
       if (!skipHeaders.has(key.toLowerCase())) response.setHeader(key, value);
     });
@@ -2057,7 +2017,6 @@ async function ensureDaemonModelPulled(
 ): Promise<void> {
   if (!modelName || (backendName !== 'Ollaya' && backendName !== 'Ollama')) return;
   const baseUrl = `http://127.0.0.1:${port}`;
-
   try {
     const showRes = await fetch(`${baseUrl}/api/show`, {
       method: 'POST',
@@ -2072,7 +2031,6 @@ async function ensureDaemonModelPulled(
 
   log.info(`[${backendName}] Model "${modelName}" not cached locally. Pulling via /api/pull...`);
   broadcastNotify(backendName, 'downloading', 10, `Pulling ${backendName} model "${modelName}"...`);
-
   const pullRes = await fetch(`${baseUrl}/api/pull`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2084,7 +2042,6 @@ async function ensureDaemonModelPulled(
     broadcastNotify(backendName, 'error', 0, `Failed to pull "${modelName}": ${errText}`);
     throw new Error(`Failed to pull ${backendName} model "${modelName}": ${errText}`);
   }
-
   broadcastNotify(backendName, 'ready', 100, `${backendName} model "${modelName}" ready.`);
   log.success(`[${backendName}] Model "${modelName}" pulled successfully.`);
 }
@@ -2143,6 +2100,7 @@ function cleanupActiveModels(): void {
 }
 
 // ─── Screenshot ────────────────────
+
 app.post('/screenshot', async (_req, res) => {
   try {
     const screenshotDir = path.join(ROOT_DIR, 'user_data', 'screenshots');
@@ -2158,6 +2116,7 @@ app.post('/screenshot', async (_req, res) => {
 });
 
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
+
 let ViGEmClient: any = null;
 let vigemBus: any = null;
 let x360Controller: any = null;
@@ -2226,6 +2185,7 @@ function cleanupVirtualController() {
 }
 
 // ─── GPU Monitoring ─────────────────────────────────────────────────
+
 type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown';
 
 interface GpuStatus {
@@ -2260,7 +2220,6 @@ function detectGpuVendor(): GpuVendor {
       return vendor;
     } catch {}
   }
-
   if (IS_WINDOWS) {
     try {
       const out = execSync(
@@ -2456,6 +2415,7 @@ let lastGpuQueryTime = 0;
 const GPU_QUERY_MIN_INTERVAL_MS = 1000;
 
 // ─── Media & Output file detection helpers ───────────────────────────
+
 const MEDIA_DIR_PREFIXES = [
   'character_images/', 'character_voices/',
   'multiplayer_character_images/', 'multiplayer_character_voices/',
@@ -2498,8 +2458,11 @@ function getMimeType(ext: string): string {
 }
 
 // ─── Startup Data Sanitizer & Auto Manifest-Rebuild ───────────────────
+
 const MANIFEST_DIRS = [
-  'character_data', 'multiplayer_character_data', 'token_sampler_data', 'context_data', 'location_data',
+  'character_data', 'multiplayer_character_data', 'token_sampler_data',
+  'application_programming_interface_key_container_data',
+  'context_data', 'location_data',
   'transport_data', 'event_data',
   'world_data', 'prompt_block_data',
   'language_model_data', 'text_to_speech_model_data', 'speech_to_text_model_data',
@@ -2568,7 +2531,6 @@ function sanitizeOrphanedSubMessages(
 
   const filesOnDisk = fs.readdirSync(targetDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let orphanedCount = 0;
-
   for (const file of filesOnDisk) {
     const msgId = file.replace(/\.json$/, '');
     if (!referencedIds.has(msgId)) {
@@ -2649,7 +2611,6 @@ function sanitizeChatHistories(): number {
   const existingLocationMessageIds = getExistingJsonIdsInDir('location_messages');
   const existingTransportMessageIds = getExistingJsonIdsInDir('transport_messages');
   const existingFileMessageIds = getExistingJsonIdsInDir('file_messages');
-
   const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let totalPruned = 0;
 
@@ -2841,7 +2802,6 @@ function sanitizeToolPermissions(): number {
       if (charFiles.length > 0) hasCharacterFilesOnDisk = true;
       for (const f of charFiles) existingCharacterIds.add(f.replace(/\.json$/, ''));
     }
-
     if (fs.existsSync(multiplayerCharactersDir)) {
       const mpCharFiles = fs.readdirSync(multiplayerCharactersDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
       for (const f of mpCharFiles) existingCharacterIds.add(f.replace(/\.json$/, ''));
@@ -2858,14 +2818,12 @@ function sanitizeToolPermissions(): number {
         changed = true;
         continue;
       }
-
       if (!characterToolPermissions || typeof characterToolPermissions !== 'object' || Array.isArray(characterToolPermissions)) {
         delete toolPermissions[characterId];
         prunedCount++;
         changed = true;
         continue;
       }
-
       for (const [toolType, permissionInfo] of Object.entries(characterToolPermissions as Record<string, any>)) {
         if (
           !permissionInfo ||
@@ -2878,7 +2836,6 @@ function sanitizeToolPermissions(): number {
           changed = true;
         }
       }
-
       if (Object.keys(characterToolPermissions as object).length === 0) {
         delete toolPermissions[characterId];
         changed = true;
@@ -2889,7 +2846,6 @@ function sanitizeToolPermissions(): number {
       fs.writeFileSync(toolPermissionsPath, JSON.stringify(toolPermissions, null, 2), 'utf-8');
       log.warn(`Sanitized tool_permissions.json: removed ${prunedCount} expired or orphaned tool permission${prunedCount === 1 ? '' : 's'}`);
     }
-
     return prunedCount;
   } catch {
     return 0;
@@ -2921,6 +2877,7 @@ function runStartupSanitization(): void {
     orphanedSceneFiles +
     orphanedOutputFiles +
     prunedToolPermissions;
+
   if (totalCleaned > 0) {
     log.success(`Startup sanitization complete: ${totalCleaned} issues fixed.`);
   } else {
@@ -2929,6 +2886,7 @@ function runStartupSanitization(): void {
 }
 
 // ─── Fast Snippet Extractor for Search ────────────────────────────────
+
 function createSnippet(text: string, query: string, radius = 50): string {
   const lowerText = text.toLowerCase();
   const idx = lowerText.indexOf(query.toLowerCase());
@@ -2958,11 +2916,9 @@ app.get('/search', async (req, response) => {
         const chat = JSON.parse(raw);
         const chatId = file.replace(/\.json$/, '');
         const chatName = chat.name || 'Untitled Session';
-
         if (chatName.toLowerCase().includes(lowerQuery)) {
           chatResults.push({ type: 'chat', id: chatId, name: chatName });
         }
-
         if (chat.interactionHistories && typeof chat.interactionHistories === 'object') {
           for (const locId in chat.interactionHistories) {
             const msgIds = chat.interactionHistories[locId];
@@ -3017,6 +2973,7 @@ app.get('/search', async (req, response) => {
 });
 
 // --- /user_data routes with Automatic Folder Auto-Scaffolding ---
+
 app.use('/user_data', (req, response) => {
   const rawPath = req.path?.startsWith('/') ? req.path.slice(1) : req.path;
   let relativePath: string;
@@ -3028,6 +2985,7 @@ app.use('/user_data', (req, response) => {
 
   const userDataRoot = path.resolve(ROOT_DIR, 'user_data');
   const filePath = path.resolve(userDataRoot, relativePath);
+
   if (
     !relativePath ||
     relativePath.includes('..') ||
@@ -3104,7 +3062,6 @@ app.use('/user_data', (req, response) => {
         return response.status(500).json({ error: 'Mkdir Failed', details: e.message });
       }
     }
-
     const body: unknown = req.body;
     const base64 = typeof body === 'object' && body !== null && 'base64' in body && typeof (body as any).base64 === 'string'
       ? (body as any).base64 : undefined;
@@ -3146,7 +3103,6 @@ app.use('/user_data', (req, response) => {
             }
           } catch {}
         }
-
         if (relativeDir === 'character_data' || relativeDir === 'multiplayer_character_data') {
           const toolPermissionsPath = path.join(userDataRoot, 'tool_permissions.json');
           if (fs.existsSync(toolPermissionsPath)) {
@@ -3171,6 +3127,7 @@ app.use('/user_data', (req, response) => {
 });
 
 // --- Language, Image Generation, Video Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
+
 const LANGUAGE_MODEL_ROUTE = '/language_models';
 const LANGUAGE_MODEL_STATUS_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/status`;
 const LANGUAGE_MODEL_LOAD_ROUTE      = `${LANGUAGE_MODEL_ROUTE}/load`;
@@ -3361,7 +3318,6 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
     if (normalizedDest === normalizedRoot || normalizedDest === normalizedBackendsRoot) {
       return res.status(400).json({ error: 'Cannot delete shared or root directories.' });
     }
-
     if (fs.existsSync(destDir)) {
       log.info(`[DeleteManager] Moving ${backend} directory to trash: ${destDir}`);
       await trash([destDir]);
@@ -3404,7 +3360,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
 
   const backendName = (requestedBackend || defaultBackend) as LocalBackend;
   const config = BACKEND_CONFIGS[backendName];
-
   if (!config) {
     return response.status(400).json({
       error: `Unsupported local backend: ${backendName}. Supported: ${Object.keys(BACKEND_CONFIGS).join(', ')}`,
@@ -3454,7 +3409,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   const port = requestedPort || await getFreePort();
   log.info(`Starting ${backendName} (${defaultCategory}) "${id}" on port ${port} ...`);
   log.info(`Model path : ${absoluteModelPath || '(default / lazy)'}`);
-
   const launchArgs = config.buildArgs(absoluteModelPath, port, mutableArgs);
   log.info(`Launch args: ${launchArgs.join(' ')}`);
 
@@ -3464,7 +3418,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   const envOverrides = config.envOverrides ? config.envOverrides(port, absoluteModelPath) : {};
 
   let processExited = false;
-
   const proc = spawn(config.binaryPath, launchArgs, {
     cwd: spawnCwd,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -3482,7 +3435,6 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     category: defaultCategory,
     startTime: Date.now(),
   };
-
   activeModels.set(id, instance);
 
   proc.stdout?.on('data', (data: Buffer) => {
@@ -3548,10 +3500,8 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
 const handleUnload = (req: express.Request, response: express.Response) => {
   const { id } = req.body;
   if (!id) return response.status(400).json({ error: 'Missing id' });
-
   const instance = activeModels.get(id);
   if (!instance) return response.status(404).json({ error: `Model ${id} not found` });
-
   log.info(`Unloading ${instance.backend} model "${id}" ...`);
   terminateChildProcess(instance.process);
   activeModels.delete(id);
@@ -3611,7 +3561,6 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 
   try {
     let requestBody: BodyInit | undefined = undefined;
-
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const contentType = String(req.headers['content-type'] || '').toLowerCase();
       if (contentType.includes('application/json')) {
@@ -3678,6 +3627,7 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 });
 
 // --- GPU Status Endpoint ---
+
 app.get('/gpu/status', (_req, response) => {
   const now = Date.now();
   if (now - lastGpuQueryTime < GPU_QUERY_MIN_INTERVAL_MS && lastGpuStatus) {
@@ -3705,6 +3655,7 @@ app.get('/gpu/status', (_req, response) => {
 });
 
 // --- Web Fetch Proxy (Puppeteer CORS bypass) ---
+
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const MAX_CONCURRENT_WEB_PAGES = 3;
@@ -3770,6 +3721,7 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
         args: launchArgs,
       });
     }
+
     webFetchBrowser = browser;
     try {
       const pages = await browser.pages();
@@ -3777,12 +3729,14 @@ async function acquireWebFetchBrowser(): Promise<Browser> {
     } catch {
       webFetchInitialBlankPage = null;
     }
+
     browser.once('disconnected', () => {
       if (webFetchBrowser === browser) {
         webFetchBrowser = null;
         webFetchInitialBlankPage = null;
       }
     });
+
     return browser;
   })();
 
@@ -3850,7 +3804,6 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   const trimmed = text.trim();
   const lower = trimmed.toLowerCase();
   const lowerTitle = title.trim().toLowerCase();
-
   if (
     lowerTitle === 'just a moment...' ||
     lowerTitle.includes('attention required! | cloudflare') ||
@@ -3858,7 +3811,6 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
-
   if (
     lower.includes('detected unusual traffic') ||
     lower.includes('bots use duckduckgo too') ||
@@ -3870,7 +3822,6 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
-
   if (
     trimmed.length < 1500 &&
     (lower.includes('just a moment...') ||
@@ -3880,14 +3831,12 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
-
   return false;
 }
 
 app.post('/api/web/fetch', async (req, response) => {
   req.setTimeout(0);
   response.setTimeout(0);
-
   const { url, headers: reqHeaders } = req.body;
   if (!url || typeof url !== 'string') {
     return response.status(400).json({ error: 'Missing url' });
@@ -3931,7 +3880,6 @@ app.post('/api/web/fetch', async (req, response) => {
     }
 
     page = await browser.newPage();
-
     if (webFetchInitialBlankPage && webFetchInitialBlankPage !== page && !webFetchInitialBlankPage.isClosed()) {
       const blankToClose = webFetchInitialBlankPage;
       webFetchInitialBlankPage = null;
@@ -3943,7 +3891,6 @@ app.post('/api/web/fetch', async (req, response) => {
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
     );
-
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 0 });
 
     let finalText = '';
@@ -3975,7 +3922,6 @@ app.post('/api/web/fetch', async (req, response) => {
                 '#challenge-running, #challenge-form, #cf-challenge-running, #cf-turnstile, .cf-turnstile, .g-recaptcha, .h-captcha, iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"], iframe[src*="hcaptcha.com"]'
               )
             );
-
             const links: string[] = [];
             const seenLinks = new Set<string>();
             document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
@@ -3985,7 +3931,6 @@ app.post('/api/web/fetch', async (req, response) => {
                 links.push(href);
               }
             });
-
             const imageUrls: string[] = [];
             const seenImgs = new Set<string>();
             document.querySelectorAll<HTMLImageElement>('img[src]').forEach((img) => {
@@ -4003,7 +3948,6 @@ app.post('/api/web/fetch', async (req, response) => {
                 imageUrls.push(src);
               }
             });
-
             return { text, title, hasChallengeDom, links, imageUrls };
           });
 
@@ -4021,7 +3965,6 @@ app.post('/api/web/fetch', async (req, response) => {
     }
 
     if (clientClosed || response.headersSent) return;
-
     if (!finalText.trim()) {
       return response.status(400).json({ ok: false, status: 400, contentType: '', error: 'Browser was closed before the page could be resolved.' });
     }
@@ -4122,7 +4065,6 @@ app.post('/tool/focus-window', (req, res) => {
   if (!appName && !title && !pid) {
     return res.status(400).json({ success: false, error: 'Missing appName, title, or pid' });
   }
-
   try {
     if (IS_WINDOWS) {
       const script = `
@@ -4409,8 +4351,8 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
       if (nsdf[tau] > globalMaxVal) globalMaxVal = nsdf[tau];
     }
   }
-  if (globalMaxVal < 0.65 || localPeaks.length === 0) return null;
 
+  if (globalMaxVal < 0.65 || localPeaks.length === 0) return null;
   const peakThreshold = globalMaxVal * 0.85;
   let chosenPeak = localPeaks[0];
   for (const peak of localPeaks) {
@@ -4436,7 +4378,6 @@ function serverFrequencyToRichNote(freq: number): string | null {
   const roundedMidi = Math.round(exactMidi);
   const cents = Math.round((exactMidi - roundedMidi) * 100);
   if (Math.abs(cents) > 35) return null;
-
   const pitchClass = ((roundedMidi % 12) + 12) % 12;
   const octave = Math.floor(roundedMidi / 12) - 1;
   const info = PITCH_CLASSES[pitchClass];
@@ -4472,14 +4413,12 @@ app.post('/tool/virtual-hearing', async (req, res) => {
           error: 'Desktop loopback capture requires the MIT "loopback-capture" package (npm install loopback-capture).',
         });
       }
-
       const capture = new LoopbackCaptureCtor();
       isServerHearingActive = true;
       serverLoopbackCapture = capture;
       capture.startSystemAudio((chunk: Buffer) => {
         if (isServerHearingActive) serverHearingChunks.push(Buffer.from(chunk));
       });
-
       serverHearingTimer = setTimeout(() => { stopServerHearingStream(); }, durationSec * 1000);
       return res.json({ success: true, active: true, message: `Recording desktop audio up to ${durationSec}s.` });
     } catch (err: any) {
@@ -4494,14 +4433,13 @@ app.post('/tool/virtual-hearing', async (req, res) => {
   if (normalizedAction === 'stop' || normalizedAction === 'end') {
     const capturedChunks = [...serverHearingChunks];
     stopServerHearingStream();
-
     const combinedBuffer = Buffer.concat(capturedChunks);
+
     // loopback-capture produces interleaved signed 16-bit LE stereo PCM at 48 kHz -> downsample 3:1 to 16 kHz mono
     const frameBytes = 4;
     const stepBytes = frameBytes * 3;
     const monoCount = Math.floor(combinedBuffer.length / stepBytes);
     const pcmData = new Float32Array(monoCount);
-
     for (let i = 0; i < monoCount; i++) {
       const base = i * stepBytes;
       let sum = 0;
@@ -4546,6 +4484,7 @@ app.post('/tool/virtual-hearing', async (req, res) => {
   if (normalizedAction === 'status') {
     return res.json({ success: true, active: isServerHearingActive });
   }
+
   return res.status(400).json({ success: false, error: `Invalid action "${action}"` });
 });
 
@@ -4607,6 +4546,7 @@ app.post('/tool/virtual-vision', async (req, res) => {
 });
 
 // ── Virtual Input Tool (Mouse & Keyboard) ───────────────────────────
+
 app.post('/tool/virtual-input', async (req, res) => {
   const { action, x, y, toX, toY, button = 'left', double = false, text, key, modifier, smooth = true, durationMs = 500 } = req.body;
   try {
@@ -4658,6 +4598,7 @@ app.post('/tool/virtual-input', async (req, res) => {
 });
 
 // ── Virtual Controller (Xbox 360 / ViGEmBus) ────────────────────────
+
 app.post('/tool/virtual-controller', (req, res) => {
   const { controller, error } = getOrInitVirtualController();
   if (!controller) return res.status(503).json({ success: false, error: error || 'Virtual controller unavailable.' });
@@ -4673,7 +4614,6 @@ app.post('/tool/virtual-controller', (req, res) => {
       return res.json({ success: true, message: 'Virtual controller inputs reset to neutral.' });
     }
     if (action === 'status') return res.json({ success: true, message: 'Virtual Xbox 360 controller connected.' });
-
     if (action === 'stick') {
       const clampedX = Math.max(-1.0, Math.min(1.0, Number.isFinite(Number(x)) ? Number(x) : 0.0));
       const clampedY = Math.max(-1.0, Math.min(1.0, Number.isFinite(Number(y)) ? Number(y) : 0.0));
@@ -4687,7 +4627,6 @@ app.post('/tool/virtual-controller', (req, res) => {
       }
       return res.json({ success: true, message: `${isRight ? 'Right' : 'Left'} stick set to (${clampedX}, ${clampedY})` });
     }
-
     if (action === 'trigger') {
       const clampedVal = Math.max(0.0, Math.min(1.0, Number.isFinite(Number(value)) ? Number(value) : 1.0));
       const isLeft = String(trigger).toLowerCase() === 'left';
@@ -4707,7 +4646,6 @@ app.post('/tool/virtual-controller', (req, res) => {
       const isDown = normalizedBtn === 'DOWN' || normalizedBtn === 'DPAD_DOWN';
       const isLeft = normalizedBtn === 'LEFT' || normalizedBtn === 'DPAD_LEFT';
       const isRight = normalizedBtn === 'RIGHT' || normalizedBtn === 'DPAD_RIGHT';
-
       if (action === 'press') {
         if (isUp) controller.axis.dpadVert.setValue(1.0);
         if (isDown) controller.axis.dpadVert.setValue(-1.0);
@@ -4737,7 +4675,6 @@ app.post('/tool/virtual-controller', (req, res) => {
     }
     if (action === 'press') { controller.button[internalKey].setValue(true); return res.json({ success: true }); }
     if (action === 'release') { controller.button[internalKey].setValue(false); return res.json({ success: true }); }
-
     controller.button[internalKey].setValue(true);
     setTimeout(() => { try { controller.button[internalKey].setValue(false); } catch {} }, Math.max(30, Math.min(3000, durationMs)));
     return res.json({ success: true, message: `Tapped button ${normalizedBtn}` });
@@ -4747,6 +4684,7 @@ app.post('/tool/virtual-controller', (req, res) => {
 });
 
 // ── Hardware Control ────────────────────────────────────────────────
+
 app.get('/tool/hardware/list', async (_req, res) => {
   try { res.json({ success: true, ports: await SerialPort.list() }); } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
 });
@@ -4808,7 +4746,6 @@ app.post('/files/checkout', async (req, res) => {
             try {
                 const resolved = path.resolve(targetPath);
                 await fs.promises.mkdir(path.dirname(resolved), { recursive: true });
-
                 const rawContent = typeof item.content === 'string' ? item.content : '';
                 if (rawContent.startsWith('data:')) {
                     const commaIdx = rawContent.indexOf(',');
@@ -4826,15 +4763,14 @@ app.post('/files/checkout', async (req, res) => {
                 results.push({ path: targetPath, success: false, error: err?.message || 'Write failed' });
             }
         }
-
         res.json({ ok: true, results });
     } catch (err: any) {
         res.status(500).json({ ok: false, error: err?.message || 'Write failed' });
     }
 });
 
-
 // --- Startup & Cleanup ---
+
 process.on('SIGINT', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4842,6 +4778,7 @@ process.on('SIGINT', () => {
   cleanupWebFetchBrowser();
   process.exit(0);
 });
+
 process.on('SIGTERM', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4849,6 +4786,7 @@ process.on('SIGTERM', () => {
   cleanupWebFetchBrowser();
   process.exit(0);
 });
+
 process.on('exit', () => {
   cleanupActiveModels();
   stopServerHearingStream();

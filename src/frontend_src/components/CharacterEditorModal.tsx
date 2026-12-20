@@ -88,7 +88,7 @@ interface TokenCounts {
     voicePrompt: number | null;
 }
 
-type EditorTabId = 'general' | 'startup' | 'behaviour' | 'stats' | 'tools' | 'languageModel' | 'quick-config';
+type EditorTabId = 'general' | 'startup' | 'behaviour' | 'stats' | 'tools' | 'languageModel';
 
 export interface CharacterEditorModalProps {
     onCustomClose?: () => void;
@@ -668,7 +668,7 @@ export function CharacterEditorModal({
 
     const handleAddAlias = () => {
         if (isReadOnly) return;
-        const val = newAliasInput;
+        const val = newAliasInput.trim();
         if (!val || aliases.includes(val)) return;
         setAliases(prev => [...prev, val]);
         setNewAliasInput('');
@@ -1139,7 +1139,6 @@ export function CharacterEditorModal({
         { id: 'stats', label: 'Stats', icon: '📊' },
         { id: 'tools', label: 'Tools', icon: '🔧' },
         { id: 'languageModel', label: 'Models & Samplers', icon: '🤖' },
-        { id: 'quick-config', label: 'Quick Config', icon: '⚡' },
     ];
 
     return (
@@ -1247,6 +1246,29 @@ export function CharacterEditorModal({
                                     </div>
                                     <div className="editor-right-column">
                                         <textarea value={name} readOnly={isReadOnly} onChange={(e) => setName(e.target.value)} className="editor-textarea editor-textarea-name" placeholder="Name *" disabled={isUploading || isReadOnly} />
+
+                                        <div className="editor-section" style={{ margin: '0 0 8px 0', padding: '8px 10px' }}>
+                                            <div className="editor-section-title" style={{ marginBottom: '2px' }}>Aliases ({aliases.length})</div>
+                                            <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Alternative names this character is also known by.</div>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: !isReadOnly ? '6px' : 0 }}>
+                                                {aliases.map(alias => (
+                                                    <span key={alias} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '12px', background: 'var(--accent-bg)', color: 'var(--accent)', border: '1px solid var(--accent)', fontSize: '0.65rem', fontWeight: 'bold' }}>
+                                                        {alias}
+                                                        {!isReadOnly && <button type="button" onClick={() => handleRemoveAlias(alias)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: '0.7rem', padding: 0, lineHeight: 1, opacity: 0.6 }} onMouseEnter={e => (e.currentTarget.style.opacity = '1')} onMouseLeave={e => (e.currentTarget.style.opacity = '0.6')}>×</button>}
+                                                    </span>
+                                                ))}
+                                                {aliases.length === 0 && (
+                                                    <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No aliases.</div>
+                                                )}
+                                            </div>
+                                            {!isReadOnly && (
+                                                <div style={{ display: 'flex', gap: '4px' }}>
+                                                    <input type="text" value={newAliasInput} readOnly={isReadOnly} onChange={e => setNewAliasInput(e.target.value)} className="editor-input" placeholder="Add alias..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} onKeyDown={e => { if (e.key === 'Enter') handleAddAlias(); }} />
+                                                    <button type="button" onClick={handleAddAlias} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly}>+</button>
+                                                </div>
+                                            )}
+                                        </div>
+
                                         <textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea editor-textarea-description" placeholder="Description" disabled={isUploading || isReadOnly} />
                                         <div className="editor-field-wrapper-full">
                                             <textarea value={systemPrompt} readOnly={isReadOnly} onChange={(e) => { setSystemPrompt(e.target.value); countFieldTokens('systemPrompt', e.target.value); }} onBlur={handleSystemPromptBlur} className="editor-textarea editor-textarea-system" placeholder="System prompt" disabled={isUploading || isReadOnly} />
@@ -1270,7 +1292,8 @@ export function CharacterEditorModal({
 
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Initial Known Character Names ({Object.keys(knownCharacterNames).length})</div>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Which other characters' names/aliases this character already knows when first introduced.{!isReadOnly && ' Select a character, then choose the name variant they know.'}</div>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Which other characters' names/aliases this character already knows when first introduced.{!isReadOnly && ' Select a character below or use the Knowledge Shortcuts to batch-add.'}</div>
+
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto', marginBottom: '8px' }}>
                                             {Object.entries(knownCharacterNames).map(([charId, nameVariants]) => {
                                                 const targetChar = allCharacters.find(c => c.id === charId);
@@ -1296,8 +1319,9 @@ export function CharacterEditorModal({
                                                 <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No known names configured.</div>
                                             )}
                                         </div>
+
                                         {!isReadOnly && (
-                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px' }}>
                                                 <EntitySelect
                                                     label="Target Character"
                                                     items={otherCharacters}
@@ -1316,7 +1340,44 @@ export function CharacterEditorModal({
                                             </div>
                                         )}
                                         {otherCharacters.length === 0 && (
-                                            <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginTop: '4px' }}>No other characters available.</div>
+                                            <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginBottom: '8px' }}>No other characters available.</div>
+                                        )}
+
+                                        {!isReadOnly && (
+                                            <div style={{ padding: '8px', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '6px', border: '1px solid var(--border)' }}>
+                                                <div style={{ fontSize: '0.65rem', fontWeight: 'bold', marginBottom: '6px' }}>⚡ Knowledge Shortcuts</div>
+                                                {!hasSession && (
+                                                    <div style={{ fontSize: '0.6rem', opacity: 0.7, fontStyle: 'italic', marginBottom: '6px' }}>
+                                                        ℹ️ Start a chat session to enable protagonist and participant shortcuts.
+                                                    </div>
+                                                )}
+                                                {quickConfigFeedback && (
+                                                    <div style={{ padding: '6px 8px', background: quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(255, 255, 255, 0.05)', border: `1px solid ${quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`, borderRadius: '4px', marginBottom: '6px' }}>
+                                                        <div style={{ fontSize: '0.65rem', fontWeight: 'bold', color: quickConfigFeedback.addedNames.length > 0 ? '#22c55e' : 'var(--text-h)' }}>
+                                                            {quickConfigFeedback.addedNames.length > 0 ? `✓ ${quickConfigFeedback.label}` : `ℹ️ ${quickConfigFeedback.label}`}
+                                                        </div>
+                                                        {quickConfigFeedback.addedNames.length > 0 && (
+                                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '80px', overflowY: 'auto', marginTop: '4px' }}>
+                                                                {quickConfigFeedback.addedNames.map(entry => (
+                                                                    <div key={entry.charName} style={{ fontSize: '0.58rem', opacity: 0.8 }}>
+                                                                        <span style={{ fontWeight: 'bold' }}>{entry.charName}:</span>{' '}
+                                                                        <span style={{ opacity: 0.7 }}>{entry.names.join(', ')}</span>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '4px' }}>
+                                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleRevertKnownNames} disabled={isUploading} title="Revert known names to their state before opening this editor" style={{ fontSize: '0.65rem', textAlign: 'left', padding: '5px 8px' }}>↩️ Revert to Original</button>
+                                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCurrentProtagonist} disabled={isUploading || !hasLocalProtagonist} title={!hasLocalProtagonist ? 'No active local protagonist' : 'Add current protagonist name + aliases'} style={{ fontSize: '0.65rem', textAlign: 'left', padding: '5px 8px' }}>🎯 Current Protagonist</button>
+                                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCoLocatedProtagonists} disabled={isUploading || !hasSession || coLocatedProtagonistCount === 0} title={!hasSession ? 'No active session' : coLocatedProtagonistCount === 0 ? 'No co-located protagonists' : `Add ${coLocatedProtagonistCount} co-located protagonist(s) names`} style={{ fontSize: '0.65rem', textAlign: 'left', padding: '5px 8px' }}>📍 Co-Located Protagonists {coLocatedProtagonistCount > 0 && `(${coLocatedProtagonistCount})`}</button>
+                                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowAllProtagonists} disabled={isUploading || !hasSession || !hasProtagonists} title={!hasSession ? 'No active session' : 'Add all protagonists names + aliases'} style={{ fontSize: '0.65rem', textAlign: 'left', padding: '5px 8px' }}>👥 All Protagonists</button>
+                                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCoLocatedParticipants} disabled={isUploading || !hasSession || coLocatedParticipantCount === 0} title={!hasSession ? 'No active session' : coLocatedParticipantCount === 0 ? 'No co-located participants' : `Add ${coLocatedParticipantCount} co-located participant(s) names`} style={{ fontSize: '0.65rem', textAlign: 'left', padding: '5px 8px' }}>📍 Co-Located Participants {coLocatedParticipantCount > 0 && `(${coLocatedParticipantCount})`}</button>
+                                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowAllParticipants} disabled={isUploading || !hasSession || !hasParticipants} title={!hasSession ? 'No active session' : 'Add all session participants names + aliases'} style={{ fontSize: '0.65rem', textAlign: 'left', padding: '5px 8px' }}>🎭 All Session Participants</button>
+                                                    <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowAllCharacters} disabled={isUploading || allCharacters.length === 0} title="Add every character in the global registry" style={{ fontSize: '0.65rem', textAlign: 'left', padding: '5px 8px' }}>🌐 All Global Characters</button>
+                                                </div>
+                                            </div>
                                         )}
                                     </div>
 
@@ -1437,11 +1498,37 @@ export function CharacterEditorModal({
 
                             {activeTab === 'behaviour' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowDialoguePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Dialogue ({dialoguePrompts.length})</button>
+                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowKnowledgePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Knowledge ({knowledgePrompts.length})</button>
+                                    </div>
+
+                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowClothingEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Clothing ({clothings.length})</button>
+                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowTextInjectionEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Text Injection ({textCharacterInjections.length})</button>
+                                    </div>
+
+                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowMemoryManager(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Memory ({memoryCount})</button>
+                                    </div>
+
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Memory Prompts ({Object.keys(memoryPrompts).length})</div>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Expression to memory template mapping. If the expression is not found, falls back to neutral, then system default.</div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '150px', overflowY: 'auto', marginBottom: !isReadOnly ? '6px' : 0 }}>
+                                            {Object.entries(memoryPrompts).map(([expression, template]) => (
+                                                <div key={expression} style={{ display: 'flex', gap: '4px', alignItems: 'center', background: 'rgba(255,255,255,0.03)', padding: '4px 6px', borderRadius: '4px' }}>
+                                                    <span style={{ fontWeight: 'bold', fontSize: '0.65rem', color: 'var(--accent)', minWidth: '80px', textTransform: 'capitalize' }}>{expression}</span>
+                                                    <span style={{ flex: 1, fontSize: '0.65rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, opacity: 0.8 }}>{template}</span>
+                                                    {!isReadOnly && <button type="button" onClick={() => handleRemoveMemoryPrompt(expression)} className="toolbar-button" title="Remove" style={{ width: '18px', height: '18px', fontSize: '0.6rem', color: '#ff4444', padding: 0 }}>×</button>}
+                                                </div>
+                                            ))}
+                                            {Object.keys(memoryPrompts).length === 0 && (
+                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', padding: '4px 0' }}>No memory prompts.{!isReadOnly && ' Add below.'}</div>
+                                            )}
+                                        </div>
                                         {!isReadOnly && (
-                                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px', flexDirection: 'column' }}>
+                                            <div style={{ display: 'flex', gap: '4px', flexDirection: 'column' }}>
                                                 <div style={{ display: 'flex', gap: '4px' }}>
                                                     <SelectDropdown
                                                         value={availableEmotions.length === 0 ? '' : newMemoryPromptExpression}
@@ -1458,54 +1545,40 @@ export function CharacterEditorModal({
                                                 </div>
                                             </div>
                                         )}
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '150px', overflowY: 'auto' }}>
-                                            {Object.entries(memoryPrompts).map(([expression, template]) => (
-                                                <div key={expression} style={{ display: 'flex', gap: '4px', alignItems: 'center', background: 'rgba(255,255,255,0.03)', padding: '4px 6px', borderRadius: '4px' }}>
-                                                    <span style={{ fontWeight: 'bold', fontSize: '0.65rem', color: 'var(--accent)', minWidth: '80px', textTransform: 'capitalize' }}>{expression}</span>
-                                                    <span style={{ flex: 1, fontSize: '0.65rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, opacity: 0.8 }}>{template}</span>
-                                                    {!isReadOnly && <button type="button" onClick={() => handleRemoveMemoryPrompt(expression)} className="toolbar-button" title="Remove" style={{ width: '18px', height: '18px', fontSize: '0.6rem', color: '#ff4444', padding: 0 }}>×</button>}
-                                                </div>
-                                            ))}
-                                            {Object.keys(memoryPrompts).length === 0 && (
-                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', padding: '4px 0' }}>No memory prompts.{!isReadOnly && ' Add above.'}</div>
-                                            )}
-                                        </div>
                                     </div>
 
                                     <div className="editor-section" style={{ margin: 0 }}>
-                                        <div className="editor-section-title">Aliases ({aliases.length})</div>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Alternative names this character is also known by.</div>
-                                        {!isReadOnly && (
-                                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px' }}>
-                                                <input type="text" value={newAliasInput} readOnly={isReadOnly} onChange={e => setNewAliasInput(e.target.value)} className="editor-input" placeholder="Add alias..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} onKeyDown={e => { if (e.key === 'Enter') handleAddAlias(); }} />
-                                                <button type="button" onClick={handleAddAlias} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly}>+</button>
-                                            </div>
-                                        )}
-                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                            {aliases.map(alias => (
-                                                <span key={alias} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '12px', background: 'var(--accent-bg)', color: 'var(--accent)', border: '1px solid var(--accent)', fontSize: '0.65rem', fontWeight: 'bold' }}>
-                                                    {alias}
-                                                    {!isReadOnly && <button type="button" onClick={() => handleRemoveAlias(alias)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: '0.7rem', padding: 0, lineHeight: 1, opacity: 0.6 }} onMouseEnter={e => (e.currentTarget.style.opacity = '1')} onMouseLeave={e => (e.currentTarget.style.opacity = '0.6')}>×</button>}
-                                                </span>
-                                            ))}
-                                            {aliases.length === 0 && (
-                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No aliases.</div>
-                                            )}
+                                        <span className="editor-section-title">Memory Search Spaces</span>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>
+                                            Which entities' memories to recall when the character searches their memory.
                                         </div>
-                                    </div>
-
-                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowDialoguePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Dialogue ({dialoguePrompts.length})</button>
-                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowKnowledgePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Knowledge ({knowledgePrompts.length})</button>
-                                    </div>
-
-                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowClothingEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Clothing ({clothings.length})</button>
-                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowTextInjectionEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Text Injection ({textCharacterInjections.length})</button>
-                                    </div>
-
-                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                        <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowMemoryManager(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Memory ({memoryCount})</button>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                            {([
+                                                'self',
+                                                'listener',
+                                                'co-located protagonists',
+                                                'non-co-located protagonists',
+                                                'co-located non-protagonists',
+                                                'non-co-located non-protagonists'
+                                            ] as memorySearchSpace[]).map(space => (
+                                                <label key={space} className="editor-checkbox-label">
+                                                    <input 
+                                                        type="checkbox" 
+                                                        checked={memorySearchSpaces.includes(space)} 
+                                                        onChange={(e) => {
+                                                            if (e.target.checked) {
+                                                                setMemorySearchSpaces(prev => [...prev, space]);
+                                                            } else {
+                                                                setMemorySearchSpaces(prev => prev.filter(s => s !== space));
+                                                            }
+                                                        }} 
+                                                        className="editor-checkbox-input" 
+                                                        disabled={isUploading || isReadOnly} 
+                                                    />
+                                                    <span style={{ textTransform: 'capitalize' }}>{space}</span>
+                                                </label>
+                                            ))}
+                                        </div>
                                     </div>
 
                                     <div className="editor-section" style={{ margin: 0 }}>
@@ -1529,63 +1602,6 @@ export function CharacterEditorModal({
                                             <div>
                                                 <label className="editor-label editor-label-small">Starter Prompt</label>
                                                 <input type="number" step="1" min="0" value={numberOfMessagesToDisableStarterPromptStr} readOnly={isReadOnly} onChange={(e) => setNumberOfMessagesToDisableStarterPromptStr(e.target.value)} className="editor-input editor-stat-input" disabled={isUploading || isReadOnly} />
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="editor-section" style={{ margin: 0 }}>
-                                        <span className="editor-section-title">Semantic Memory & Search (Embeddings)</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '8px' }}>
-                                            Use the local embedding model for smart context retrieval.
-                                        </div>
-                                        <label className="editor-checkbox-label">
-                                            <input type="checkbox" checked={useEmbeddingModelForDialoguePrompts} onChange={(e) => setUseEmbeddingModelForDialoguePrompts(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
-                                            <span>Use Embeddings for Dialogue Prompts</span>
-                                        </label>
-                                        <label className="editor-checkbox-label">
-                                            <input type="checkbox" checked={useEmbeddingModelForStarterPrompts} onChange={(e) => setUseEmbeddingModelForStarterPrompts(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
-                                            <span>Use Embeddings for Starter Prompts</span>
-                                        </label>
-                                        <label className="editor-checkbox-label">
-                                            <input type="checkbox" checked={useEmbeddingModelForKnowledgePrompts} onChange={(e) => setUseEmbeddingModelForKnowledgePrompts(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
-                                            <span>Use Embeddings for Knowledge Prompts</span>
-                                        </label>
-                                        <label className="editor-checkbox-label">
-                                            <input type="checkbox" checked={useEmbeddingModelForMemories} onChange={(e) => setUseEmbeddingModelForMemories(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
-                                            <span>Use Embeddings for Memories</span>
-                                        </label>
-
-                                        <div style={{ marginTop: '12px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
-                                            <span style={{ fontWeight: 'bold', fontSize: '0.7rem' }}>Memory Search Spaces</span>
-                                            <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>
-                                                Which entities' memories to recall when the character searches their memory.
-                                            </div>
-                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                                {([
-                                                    'self',
-                                                    'listener',
-                                                    'co-located protagonists',
-                                                    'non-co-located protagonists',
-                                                    'co-located non-protagonists',
-                                                    'non-co-located non-protagonists'
-                                                ] as memorySearchSpace[]).map(space => (
-                                                    <label key={space} className="editor-checkbox-label">
-                                                        <input 
-                                                            type="checkbox" 
-                                                            checked={memorySearchSpaces.includes(space)} 
-                                                            onChange={(e) => {
-                                                                if (e.target.checked) {
-                                                                    setMemorySearchSpaces(prev => [...prev, space]);
-                                                                } else {
-                                                                    setMemorySearchSpaces(prev => prev.filter(s => s !== space));
-                                                                }
-                                                            }} 
-                                                            className="editor-checkbox-input" 
-                                                            disabled={isUploading || isReadOnly} 
-                                                        />
-                                                        <span style={{ textTransform: 'capitalize' }}>{space}</span>
-                                                    </label>
-                                                ))}
                                             </div>
                                         </div>
                                     </div>
@@ -1751,6 +1767,10 @@ export function CharacterEditorModal({
                                     </div>
 
                                     <div className="editor-section">
+                                        <label className="editor-checkbox-label" style={{ marginBottom: '8px' }}>
+                                            <input type="checkbox" checked={useEmbeddingModelForDialoguePrompts} onChange={(e) => setUseEmbeddingModelForDialoguePrompts(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
+                                            <span>Use Embeddings for Dialogue Prompts</span>
+                                        </label>
                                         <EntitySelect
                                             label="Dialogue Retrieval Configuration"
                                             description="Controls semantic search parameters (Top-K, Threshold, Token Budget) for dialogue prompts."
@@ -1763,7 +1783,12 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
+
                                     <div className="editor-section">
+                                        <label className="editor-checkbox-label" style={{ marginBottom: '8px' }}>
+                                            <input type="checkbox" checked={useEmbeddingModelForStarterPrompts} onChange={(e) => setUseEmbeddingModelForStarterPrompts(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
+                                            <span>Use Embeddings for Starter Prompts</span>
+                                        </label>
                                         <EntitySelect
                                             label="Starter Prompt Retrieval Configuration"
                                             description="Controls semantic search parameters for starter prompts."
@@ -1776,7 +1801,12 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
+
                                     <div className="editor-section">
+                                        <label className="editor-checkbox-label" style={{ marginBottom: '8px' }}>
+                                            <input type="checkbox" checked={useEmbeddingModelForKnowledgePrompts} onChange={(e) => setUseEmbeddingModelForKnowledgePrompts(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
+                                            <span>Use Embeddings for Knowledge Prompts</span>
+                                        </label>
                                         <EntitySelect
                                             label="Knowledge Retrieval Configuration"
                                             description="Controls semantic search parameters for knowledge prompts."
@@ -1789,7 +1819,12 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
+
                                     <div className="editor-section">
+                                        <label className="editor-checkbox-label" style={{ marginBottom: '8px' }}>
+                                            <input type="checkbox" checked={useEmbeddingModelForMemories} onChange={(e) => setUseEmbeddingModelForMemories(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
+                                            <span>Use Embeddings for Memories</span>
+                                        </label>
                                         <EntitySelect
                                             label="Memory Retrieval Configuration"
                                             description="Controls semantic search parameters for memories."
@@ -1814,63 +1849,6 @@ export function CharacterEditorModal({
                                             onSearchChange={setStopPatternSearch}
                                             disabled={isUploading || isReadOnly}
                                         />
-                                    </div>
-                                </div>
-                            )}
-
-                            {activeTab === 'quick-config' && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                    <div className="editor-section" style={{ margin: 0 }}>
-                                        <span className="editor-section-title">{isReadOnly ? 'Known Names' : 'Knowledge Shortcuts'}</span>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '8px' }}>
-                                            {isReadOnly ? 'Known names/aliases' : 'Batch-add known names/aliases'} for this character's knowledge.{!isReadOnly && ' Merges with existing entries; never overwrites.'}
-                                        </div>
-
-                                        {!hasSession && (
-                                            <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,205,0.08)' }}>
-                                                ℹ️ Start a chat session to enable protagonist and participant shortcuts.
-                                            </div>
-                                        )}
-
-                                        {hasSession && !hasParticipants && (
-                                            <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                                ℹ️ No other characters in the current session.{!isReadOnly && ' Add participants to the chat to enable those shortcuts.'}
-                                            </div>
-                                        )}
-
-                                        {allCharacters.length === 0 && (
-                                            <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                                ℹ️ No characters available in the global registry.
-                                            </div>
-                                        )}
-
-                                        {quickConfigFeedback && (
-                                            <div style={{ padding: '8px 10px', background: quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(255, 255, 255, 0.05)', border: `1px solid ${quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`, borderRadius: '6px', marginBottom: '8px' }}>
-                                                <div style={{ fontSize: '0.7rem', fontWeight: 'bold', marginBottom: '4px', color: quickConfigFeedback.addedNames.length > 0 ? '#22c55e' : 'var(--text-h)' }}>
-                                                    {quickConfigFeedback.addedNames.length > 0 ? `✓ ${quickConfigFeedback.label}` : `ℹ️ ${quickConfigFeedback.label}`}
-                                                </div>
-                                                {quickConfigFeedback.addedNames.length > 0 && (
-                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '120px', overflowY: 'auto' }}>
-                                                        {quickConfigFeedback.addedNames.map(entry => (
-                                                            <div key={entry.charName} style={{ fontSize: '0.6rem', opacity: 0.8 }}>
-                                                                <span style={{ fontWeight: 'bold', opacity: 1 }}>{entry.charName}:</span>{' '}
-                                                                <span style={{ opacity: 0.7 }}>{entry.names.join(', ')}</span>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                            {!isReadOnly && <button type="button" className="editor-button editor-button-cancel" onClick={handleRevertKnownNames} disabled={isUploading} title="Revert known names to their state before opening this editor" style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>↩️ Revert Known Names to Original</button>}
-                                            <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCurrentProtagonist} disabled={isUploading || isReadOnly || !hasLocalProtagonist} title={!hasLocalProtagonist ? 'No active local protagonist' : 'Add current protagonist name + aliases'} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>🎯 Know Current Protagonist's Names</button>
-                                            <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCoLocatedProtagonists} disabled={isUploading || isReadOnly || !hasSession || coLocatedProtagonistCount === 0} title={!hasSession ? 'No active session' : coLocatedProtagonistCount === 0 ? 'No co-located protagonists' : `Add ${coLocatedProtagonistCount} co-located protagonist(s) names`} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>📍 Know Co-Located Protagonists' Names {coLocatedProtagonistCount > 0 && `(${coLocatedProtagonistCount})`}</button>
-                                            <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowAllProtagonists} disabled={isUploading || isReadOnly || !hasSession || !hasProtagonists} title={!hasSession ? 'No active session' : 'Add all protagonists names + aliases'} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>👥 Know All The Protagonists' Names</button>
-                                            <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCoLocatedParticipants} disabled={isUploading || isReadOnly || !hasSession || coLocatedParticipantCount === 0} title={!hasSession ? 'No active session' : coLocatedParticipantCount === 0 ? 'No co-located participants' : `Add ${coLocatedParticipantCount} co-located participant(s) names`} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>📍 Know Co-Located Participants' Names {coLocatedParticipantCount > 0 && `(${coLocatedParticipantCount})`}</button>
-                                            <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowAllParticipants} disabled={isUploading || isReadOnly || !hasSession || !hasParticipants} title={!hasSession ? 'No active session' : 'Add all session participants names + aliases'} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>🎭 Know All Participants' Names</button>
-                                            <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowAllCharacters} disabled={isUploading || isReadOnly || allCharacters.length === 0} title="Add every character in the global registry" style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>🌐 Know All Characters' Names</button>
-                                        </div>
                                     </div>
                                 </div>
                             )}

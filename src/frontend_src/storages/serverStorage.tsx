@@ -25,6 +25,7 @@ import type {
     PromptBlock, RawPromptBlock,
     Account, RawAccount,
     MultiplayerData, RawMultiplayerData,
+    ApplicationProgrammingInterfaceKeyContainer, RawApplicationProgrammingInterfaceKeyContainer,
     tool,
     HistoryMessage,
     RawHistoryMessage,
@@ -88,6 +89,7 @@ const ENTITY_REGISTRY = {
     characterImages: { dir: 'character_images', hasManifest: false },
     characterVoices: { dir: 'character_voices', hasManifest: false },
     tokenSamplers: { dir: 'token_sampler_data', hasManifest: true },
+    applicationProgrammingInterfaceKeyContainers: { dir: 'application_programming_interface_key_container_data', hasManifest: true },
     contexts: { dir: 'context_data', hasManifest: true },
     contextImages: { dir: 'context_images', hasManifest: false },
     locations: { dir: 'location_data', hasManifest: true },
@@ -591,6 +593,49 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
 }
 
 // =============================================================================
+// APPLICATION PROGRAMMING INTERFACE KEY CONTAINER REPOSITORY
+// =============================================================================
+
+const applicationProgrammingInterfaceKeyContainerRepo = createRepository<
+    ApplicationProgrammingInterfaceKeyContainer,
+    RawApplicationProgrammingInterfaceKeyContainer
+>({
+    entityKey: 'applicationProgrammingInterfaceKeyContainers',
+    getDemoItems: () => (getDemoData() as any).applicationProgrammingInterfaceKeyContainers ?? [],
+    hydrate: (raw, id) =>
+        hydrateEntity<ApplicationProgrammingInterfaceKeyContainer, RawApplicationProgrammingInterfaceKeyContainer>(
+            raw,
+            id,
+            {
+                name: 'Untitled API Key Container',
+                applicationProgrammingInterfaceKeys: {
+                    OpenWeather: [],
+                    'OpenWeb Ninja': [],
+                    SerpApi: [],
+                },
+            },
+            {
+                applicationProgrammingInterfaceKeys: (r) => ({
+                    OpenWeather: r.applicationProgrammingInterfaceKeys?.OpenWeather ?? [],
+                    'OpenWeb Ninja': r.applicationProgrammingInterfaceKeys?.['OpenWeb Ninja'] ?? [],
+                    SerpApi: r.applicationProgrammingInterfaceKeys?.SerpApi ?? [],
+                }),
+            }
+        ),
+});
+
+export const loadRawApplicationProgrammingInterfaceKeyContainerManifest =
+    applicationProgrammingInterfaceKeyContainerRepo.loadManifest;
+export const loadRawApplicationProgrammingInterfaceKeyContainer =
+    applicationProgrammingInterfaceKeyContainerRepo.loadRaw;
+export const loadAllRawApplicationProgrammingInterfaceKeyContainers =
+    applicationProgrammingInterfaceKeyContainerRepo.loadAll;
+export const saveRawApplicationProgrammingInterfaceKeyContainer =
+    applicationProgrammingInterfaceKeyContainerRepo.save;
+export const deleteRawApplicationProgrammingInterfaceKeyContainer =
+    applicationProgrammingInterfaceKeyContainerRepo.remove;
+
+// =============================================================================
 // MEMORY REPOSITORY
 // =============================================================================
 
@@ -771,7 +816,6 @@ const characterRepo = createRepository<Character, RawCharacter>({
         const stopPatternIds = raw.stopPatternIds || [];
         const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
         const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
-
         let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
         if (raw.dialogueRetrievalConfigurationId) {
             dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId)) ?? undefined;
@@ -788,11 +832,9 @@ const characterRepo = createRepository<Character, RawCharacter>({
         if (raw.memoryRetrievalConfigurationId) {
             memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId)) ?? undefined;
         }
-
         const memories = await hydrateMemories(raw.memories);
         const images: Record<string, string> = raw.images ?? {};
         const voices: Voice[] | undefined = Array.isArray(raw.voices) ? raw.voices : undefined;
-
         return hydrateEntity<Character, RawCharacter>(raw, id, {
             name: 'Unknown Character',
             images: {},
@@ -949,7 +991,6 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
         const stopPatternIds = raw.stopPatternIds || [];
         const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
         const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
-
         let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
         if (raw.dialogueRetrievalConfigurationId) {
             dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId)) ?? undefined;
@@ -966,11 +1007,9 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
         if (raw.memoryRetrievalConfigurationId) {
             memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId)) ?? undefined;
         }
-
         const memories = await hydrateMemories(raw.memories);
         const images: Record<string, string> = raw.images ?? {};
         const voices: Voice[] | undefined = Array.isArray(raw.voices) ? raw.voices : undefined;
-
         return hydrateEntity<Character, RawCharacter>(raw, id, {
             name: 'Unknown Multiplayer Character',
             images: {},
@@ -1807,8 +1846,8 @@ export async function loadRawTransportMessage(id: string): Promise<TransportMess
         ...rawTm,
         id,
         isLocked: rawTm.isLocked ?? false,
-        ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawTm.physicallockIds } : {}),
-        ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawTm.remotelockIds } : {}),
+        ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawLm.physicallockIds } : {}),
+        ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawLm.remotelockIds } : {}),
         attachedTransportIds: rawTm.attachedTransportIds ?? [],
         firstCreatedTimestamp: rawTm.firstCreatedTimestamp || now,
         lastUpdatedTimestamp: rawTm.lastUpdatedTimestamp || now,
@@ -1967,6 +2006,7 @@ async function buildInteractionDataShell(
     const protagonistIds = rawInteractionData.protagonistIds || [];
     const participants = (rawInteractionData.participantIds || [])
         .map(pid => charMap.get(pid) ?? createDeletedCharacterStub(pid));
+
     for (const pid of protagonistIds) {
         if (!participants.find(p => p.id === pid)) {
             participants.push(charMap.get(pid) ?? createDeletedCharacterStub(pid));
@@ -1976,25 +2016,31 @@ async function buildInteractionDataShell(
     const contexts = (rawInteractionData.contextIds || [])
         .map(iid => contextMap.get(iid))
         .filter((i): i is Context => i !== undefined);
+
     const locations = (rawInteractionData.locationIds || [])
         .map(lid => locationMap.get(lid))
         .filter((l): l is Location => l !== undefined);
+
     const audioTracks = audioTrackMap
         ? (rawInteractionData.audioTrackIds || [])
             .map(tid => audioTrackMap.get(tid))
             .filter((t): t is AudioTrack => t !== undefined)
         : [];
+
     const transports = transportMap
         ? (rawInteractionData.transportIds || [])
             .map(tid => transportMap.get(tid))
             .filter((t): t is Transport => t !== undefined)
         : [];
+
     const events = eventMap
         ? (rawInteractionData.eventIds || [])
             .map(eid => eventMap.get(eid))
             .filter((e): e is Event => e !== undefined)
         : [];
+
     const profile = rawInteractionData.profileId ? profileMap.get(rawInteractionData.profileId) : undefined;
+
     const totalMessages = rawInteractionData.interactionHistories
         ? Object.values(rawInteractionData.interactionHistories).reduce((sum, arr) => sum + arr.length, 0)
         : 0;
@@ -2323,6 +2369,7 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
         };
         return putJson(`${PATHS.interactionMessages}/${id}.json`, payload);
     });
+
     for (let i = 0; i < saveMessagePromises.length; i += BATCH_SIZE) {
         await Promise.all(saveMessagePromises.slice(i, i + BATCH_SIZE));
     }
@@ -2348,6 +2395,7 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
             saveLocationMessagePromises.push(putJson(`${PATHS.locationMessages}/${lm.id}.json`, payload));
         }
     }
+
     for (let i = 0; i < saveLocationMessagePromises.length; i += BATCH_SIZE) {
         await Promise.all(saveLocationMessagePromises.slice(i, i + BATCH_SIZE));
     }
@@ -2376,6 +2424,7 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
             saveTransportMessagePromises.push(putJson(`${PATHS.transportMessages}/${tm.id}.json`, payload));
         }
     }
+
     for (let i = 0; i < saveTransportMessagePromises.length; i += BATCH_SIZE) {
         await Promise.all(saveTransportMessagePromises.slice(i, i + BATCH_SIZE));
     }
@@ -2387,7 +2436,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
         for (const fm of fileMessages || []) {
             if (!fm.id) fm.id = uuidv4();
             rawFileHistories[fileKey].push(fm.id);
-
             const metadataPayload: Omit<RawFileMessage, 'id'> = {
                 path: fm.path,
                 byteSize: fm.byteSize ?? 0,
@@ -2398,6 +2446,7 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
             saveFileMessagePromises.push(putJson(`${PATHS.fileMessages}/${fm.id}.json`, metadataPayload));
         }
     }
+
     for (let i = 0; i < saveFileMessagePromises.length; i += BATCH_SIZE) {
         await Promise.all(saveFileMessagePromises.slice(i, i + BATCH_SIZE));
     }
