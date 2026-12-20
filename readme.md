@@ -407,6 +407,8 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * {{imperceptibleStart}} and {{imperceptibleEnd}} completely removes any way to display or narrate the texts. Ideal for background thinking and processes.
 
+* {{draftStart}} and {{draftEnd}} only shows up in outputs and does not get fed back to inputs.
+
 * Includes prompt blocks for:
 
 	* Pattern removal: Removes patterns from phrases and sentences from the chat history that could potentially lead to repetition of the patterns in characters' future responses.
