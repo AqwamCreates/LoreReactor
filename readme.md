@@ -236,6 +236,8 @@ These are orthogonal axes. A shy-but-quick character behaves differently from a 
  
   * Search the web
 
+  * Sleep on surfaces
+
   * Sedate characters
 
   * Transfigure (a.k.a. transform) characters to other characters
