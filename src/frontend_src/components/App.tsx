@@ -33,7 +33,6 @@ import type {
     Account, MultiplayerData, InteractionData, ChatMessage, WhisperMessage,
     HistoryMessage, RawInteractionData, cloudBackend, TextMessage, viewMode, entityType, tool
 } from '../types';
-
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -41,7 +40,6 @@ import { useEntitiesStore, type RunningModelStatusMap } from '../hooks/useEntiti
 
 // ─── Manager Hooks ──────────────────────────────────────────────────
 import { useInteractionDataManager } from '../hooks/useInteractionDataManager';
-import { useEntityFolderManager } from '../hooks/useEntityFolderManager';
 import { useCharacterManager } from '../hooks/useCharacterManager';
 import { useActionManager } from '../hooks/useActionManager';
 import { useContextManager } from '../hooks/useContextManager';
@@ -56,22 +54,24 @@ import { useSpeechToTextModelManager } from '../hooks/useSpeechToTextModelManage
 import { useImageGenerationModelManager } from '../hooks/useImageGenerationModelManager';
 import { useVideoGenerationModelManager } from '../hooks/useVideoGenerationModelManager';
 import { useDecisionModelManager } from '../hooks/useDecisionModelManager';
-import { useTokenSamplerManager } from '../hooks/useTokenSamplerManager';
 import { usePromptBlockManager } from '../hooks/usePromptBlockManager';
+import { useTokenSamplerManager } from '../hooks/useTokenSamplerManager';
 import { useStopPatternManager } from '../hooks/useStopPatternManager';
 import { useSummarizerManager } from '../hooks/useSummarizerManager';
 import { useRetrievalConfigurationManager } from '../hooks/useRetrievalConfigurationManager';
+import { useApplicationProgrammingInterfaceKeyContainerManager } from '../hooks/useApplicationProgrammingInterfaceKeyContainerManager';
+import { useProfileManager } from '../hooks/useProfileManager';
 import { useLanguageModelStrategyManager } from '../hooks/useLanguageModelStrategyManager';
 import { useTextToSpeechModelStrategyManager } from '../hooks/useTextToSpeechModelStrategyManager';
 import { useSpeechToTextModelStrategyManager } from '../hooks/useSpeechToTextModelStrategyManager';
 import { useImageGenerationModelStrategyManager } from '../hooks/useImageGenerationModelStrategyManager';
 import { useVideoGenerationModelStrategyManager } from '../hooks/useVideoGenerationModelStrategyManager';
 import { useDecisionModelStrategyManager } from '../hooks/useDecisionModelStrategyManager';
-import { useProfileManager } from '../hooks/useProfileManager';
-import { useExtensionManager } from '../hooks/useExtensionManager';
-import { useMemoryManager } from '../hooks/useMemoryManager';
 import { useAccountManager } from '../hooks/useAccountManager';
 import { useMultiplayerDataManager } from '../hooks/useMultiplayerDataManager';
+import { useEntityFolderManager } from '../hooks/useEntityFolderManager';
+import { useExtensionManager } from '../hooks/useExtensionManager';
+import { useMemoryManager } from '../hooks/useMemoryManager';
 import { useToolPermissionManager } from '../hooks/useToolPermissionManager';
 import { useActiveExtensions } from '../hooks/useActiveExtensions';
 import { useEntityModals } from '../hooks/useEntityModals';
@@ -113,6 +113,7 @@ import { entityIcons } from '../dictionaries/icons';
 import '../main.css';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
+
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
 
 const TAKEOVER_TOOLS: ReadonlySet<tool> = new Set<tool>(['virtual_input', 'virtual_controller']);
@@ -148,13 +149,16 @@ function deriveCurrentProtagonistId(
     currentAccountId: string | null,
 ): string | null {
     if (!interactionData?.protagonistIds?.length) return null;
+
     if (!multiplayerData || !currentAccountId) return interactionData.protagonistIds[0] ?? null;
+
     const activeCharId = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
     if (activeCharId) {
         const isProtagonist = interactionData.protagonistIds.includes(activeCharId);
         const isParticipant = interactionData.participants?.some((p: Character) => p.id === activeCharId);
         if (isProtagonist || isParticipant) return activeCharId;
     }
+
     return interactionData.protagonistIds[0] ?? null;
 }
 
@@ -198,6 +202,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
     try {
         const args = options.buildArgs(target);
         const activeModelIds = options.activeModelIds || [target.id];
+
         const res = await fetch(`${localURL}/${options.endpoint}/load`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -228,6 +233,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }
 
 // ─── App Component ───────────────────────────────────────────────────
+
 function App() {
     const { addToast } = useToast();
 
@@ -241,7 +247,6 @@ function App() {
 
     // ─── Manager Hooks ───────────────────────────────────────────────
     const interactionDatas = useInteractionDataManager();
-    const entityFolders = useEntityFolderManager();
     const characters = useCharacterManager();
     const actions = useActionManager(addToast);
     const contexts = useContextManager();
@@ -256,22 +261,24 @@ function App() {
     const imageGenerationModels = useImageGenerationModelManager();
     const videoGenerationModels = useVideoGenerationModelManager();
     const decisionModels = useDecisionModelManager();
-    const tokenSamplers = useTokenSamplerManager();
     const promptBlocks = usePromptBlockManager();
+    const tokenSamplers = useTokenSamplerManager();
     const stopPatterns = useStopPatternManager();
     const summarizers = useSummarizerManager();
     const retrievalConfigurations = useRetrievalConfigurationManager();
+    const applicationProgrammingInterfaceKeyContainers = useApplicationProgrammingInterfaceKeyContainerManager();
+    const profiles = useProfileManager();
     const languageModelStrategies = useLanguageModelStrategyManager();
     const textToSpeechModelStrategies = useTextToSpeechModelStrategyManager();
     const speechToTextModelStrategies = useSpeechToTextModelStrategyManager();
     const imageGenerationModelStrategies = useImageGenerationModelStrategyManager();
     const videoGenerationModelStrategies = useVideoGenerationModelStrategyManager();
     const decisionModelStrategies = useDecisionModelStrategyManager();
-    const profiles = useProfileManager();
-    const extensions = useExtensionManager();
-    const memories = useMemoryManager();
     const accounts = useAccountManager();
     const multiplayerDatas = useMultiplayerDataManager();
+    const entityFolders = useEntityFolderManager();
+    const extensions = useExtensionManager();
+    const memories = useMemoryManager();
     const toolPermissions = useToolPermissionManager();
 
     const activeExtensions = useActiveExtensions(extensions.extensions);
@@ -296,22 +303,27 @@ function App() {
         imageGenerationModel: { saveFunction: imageGenerationModels.saveImageGenerationModel, deleteFunction: imageGenerationModels.deleteImageGenerationModel, entityLabel: 'Image Generation Model' },
         videoGenerationModel: { saveFunction: videoGenerationModels.saveVideoGenerationModel, deleteFunction: videoGenerationModels.deleteVideoGenerationModel, entityLabel: 'Video Generation Model' },
         decisionModel: { saveFunction: decisionModels.saveDecisionModel, deleteFunction: decisionModels.deleteDecisionModel, entityLabel: 'Decision Model' },
-        tokenSampler: { saveFunction: tokenSamplers.saveTokenSampler, deleteFunction: tokenSamplers.deleteTokenSampler, entityLabel: 'Token Sampler' },
         promptBlock: { saveFunction: promptBlocks.savePromptBlock, deleteFunction: promptBlocks.deletePromptBlock, entityLabel: 'Prompt Block' },
+        tokenSampler: { saveFunction: tokenSamplers.saveTokenSampler, deleteFunction: tokenSamplers.deleteTokenSampler, entityLabel: 'Token Sampler' },
         stopPattern: { saveFunction: stopPatterns.saveStopPattern, deleteFunction: stopPatterns.deleteStopPattern, entityLabel: 'Stop Pattern' },
         summarizer: { saveFunction: summarizers.saveSummarizer, deleteFunction: summarizers.deleteSummarizer, entityLabel: 'Summarizer' },
         retrievalConfiguration: { saveFunction: retrievalConfigurations.saveRetrievalConfiguration, deleteFunction: retrievalConfigurations.deleteRetrievalConfiguration, entityLabel: 'Retrieval Configuration' },
+        applicationProgrammingInterfaceKeyContainer: {
+            saveFunction: applicationProgrammingInterfaceKeyContainers.saveApplicationProgrammingInterfaceKeyContainer,
+            deleteFunction: applicationProgrammingInterfaceKeyContainers.deleteApplicationProgrammingInterfaceKeyContainer,
+            entityLabel: 'API Key Container',
+        },
+        profile: { saveFunction: profiles.saveProfile, deleteFunction: profiles.deleteProfile, entityLabel: 'Profile' },
         languageModelStrategy: { saveFunction: languageModelStrategies.saveStrategy, deleteFunction: languageModelStrategies.deleteStrategy, entityLabel: 'Language Model Strategy' },
         textToSpeechModelStrategy: { saveFunction: textToSpeechModelStrategies.saveStrategy, deleteFunction: textToSpeechModelStrategies.deleteStrategy, entityLabel: 'Text to Speech Model Strategy' },
         speechToTextModelStrategy: { saveFunction: speechToTextModelStrategies.saveStrategy, deleteFunction: speechToTextModelStrategies.deleteStrategy, entityLabel: 'Speech to Text Model Strategy' },
         imageGenerationModelStrategy: { saveFunction: imageGenerationModelStrategies.saveStrategy, deleteFunction: imageGenerationModelStrategies.deleteStrategy, entityLabel: 'Image Generation Model Strategy' },
         videoGenerationModelStrategy: { saveFunction: videoGenerationModelStrategies.saveStrategy, deleteFunction: videoGenerationModelStrategies.deleteStrategy, entityLabel: 'Video Generation Model Strategy' },
         decisionModelStrategy: { saveFunction: decisionModelStrategies.saveStrategy, deleteFunction: decisionModelStrategies.deleteStrategy, entityLabel: 'Decision Model Strategy' },
-        profile: { saveFunction: profiles.saveProfile, deleteFunction: profiles.deleteProfile, entityLabel: 'Profile' },
         account: { saveFunction: accounts.saveAccount, deleteFunction: accounts.deleteAccount, entityLabel: 'Account' },
         multiplayerData: { saveFunction: multiplayerDatas.saveMultiplayerData, deleteFunction: multiplayerDatas.deleteMultiplayerData, entityLabel: 'Multiplayer Data' },
-        interactionData: { saveFunction: interactionDatas.saveInteractionData, deleteFunction: interactionDatas.deleteInteractionData, entityLabel: 'Session' },
         entityFolder: undefined,
+        interactionData: { saveFunction: interactionDatas.saveInteractionData, deleteFunction: interactionDatas.deleteInteractionData, entityLabel: 'Session' },
     });
 
     // ─── Split Store Selectors & Actions ───────────────────────────
@@ -322,9 +334,9 @@ function App() {
     const selectedImageGenerationModelStrategyId = useChatStore((s: any) => s.selectedImageGenerationModelStrategyId);
     const selectedVideoGenerationModelStrategyId = useChatStore((s: any) => s.selectedVideoGenerationModelStrategyId);
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
+
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
-
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
@@ -452,10 +464,12 @@ function App() {
         () => deriveCurrentProtagonistId(interactionData, mp.multiplayerData, mp.currentAccountId),
         [interactionData, mp.multiplayerData, mp.currentAccountId],
     );
+
     const localProtagonist = useMemo(
         () => localProtagonistId ? interactionData?.participants.find(p => p.id === localProtagonistId) ?? null : null,
         [localProtagonistId, interactionData]
     );
+
     const currentCharacter = mp.isMultiplayerClient && mp.joinProtagonist ? mp.joinProtagonist : localProtagonist;
 
     // ─── Entity Sync ─────────────────────────────────────────────────
@@ -595,36 +609,37 @@ function App() {
     // ─── Server Sync (Multi-Device State Updates) ────────────────────
     useServerSync({
         refreshers: {
-            characters: characters.refresh,
             chats: interactionDatas.refresh,
-            entityFolders: entityFolders.refresh,
+            characters: characters.refresh,
             contexts: contexts.refresh,
             locations: locations.refresh,
             audioTracks: audioTracks.refresh,
             transports: transports.refresh,
             events: events.refresh,
+            worlds: worlds.refresh,
             models: languageModels.refresh,
             textToSpeechModels: textToSpeechModels.refresh,
             speechToTextModels: speechToTextModels.refresh,
             imageGenerationModels: imageGenerationModels.refresh,
             videoGenerationModels: videoGenerationModels.refresh,
             decisionModels: decisionModels.refresh,
-            tokenSamplers: tokenSamplers.refresh,
-            worlds: worlds.refresh,
-            profiles: profiles.refresh,
             promptBlocks: promptBlocks.refresh,
+            tokenSamplers: tokenSamplers.refresh,
+            stopPatterns: stopPatterns.refresh,
+            summarizers: summarizers.refresh,
+            retrievalConfigurations: retrievalConfigurations.refresh,
+            applicationProgrammingInterfaceKeyContainers: applicationProgrammingInterfaceKeyContainers.refresh,
+            profiles: profiles.refresh,
             languageModelStrategies: languageModelStrategies.refresh,
             textToSpeechModelStrategies: textToSpeechModelStrategies.refresh,
             speechToTextModelStrategies: speechToTextModelStrategies.refresh,
             imageGenerationModelStrategies: imageGenerationModelStrategies.refresh,
             videoGenerationModelStrategies: videoGenerationModelStrategies.refresh,
             decisionModelStrategies: decisionModelStrategies.refresh,
-            stopPatterns: stopPatterns.refresh,
-            summarizers: summarizers.refresh,
-            retrievalConfigurations: retrievalConfigurations.refresh,
-            memories: memories.refresh,
             accounts: accounts.refresh,
             multiplayerData: multiplayerDatas.refresh,
+            entityFolders: entityFolders.refresh,
+            memories: memories.refresh,
             toolPermissions: toolPermissions.refresh,
         } as any,
     });
@@ -730,7 +745,6 @@ function App() {
             toolType: tool;
             expirationTimestamp?: number;
         }> = [];
-
         const participantIds = new Set((interactionData.participants || []).map(p => p.id));
 
         for (const [charId, charTools] of Object.entries(toolPermissions.toolPermissions || {})) {
@@ -763,14 +777,12 @@ function App() {
             modals,
             closeAllModals,
             entityModals,
-            allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
             allCharacters: characters.characters,
             allContexts: contexts.contexts,
             allLocations: locations.locations,
             allAudioTracks: audioTracks.audioTracks,
             allTransports: transports.transports,
             allEvents: events.events,
-            allPromptBlocks: promptBlocks.promptBlocks,
             allWorlds: worlds.worlds,
             allLanguageModels,
             allTextToSpeechModels,
@@ -778,22 +790,25 @@ function App() {
             allImageGenerationModels,
             allVideoGenerationModels,
             allDecisionModels,
+            allPromptBlocks: promptBlocks.promptBlocks,
             allTokenSamplers: tokenSamplers.tokenSamplers,
             allStopPatterns: stopPatterns.stopPatterns,
             allSummarizers: summarizers.summarizers,
             allRetrievalConfigurations: retrievalConfigurations.retrievalConfigurations,
+            allApplicationProgrammingInterfaceKeyContainers: applicationProgrammingInterfaceKeyContainers.applicationProgrammingInterfaceKeyContainers,
+            allProfiles: profiles.profiles,
             allLanguageModelStrategies: languageModelStrategies.strategies,
             allTextToSpeechModelStrategies: textToSpeechModelStrategies.strategies,
             allSpeechToTextModelStrategies: speechToTextModelStrategies.strategies,
             allImageGenerationModelStrategies: imageGenerationModelStrategies.strategies,
             allVideoGenerationModelStrategies: videoGenerationModelStrategies.strategies,
             allDecisionModelStrategies: decisionModelStrategies.strategies,
-            allProfiles: profiles.profiles,
-            allExtensions: extensions.extensions,
-            allMemories: memories.memories,
             allAccounts: accounts.accounts,
             allMultiplayerData: multiplayerDatas.multiplayerData,
             allEntityFolders: entityFolders.entityFolders,
+            allRawInteractionDataShells: interactionDatas.allRawInteractionDataShells,
+            allExtensions: extensions.extensions,
+            allMemories: memories.memories,
             allActions: actions.allActions,
             toolPermissions: toolPermissions.toolPermissions,
             saveToolPermission: toolPermissions.saveToolPermission,
@@ -832,14 +847,12 @@ function App() {
         } as any);
     }, [
         modals, closeAllModals, entityModals,
-        interactionDatas.allRawInteractionDataShells,
         characters.characters, characters.loadFullCharacter,
         contexts.contexts,
         locations.locations,
         audioTracks.audioTracks,
         transports.transports,
         events.events,
-        promptBlocks.promptBlocks,
         worlds.worlds,
         allLanguageModels,
         allTextToSpeechModels,
@@ -847,22 +860,25 @@ function App() {
         allImageGenerationModels,
         allVideoGenerationModels,
         allDecisionModels,
+        promptBlocks.promptBlocks,
         tokenSamplers.tokenSamplers,
         stopPatterns.stopPatterns,
         summarizers.summarizers,
         retrievalConfigurations.retrievalConfigurations,
+        applicationProgrammingInterfaceKeyContainers.applicationProgrammingInterfaceKeyContainers,
+        profiles.profiles,
         languageModelStrategies.strategies,
         textToSpeechModelStrategies.strategies,
         speechToTextModelStrategies.strategies,
         imageGenerationModelStrategies.strategies,
         videoGenerationModelStrategies.strategies,
         decisionModelStrategies.strategies,
-        profiles.profiles,
-        extensions.extensions, extensions.deleteExtension,
-        memories.memories, memories.deleteMemory,
         accounts.accounts,
         multiplayerDatas.multiplayerData,
         entityFolders.entityFolders, entityFolders.saveFolder, entityFolders.deleteFolder,
+        interactionDatas.allRawInteractionDataShells,
+        extensions.extensions, extensions.deleteExtension,
+        memories.memories, memories.deleteMemory,
         actions.allActions,
         toolPermissions.toolPermissions,
         toolPermissions.saveToolPermission,
@@ -909,6 +925,7 @@ function App() {
     const setIsBottomUiHidden = useUIStore(s => s.setIsBottomUiHidden);
     const isCutsceneActive = useUIStore(s => s.isCutsceneActive);
     const activeContextCategory = useUIStore(s => s.activeContextCategory);
+
     const [isOverlayOpen, setIsOverlayOpen] = useState(false);
 
     type HeaderPanel = 'history' | 'viewMode' | 'stats' | null;
@@ -937,6 +954,7 @@ function App() {
     const cursorIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const manuallyStoppedAutoRef = useRef(false);
+
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -1060,6 +1078,7 @@ function App() {
     // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
+
         resetCursorIdleTimer(false);
 
         const touch = e.touches[0];
@@ -1189,6 +1208,7 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
+
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -1204,37 +1224,46 @@ function App() {
     const loadSteps = useMemo<LoadStep[]>(() => [
         { id: 'session', label: 'Session Data', icon: '⚙️', done: sessionLoaded },
         { id: 'chats', label: 'Chat Sessions', icon: entityIcons.interactionData, done: !interactionDatas.isLoading },
-        { id: 'folders', label: 'Folders', icon: entityIcons.entityFolder, done: !entityFolders.isLoading },
-        { id: 'characters', label: 'Characters', icon: entityIcons.character, done: !characters.isLoading },
         { id: 'actions', label: 'Actions', icon: '⚡', done: !actions.actionsLoading },
+        { id: 'characters', label: 'Characters', icon: entityIcons.character, done: !characters.isLoading },
         { id: 'contexts', label: 'Contexts', icon: entityIcons.context, done: !contexts.isLoading },
         { id: 'locations', label: 'Locations', icon: entityIcons.location, done: !locations.isLoading },
         { id: 'audioTracks', label: 'Audio Tracks', icon: entityIcons.audioTrack, done: !audioTracks.isLoading },
         { id: 'transports', label: 'Transports', icon: entityIcons.transport, done: !transports.isLoading },
         { id: 'events', label: 'Events', icon: entityIcons.event, done: !events.isLoading },
         { id: 'worlds', label: 'Worlds', icon: entityIcons.world, done: !worlds.isLoading },
-        { id: 'promptBlocks', label: 'Prompt Blocks', icon: entityIcons.promptBlock, done: !promptBlocks.isLoading },
         { id: 'models', label: 'Language Models', icon: entityIcons.languageModel, done: !languageModels.isLoading },
         { id: 'textToSpeechModels', label: 'TTS Models', icon: entityIcons.textToSpeechModel, done: !textToSpeechModels.isLoading },
         { id: 'speechToTextModels', label: 'STT Models', icon: entityIcons.speechToTextModel, done: !speechToTextModels.isLoading },
         { id: 'imageGenerationModels', label: 'Image Models', icon: entityIcons.imageGenerationModel, done: !imageGenerationModels.isLoading },
         { id: 'videoGenerationModels', label: 'Video Models', icon: entityIcons.videoGenerationModel, done: !videoGenerationModels.isLoading },
         { id: 'decisionModels', label: 'Decision Models', icon: entityIcons.decisionModel, done: !decisionModels.isLoading },
+        { id: 'promptBlocks', label: 'Prompt Blocks', icon: entityIcons.promptBlock, done: !promptBlocks.isLoading },
         { id: 'tokenSamplers', label: 'Token Samplers', icon: entityIcons.tokenSampler, done: !tokenSamplers.isLoading },
         { id: 'stopPatterns', label: 'Stop Patterns', icon: entityIcons.stopPattern, done: !stopPatterns.isLoading },
         { id: 'summarizers', label: 'Summarizers', icon: entityIcons.summarizer, done: !summarizers.isLoading },
         { id: 'retrievalConfigurations', label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, done: !retrievalConfigurations.isLoading },
+        { id: 'applicationProgrammingInterfaceKeyContainers', label: 'API Key Containers', icon: entityIcons.applicationProgrammingInterfaceKeyContainer, done: !applicationProgrammingInterfaceKeyContainers.isLoading },
+        { id: 'profiles', label: 'Profiles', icon: entityIcons.profile, done: !profiles.isLoading },
         { id: 'languageModelStrategies', label: 'LM Strategies', icon: entityIcons.languageModelStrategy, done: !languageModelStrategies.isLoading },
         { id: 'textToSpeechModelStrategies', label: 'TTS Strategies', icon: entityIcons.textToSpeechModelStrategy, done: !textToSpeechModelStrategies.isLoading },
         { id: 'speechToTextModelStrategies', label: 'STT Strategies', icon: entityIcons.speechToTextModelStrategy, done: !speechToTextModelStrategies.isLoading },
         { id: 'imageGenerationModelStrategies', label: 'Image Strategies', icon: entityIcons.imageGenerationModelStrategy, done: !imageGenerationModelStrategies.isLoading },
         { id: 'videoGenerationModelStrategies', label: 'Video Strategies', icon: entityIcons.videoGenerationModelStrategy, done: !videoGenerationModelStrategies.isLoading },
         { id: 'decisionModelStrategies', label: 'Decision Strategies', icon: entityIcons.decisionModelStrategy, done: !decisionModelStrategies.isLoading },
-        { id: 'profiles', label: 'Profiles', icon: entityIcons.profile, done: !profiles.isLoading },
         { id: 'accounts', label: 'Accounts', icon: entityIcons.account, done: !accounts.isLoading },
         { id: 'multiplayerData', label: 'Multiplayer Data', icon: entityIcons.multiplayerData, done: !multiplayerDatas.isLoading },
+        { id: 'folders', label: 'Folders', icon: entityIcons.entityFolder, done: !entityFolders.isLoading },
         { id: 'toolPermissions', label: 'Tool Permissions', icon: '🛡️', done: !toolPermissions.isLoading },
-    ], [sessionLoaded, interactionDatas, entityFolders, characters, actions.actionsLoading, contexts, locations, audioTracks, transports, events, worlds, promptBlocks, languageModels, textToSpeechModels, speechToTextModels, imageGenerationModels, videoGenerationModels, decisionModels, tokenSamplers, stopPatterns, summarizers, retrievalConfigurations, languageModelStrategies, textToSpeechModelStrategies, speechToTextModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies, profiles, accounts, multiplayerDatas, toolPermissions.isLoading]);
+    ], [
+        sessionLoaded, interactionDatas, actions.actionsLoading,
+        characters, contexts, locations, audioTracks, transports, events, worlds,
+        languageModels, textToSpeechModels, speechToTextModels, imageGenerationModels, videoGenerationModels, decisionModels,
+        promptBlocks, tokenSamplers, stopPatterns, summarizers, retrievalConfigurations, applicationProgrammingInterfaceKeyContainers,
+        profiles,
+        languageModelStrategies, textToSpeechModelStrategies, speechToTextModelStrategies, imageGenerationModelStrategies, videoGenerationModelStrategies, decisionModelStrategies,
+        accounts, multiplayerDatas, entityFolders, toolPermissions.isLoading,
+    ]);
 
     const [isInitializing, setIsInitializing] = useState(true);
     const [isFadeOut, setIsFadeOut] = useState(false);
@@ -1243,9 +1272,11 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
+
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
+
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
@@ -1274,11 +1305,13 @@ function App() {
     const handleInstantSendFiles = useCallback(async (files: File[]) => {
         if (!files.length) return;
         setFocusedMessageId(null);
+
         let frontCam: string | undefined;
         if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
+
         sendMessage('', files, frontCam);
         requestAnimationFrame(() => {
             scrollToBottom(true);
@@ -1288,6 +1321,7 @@ function App() {
     const handleSend = useCallback(async (overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         if (!textToSend && !pendingFiles.length) return;
+
         setFocusedMessageId(null);
 
         let frontCam: string | undefined;
@@ -1302,6 +1336,7 @@ function App() {
             if (textareaRef.current) textareaRef.current.style.height = 'auto';
         }
         setPendingFiles([]);
+
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 scrollToBottom(true);
@@ -1434,7 +1469,6 @@ function App() {
 
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
-
         const stt = getSpeechToTextModelEngine();
 
         if (isListening) {
@@ -1541,13 +1575,11 @@ function App() {
                 addToast('Overlay window was destroyed. Restart the app.', 'error');
                 return;
             }
-
             if (await win.isVisible() && !(await win.isMinimized())) {
                 await win.hide();
                 setIsOverlayOpen(false);
                 return;
             }
-
             await win.unminimize();
             await win.show();
             // Re-center if the drag header isn't on any monitor
@@ -1642,7 +1674,6 @@ function App() {
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
-
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
@@ -1684,9 +1715,9 @@ function App() {
             return true;
         });
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
-
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
+
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1782,8 +1813,8 @@ function App() {
 
         updated = assignInitialLocationsIfNeeded(updated);
         updated = assignInitialTransportsIfNeeded(updated);
-
         setInteractionData(updated);
+
         if (canBroadcastState) {
             (mp.multiplayerSync as any).broadcastStateSync?.({
                 participants: updated.participants,
@@ -1824,11 +1855,13 @@ function App() {
         }
 
         modals.locationList.onClose();
+
         let frontCam: string | undefined;
         if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
             const img = await frontCameraEngine.captureImage();
             if (img) frontCam = img;
         }
+
         await sendMessage(`/move location_id="${location.id}"`, undefined, frontCam);
     }, [interactionData, localProtagonist, addToast, modals.locationList, sendMessage]);
 
@@ -1865,6 +1898,7 @@ function App() {
 
     const isTopManualHidden = activeViewDef.supportsManualChromeHide && isTopUiHidden;
     const isBottomManualHidden = activeViewDef.supportsManualChromeHide && isBottomUiHidden;
+
     const isHeaderAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockHeaderVisible && !isHeaderHovered;
     const isDockAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockDockVisible && !isDockHovered;
     const isCursorAutoHidden = activeViewDef.autoHideChromeOnIdle && isCursorIdle && isHeaderAutoHidden && isDockAutoHidden;
@@ -1942,15 +1976,12 @@ function App() {
             locationBackgroundUrl: avatarUrl ? viewAssets.locationBackgroundUrl : null,
             allActions: entitiesSnapshot.allActions || {},
             allCharacters: entitiesSnapshot.allCharacters,
-            allLocations: entitiesSnapshot.allLocations,
             allContexts: entitiesSnapshot.allContexts,
+            allLocations: entitiesSnapshot.allLocations,
             allAudioTracks: entitiesSnapshot.allAudioTracks,
             allTransports: entitiesSnapshot.allTransports,
             allEvents: entitiesSnapshot.allEvents,
-            allAccounts: entitiesSnapshot.allAccounts,
-            allMultiplayerData: entitiesSnapshot.allMultiplayerData,
-            interactionData,
-            localProtagonist,
+            allWorlds: entitiesSnapshot.allWorlds,
             allLanguageModels: entitiesSnapshot.allLanguageModels,
             allTextToSpeechModels: entitiesSnapshot.allTextToSpeechModels,
             allSpeechToTextModels: entitiesSnapshot.allSpeechToTextModels,
@@ -1963,6 +1994,14 @@ function App() {
             selectedImageGenerationModelId: imageGenerationModels.selectedImageGenerationModelId,
             selectedVideoGenerationModelId: videoGenerationModels.selectedVideoGenerationModelId,
             selectedDecisionModelId: decisionModels.selectedDecisionModelId,
+            allPromptBlocks: entitiesSnapshot.allPromptBlocks,
+            allTokenSamplers: entitiesSnapshot.allTokenSamplers,
+            allStopPatterns: entitiesSnapshot.allStopPatterns,
+            allSummarizers: entitiesSnapshot.allSummarizers,
+            allRetrievalConfigurations: entitiesSnapshot.allRetrievalConfigurations,
+            allApplicationProgrammingInterfaceKeyContainers: entitiesSnapshot.allApplicationProgrammingInterfaceKeyContainers,
+            allProfiles: entitiesSnapshot.allProfiles,
+            activeProfileId: interactionData?.profile?.id || null,
             allLanguageModelStrategies: entitiesSnapshot.allLanguageModelStrategies,
             allTextToSpeechModelStrategies: entitiesSnapshot.allTextToSpeechModelStrategies,
             allSpeechToTextModelStrategies: entitiesSnapshot.allSpeechToTextModelStrategies,
@@ -1975,14 +2014,10 @@ function App() {
             selectedImageGenerationModelStrategyId,
             selectedVideoGenerationModelStrategyId,
             selectedDecisionModelStrategyId,
-            allProfiles: entitiesSnapshot.allProfiles,
-            activeProfileId: interactionData?.profile?.id || null,
-            allWorlds: entitiesSnapshot.allWorlds,
-            allTokenSamplers: entitiesSnapshot.allTokenSamplers,
-            allStopPatterns: entitiesSnapshot.allStopPatterns,
-            allSummarizers: entitiesSnapshot.allSummarizers,
-            allRetrievalConfigurations: entitiesSnapshot.allRetrievalConfigurations,
-            allPromptBlocks: entitiesSnapshot.allPromptBlocks,
+            allAccounts: entitiesSnapshot.allAccounts,
+            allMultiplayerData: entitiesSnapshot.allMultiplayerData,
+            interactionData,
+            localProtagonist,
             allMemories: entitiesSnapshot.allMemories,
             lastMessageId: activeMsgId,
         };

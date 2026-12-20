@@ -235,7 +235,6 @@ export function ProfileEditorModal() {
     const [numberOfMessagesToDisableMetaThinkInstructions, setNumberOfMessagesToDisableMetaThinkInstructions] = useState<number>(selectedItem?.numberOfMessagesToDisableMetaThinkInstructions ?? -1);
     const [numberOfMessagesToDisableDialoguePrompt, setNumberOfMessagesToDisableDialoguePrompt] = useState<number>(selectedItem?.numberOfMessagesToDisableDialoguePrompt ?? -1);
     const [numberOfMessagesToDisableStarterPrompt, setNumberOfMessagesToDisableStarterPrompt] = useState<number>(selectedItem?.numberOfMessagesToDisableStarterPrompt ?? -1);
-    const [weatherApiKey, setWeatherApiKey] = useState(selectedItem?.weatherApiKey ?? '');
     const [useFrontCameraImage, setUseFrontCameraImage] = useState<tristateInteger>((selectedItem?.useFrontCameraImage ?? 0) as tristateInteger);
     const [forceEqualInitiative, setForceEqualInitiative] = useState(selectedItem?.forceEqualInitiative ?? false);
     const [chatProbability, setChatProbability] = useState<number>(selectedItem?.chatProbability ?? -1);
@@ -558,7 +557,6 @@ export function ProfileEditorModal() {
             numberOfMessagesToDisableMetaThinkInstructions,
             numberOfMessagesToDisableDialoguePrompt,
             numberOfMessagesToDisableStarterPrompt,
-            weatherApiKey,
             useFrontCameraImage,
             forceEqualInitiative,
             chatProbability,
@@ -979,14 +977,7 @@ export function ProfileEditorModal() {
                                 </div>
                                 <div className="editor-section">
                                     <span className="editor-section-title">Context Injection</span>
-                                    <div style={{ marginBottom: '12px' }}>
-                                        <label className="editor-label editor-label-small">OpenWeather API Key</label>
-                                        <input type="password" value={weatherApiKey} readOnly={isReadOnly} onChange={(e) => setWeatherApiKey(e.target.value)} className="editor-input" placeholder="Paste your OpenWeather API key..." autoComplete="off" />
-                                        <div style={FIELD_HINT_STYLE}>Free tier: 1,000 calls/day. Get one at openweathermap.org/api</div>
-                                    </div>
-                                    <div style={{ marginTop: '12px' }}>
-                                        {renderOverrideSlider('Use Front Camera Image Override', useFrontCameraImage, -1, 1, 1, 0, (val) => setUseFrontCameraImage(Math.round(val) as tristateInteger), 'Replace protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.', useFrontCameraImage === -1 ? '(Force Off)' : useFrontCameraImage === 1 ? '(Force On)' : '(Per-Character default)')}
-                                    </div>
+                                    {renderOverrideSlider('Use Front Camera Image Override', useFrontCameraImage, -1, 1, 1, 0, (val) => setUseFrontCameraImage(Math.round(val) as tristateInteger), 'Replace protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.', useFrontCameraImage === -1 ? '(Force Off)' : useFrontCameraImage === 1 ? '(Force On)' : '(Per-Character default)')}
                                 </div>
                                 <div className="editor-section">
                                     <span className="editor-section-title">Prompt Decay</span>
