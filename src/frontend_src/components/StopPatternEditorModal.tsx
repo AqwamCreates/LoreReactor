@@ -1,4 +1,5 @@
 // src/frontend_src/components/StopPatternEditorModal.tsx
+
 import { useState } from 'react';
 import type { StopPattern, RegularExpressionTrigger } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
@@ -18,8 +19,18 @@ export function StopPatternEditorModal() {
     const [name, setName] = useState(existingStopPattern?.name || '');
     const [description, setDescription] = useState(existingStopPattern?.description || '');
     const [pattern, setPattern] = useState(existingStopPattern?.pattern || '');
-    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(existingStopPattern?.regularExpressionActivationTriggers ?? []);
-    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(existingStopPattern?.regularExpressionDeactivationTriggers ?? []);
+    const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(
+        existingStopPattern?.regularExpressionActivationTriggers ?? []
+    );
+    const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(
+        existingStopPattern?.regularExpressionDeactivationTriggers ?? []
+    );
+    const [regexExclusionActivationTriggers, setRegexExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(
+        existingStopPattern?.regularExpressionExclusionActivationTriggers ?? []
+    );
+    const [regexExclusionDeactivationTriggers, setRegexExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(
+        existingStopPattern?.regularExpressionExclusionDeactivationTriggers ?? []
+    );
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
     const validate = (): boolean => {
@@ -31,7 +42,9 @@ export function StopPatternEditorModal() {
         const validateTriggers = (trs: RegularExpressionTrigger[], key: string) => {
             for (let i = 0; i < trs.length; i++) {
                 if (trs[i].trigger) {
-                    try { new RegExp(trs[i].trigger); } catch {
+                    try {
+                        new RegExp(trs[i].trigger);
+                    } catch {
                         newErrors[key] = `Invalid regex in trigger #${i + 1}.`;
                         valid = false;
                         break;
@@ -41,6 +54,8 @@ export function StopPatternEditorModal() {
         };
         validateTriggers(regexActivationTriggers, 'regex');
         validateTriggers(regexDeactivationTriggers, 'deactivationRegex');
+        validateTriggers(regexExclusionActivationTriggers, 'exclusionActivationRegex');
+        validateTriggers(regexExclusionDeactivationTriggers, 'exclusionDeactivationRegex');
 
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0 && valid;
@@ -58,25 +73,27 @@ export function StopPatternEditorModal() {
             id: isNewClone ? uuidv4() : (existingStopPattern?.id || uuidv4()),
             name: isNewClone ? `${name} (Clone)` : name,
             description: description || undefined,
+            firstCreatedTimestamp: isNewClone ? now : (existingStopPattern?.firstCreatedTimestamp || now),
+            lastUpdatedTimestamp: now,
             pattern: pattern,
             regularExpressionActivationTriggers: filterTriggers(regexActivationTriggers),
             regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
-            firstCreatedTimestamp: isNewClone ? now : (existingStopPattern?.firstCreatedTimestamp || now),
-            lastUpdatedTimestamp: now,
+            regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
+            regularExpressionExclusionDeactivationTriggers: filterTriggers(regexExclusionDeactivationTriggers),
         };
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         const stopPattern = buildStopPatternFromForm(false);
         if (!stopPattern) return;
-        onSave(stopPattern);
+        await onSave(stopPattern);
         onClose();
     };
 
-    const handleClone = () => {
+    const handleClone = async () => {
         const clonedStopPattern = buildStopPatternFromForm(true);
         if (!clonedStopPattern) return;
-        onSave(clonedStopPattern);
+        await onSave(clonedStopPattern);
         onClose();
     };
 
@@ -86,19 +103,27 @@ export function StopPatternEditorModal() {
                 <div className="modal-header">
                     <h2>{existingStopPattern ? `${isReadOnly ? 'View' : 'Edit'} Stop Pattern` : 'Create New Stop Pattern'}</h2>
                     <div className="editor-modal-actions">
-                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>{isReadOnly ? 'Close' : 'Cancel'}</button>
+                        <button type="button" className="editor-button editor-button-cancel" onClick={onClose}>
+                            {isReadOnly ? 'Close' : 'Cancel'}
+                        </button>
                         {!isReadOnly && existingStopPattern && (
                             <button type="button" className="editor-button editor-button-cancel" onClick={handleClone}>
                                 Clone
                             </button>
                         )}
-                        {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
+                        {!isReadOnly && (
+                            <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>
+                                Save
+                            </button>
+                        )}
                     </div>
                 </div>
                 <div className="modal-body editor-modal-body">
                     {/* Name */}
                     <div style={{ marginBottom: '16px' }}>
-                        <label className="editor-label">Name <span style={{ color: '#ff4444' }}>*</span></label>
+                        <label className="editor-label">
+                            Name <span style={{ color: '#ff4444' }}>*</span>
+                        </label>
                         <input
                             type="text"
                             value={name}
@@ -130,7 +155,9 @@ export function StopPatternEditorModal() {
 
                     {/* Pattern */}
                     <div style={{ marginBottom: '16px' }}>
-                        <label className="editor-label">Pattern <span style={{ color: '#ff4444' }}>*</span></label>
+                        <label className="editor-label">
+                            Pattern <span style={{ color: '#ff4444' }}>*</span>
+                        </label>
                         <textarea
                             value={pattern}
                             readOnly={isReadOnly}
@@ -169,6 +196,24 @@ export function StopPatternEditorModal() {
                                 onChange={setRegexDeactivationTriggers}
                                 error={errors.deactivationRegex}
                                 placeholder="/peace|calm|aftermath/i"
+                                isReadOnly={isReadOnly}
+                            />
+                            <RegularExpressionTriggerEditor
+                                label="Exclusion Activation"
+                                description="Overrides activation when matched."
+                                triggers={regexExclusionActivationTriggers}
+                                onChange={setRegexExclusionActivationTriggers}
+                                error={errors.exclusionActivationRegex}
+                                placeholder="/training|spar|practice/i"
+                                isReadOnly={isReadOnly}
+                            />
+                            <RegularExpressionTriggerEditor
+                                label="Exclusion Deactivation"
+                                description="When exclusion stops being active."
+                                triggers={regexExclusionDeactivationTriggers}
+                                onChange={setRegexExclusionDeactivationTriggers}
+                                error={errors.exclusionDeactivationRegex}
+                                placeholder="/real fight|ambush/i"
                                 isReadOnly={isReadOnly}
                             />
                         </div>
