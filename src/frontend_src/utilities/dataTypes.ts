@@ -9,22 +9,26 @@ import type {
     AudioTrack,
     Transport,
     Event,
-    PromptBlock,
-    Profile,
-    EntityFolder,
     LanguageModel,
     TextToSpeechModel,
     SpeechToTextModel,
     ImageGenerationModel,
     VideoGenerationModel,
     DecisionModel,
+    PromptBlock,
+    TokenSampler,
+    StopPattern,
     Summarizer,
+    RetrievalConfiguration,
+    ApplicationProgrammingInterfaceKeyContainer,
+    Profile,
     LanguageModelStrategy,
     TextToSpeechModelStrategy,
     SpeechToTextModelStrategy,
     ImageGenerationModelStrategy,
     VideoGenerationModelStrategy,
     DecisionModelStrategy,
+    EntityFolder,
 } from '../types';
 
 export type ViewTab = 'raw' | entityType;
@@ -78,10 +82,10 @@ export const ENTITY_OPTIONS: { type: entityType; label: string; icon: string }[]
     { type: 'audioTrack', label: 'Audio Track', icon: '🔊' },
     { type: 'transport', label: 'Transport', icon: '🛞' },
     { type: 'event', label: 'Event', icon: '📅' },
+    { type: 'world', label: 'World', icon: '🌍' },
     { type: 'promptBlock', label: 'Prompt Block', icon: '🧱' },
     { type: 'summarizer', label: 'Summarizer', icon: '📝' },
     { type: 'profile', label: 'Profile', icon: '👤' },
-    { type: 'world', label: 'World', icon: '🌍' },
 ];
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,8 +102,6 @@ export interface GeneratedOutput {
     audioTracks?: AudioTrack[];
     transports?: Transport[];
     events?: Event[];
-    promptBlocks?: PromptBlock[];
-    profile?: Profile;
     world?: {
         name: string;
         description?: string;
@@ -112,20 +114,26 @@ export interface GeneratedOutput {
         promptBlocks: PromptBlock[];
         profile?: Profile;
     };
-    entityFolders?: EntityFolder[];
     languageModels?: LanguageModel[];
     textToSpeechModels?: TextToSpeechModel[];
     speechToTextModels?: SpeechToTextModel[];
     imageGenerationModels?: ImageGenerationModel[];
     videoGenerationModels?: VideoGenerationModel[];
     decisionModels?: DecisionModel[];
+    promptBlocks?: PromptBlock[];
+    tokenSamplers?: TokenSampler[];
+    stopPatterns?: StopPattern[];
     summarizers?: Summarizer[];
+    retrievalConfigurations?: RetrievalConfiguration[];
+    applicationProgrammingInterfaceKeyContainers?: ApplicationProgrammingInterfaceKeyContainer[];
+    profile?: Profile;
     languageModelStrategies?: LanguageModelStrategy[];
     textToSpeechModelStrategies?: TextToSpeechModelStrategy[];
     speechToTextModelStrategies?: SpeechToTextModelStrategy[];
     imageGenerationModelStrategies?: ImageGenerationModelStrategy[];
     videoGenerationModelStrategies?: VideoGenerationModelStrategy[];
     decisionModelStrategies?: DecisionModelStrategy[];
+    entityFolders?: EntityFolder[];
 }
 
 export interface JsonHistoryEntry {

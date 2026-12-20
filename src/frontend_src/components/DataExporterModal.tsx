@@ -38,22 +38,23 @@ export function DataExporterModal() {
         allImageGenerationModels,
         allVideoGenerationModels,
         allDecisionModels,
-        allTokenSamplers,
         allPromptBlocks,
+        allTokenSamplers,
         allStopPatterns,
         allSummarizers,
         allRetrievalConfigurations,
+        allApplicationProgrammingInterfaceKeyContainers,
+        allProfiles,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,
         allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies,
         allVideoGenerationModelStrategies,
         allDecisionModelStrategies,
-        allProfiles,
-        allMemories,
         allAccounts,
         allMultiplayerData,
         allEntityFolders,
+        allMemories,
         allRawInteractionDataShells,
     } = useEntitiesStore();
 
@@ -80,22 +81,23 @@ export function DataExporterModal() {
     const [selectedImageGenerationModelIds, setSelectedImageGenerationModelIds] = useState<string[]>([]);
     const [selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds] = useState<string[]>([]);
     const [selectedDecisionModelIds, setSelectedDecisionModelIds] = useState<string[]>([]);
-    const [selectedTokenSamplerIds, setSelectedTokenSamplerIds] = useState<string[]>([]);
     const [selectedPromptBlockIds, setSelectedPromptBlockIds] = useState<string[]>([]);
+    const [selectedTokenSamplerIds, setSelectedTokenSamplerIds] = useState<string[]>([]);
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
     const [selectedSummarizerIds, setSelectedSummarizerIds] = useState<string[]>([]);
     const [selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds] = useState<string[]>([]);
+    const [selectedApplicationProgrammingInterfaceKeyContainerIds, setSelectedApplicationProgrammingInterfaceKeyContainerIds] = useState<string[]>([]);
+    const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
     const [selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds] = useState<string[]>([]);
     const [selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds] = useState<string[]>([]);
     const [selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds] = useState<string[]>([]);
     const [selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds] = useState<string[]>([]);
     const [selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds] = useState<string[]>([]);
     const [selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds] = useState<string[]>([]);
-    const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
-    const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
     const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
     const [selectedMultiplayerDataIds, setSelectedMultiplayerDataIds] = useState<string[]>([]);
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
+    const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
 
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Model Usage
     const [includeActions, setIncludeActions] = useState(true);
@@ -118,22 +120,23 @@ export function DataExporterModal() {
     const [imageGenerationModelSearch, setImageGenerationModelSearch] = useState('');
     const [videoGenerationModelSearch, setVideoGenerationModelSearch] = useState('');
     const [decisionModelSearch, setDecisionModelSearch] = useState('');
-    const [tokenSamplerSearch, setTokenSamplerSearch] = useState('');
     const [promptBlockSearch, setPromptBlockSearch] = useState('');
+    const [tokenSamplerSearch, setTokenSamplerSearch] = useState('');
     const [stopPatternSearch, setStopPatternSearch] = useState('');
     const [summarizerSearch, setSummarizerSearch] = useState('');
     const [retrievalConfigurationSearch, setRetrievalConfigurationSearch] = useState('');
+    const [applicationProgrammingInterfaceKeyContainerSearch, setApplicationProgrammingInterfaceKeyContainerSearch] = useState('');
+    const [profileSearch, setProfileSearch] = useState('');
     const [languageModelStrategySearch, setLanguageModelStrategySearch] = useState('');
     const [textToSpeechModelStrategySearch, setTextToSpeechModelStrategySearch] = useState('');
     const [speechToTextModelStrategySearch, setSpeechToTextModelStrategySearch] = useState('');
     const [imageGenerationModelStrategySearch, setImageGenerationModelStrategySearch] = useState('');
     const [videoGenerationModelStrategySearch, setVideoGenerationModelStrategySearch] = useState('');
     const [decisionModelStrategySearch, setDecisionModelStrategySearch] = useState('');
-    const [profileSearch, setProfileSearch] = useState('');
-    const [memorySearch, setMemorySearch] = useState('');
     const [accountSearch, setAccountSearch] = useState('');
     const [multiplayerDataSearch, setMultiplayerDataSearch] = useState('');
     const [entityFolderSearch, setEntityFolderSearch] = useState('');
+    const [memorySearch, setMemorySearch] = useState('');
 
     // Close modal without wiping state
     const handleClose = () => {
@@ -175,7 +178,8 @@ export function DataExporterModal() {
             selectedTokenSamplerIds.length +
             selectedStopPatternIds.length +
             selectedSummarizerIds.length +
-            selectedRetrievalConfigurationIds.length;
+            selectedRetrievalConfigurationIds.length +
+            selectedApplicationProgrammingInterfaceKeyContainerIds.length;
 
         const models =
             selectedLanguageModelIds.length +
@@ -213,35 +217,36 @@ export function DataExporterModal() {
         };
     }, [
         selectedChatIds.length,
-        selectedProfileIds.length,
-        selectedWorldIds.length,
-        selectedAccountIds.length,
-        selectedMultiplayerDataIds.length,
         selectedCharacterIds.length,
         selectedContextIds.length,
         selectedLocationIds.length,
         selectedAudioTrackIds.length,
         selectedTransportIds.length,
         selectedEventIds.length,
-        selectedPromptBlockIds.length,
-        selectedTokenSamplerIds.length,
-        selectedStopPatternIds.length,
-        selectedSummarizerIds.length,
-        selectedRetrievalConfigurationIds.length,
+        selectedWorldIds.length,
         selectedLanguageModelIds.length,
         selectedTextToSpeechModelIds.length,
         selectedSpeechToTextModelIds.length,
         selectedImageGenerationModelIds.length,
         selectedVideoGenerationModelIds.length,
         selectedDecisionModelIds.length,
+        selectedPromptBlockIds.length,
+        selectedTokenSamplerIds.length,
+        selectedStopPatternIds.length,
+        selectedSummarizerIds.length,
+        selectedRetrievalConfigurationIds.length,
+        selectedApplicationProgrammingInterfaceKeyContainerIds.length,
+        selectedProfileIds.length,
         selectedLanguageModelStrategyIds.length,
         selectedTextToSpeechModelStrategyIds.length,
         selectedSpeechToTextModelStrategyIds.length,
         selectedImageGenerationModelStrategyIds.length,
         selectedVideoGenerationModelStrategyIds.length,
         selectedDecisionModelStrategyIds.length,
-        selectedMemoryIds.length,
+        selectedAccountIds.length,
+        selectedMultiplayerDataIds.length,
         selectedEntityFolderIds.length,
+        selectedMemoryIds.length,
         includeActions,
         includeActionFormatData,
         includeFormatPreferences,
@@ -266,22 +271,23 @@ export function DataExporterModal() {
         imageGenerationModelIds: selectedImageGenerationModelIds,
         videoGenerationModelIds: selectedVideoGenerationModelIds,
         decisionModelIds: selectedDecisionModelIds,
-        tokenSamplerIds: selectedTokenSamplerIds,
         promptBlockIds: selectedPromptBlockIds,
+        tokenSamplerIds: selectedTokenSamplerIds,
         stopPatternIds: selectedStopPatternIds,
         summarizerIds: selectedSummarizerIds,
         retrievalConfigurationIds: selectedRetrievalConfigurationIds,
+        applicationProgrammingInterfaceKeyContainerIds: selectedApplicationProgrammingInterfaceKeyContainerIds,
+        profileIds: selectedProfileIds,
         languageModelStrategyIds: selectedLanguageModelStrategyIds,
         textToSpeechModelStrategyIds: selectedTextToSpeechModelStrategyIds,
         speechToTextModelStrategyIds: selectedSpeechToTextModelStrategyIds,
         imageGenerationModelStrategyIds: selectedImageGenerationModelStrategyIds,
         videoGenerationModelStrategyIds: selectedVideoGenerationModelStrategyIds,
         decisionModelStrategyIds: selectedDecisionModelStrategyIds,
-        profileIds: selectedProfileIds,
-        memoryIds: selectedMemoryIds,
         accountIds: selectedAccountIds,
         multiplayerDataIds: selectedMultiplayerDataIds,
         entityFolderIds: selectedEntityFolderIds,
+        memoryIds: selectedMemoryIds,
         includeActions,
         includeActionFormatData,
         includeFormatPreferences,
@@ -457,6 +463,8 @@ export function DataExporterModal() {
                                             onToggle={(id) => toggle(selectedSummarizerIds, setSelectedSummarizerIds, id)} searchQuery={summarizerSearch} onSearchChange={setSummarizerSearch} />
                                         <EntitySelectList label="Retrieval Configurations" items={allRetrievalConfigurations} selectedIds={selectedRetrievalConfigurationIds}
                                             onToggle={(id) => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
+                                        <EntitySelectList label="API Key Containers" items={allApplicationProgrammingInterfaceKeyContainers ?? []} selectedIds={selectedApplicationProgrammingInterfaceKeyContainerIds}
+                                            onToggle={(id) => toggle(selectedApplicationProgrammingInterfaceKeyContainerIds, setSelectedApplicationProgrammingInterfaceKeyContainerIds, id)} searchQuery={applicationProgrammingInterfaceKeyContainerSearch} onSearchChange={setApplicationProgrammingInterfaceKeyContainerSearch} />
                                     </>
                                 )}
 
@@ -586,22 +594,23 @@ export function DataExporterModal() {
                                     <div><strong>Image Models:</strong> {summary.imageGenerationModels?.length ?? 0}</div>
                                     <div><strong>Video Models:</strong> {summary.videoGenerationModels?.length ?? 0}</div>
                                     <div><strong>Decision Models:</strong> {summary.decisionModels?.length ?? 0}</div>
-                                    <div><strong>Samplers:</strong> {summary.tokenSamplers.length}</div>
                                     <div><strong>Prompt Blocks:</strong> {summary.promptBlocks.length}</div>
+                                    <div><strong>Samplers:</strong> {summary.tokenSamplers.length}</div>
                                     <div><strong>Stop Patterns:</strong> {summary.stopPatterns.length}</div>
                                     <div><strong>Summarizers:</strong> {summary.summarizers?.length ?? 0}</div>
                                     <div><strong>Retrieval Configurations:</strong> {summary.retrievalConfigurations?.length ?? 0}</div>
+                                    <div><strong>API Key Containers:</strong> {summary.applicationProgrammingInterfaceKeyContainers?.length ?? 0}</div>
+                                    <div><strong>Profiles:</strong> {summary.profiles.length}</div>
                                     <div><strong>Language Model Strategies:</strong> {summary.languageModelStrategies?.length ?? 0}</div>
                                     <div><strong>Text-To-Speech Model Strategies:</strong> {summary.textToSpeechModelStrategies?.length ?? 0}</div>
                                     <div><strong>Speech-To-Text Model Strategies:</strong> {summary.speechToTextModelStrategies?.length ?? 0}</div>
                                     <div><strong>Image Model Strategies:</strong> {summary.imageGenerationModelStrategies?.length ?? 0}</div>
                                     <div><strong>Video Model Strategies:</strong> {summary.videoGenerationModelStrategies?.length ?? 0}</div>
                                     <div><strong>Decision Model Strategies:</strong> {summary.decisionModelStrategies?.length ?? 0}</div>
-                                    <div><strong>Profiles:</strong> {summary.profiles.length}</div>
-                                    <div><strong>Memories:</strong> {summary.memories?.length ?? 0}</div>
                                     <div><strong>Accounts:</strong> {summary.accounts?.length ?? 0}</div>
                                     <div><strong>Multiplayer Data:</strong> {summary.multiplayerData?.length ?? 0}</div>
                                     <div><strong>Entity Folders:</strong> {summary.entityFolders?.length ?? 0}</div>
+                                    <div><strong>Memories:</strong> {summary.memories?.length ?? 0}</div>
                                     <div><strong>Actions:</strong> {Object.keys(summary.interjectableActions || {}).length}</div>
                                     <div><strong>Action Format Data:</strong> {summary.actionFormatData ? 'Included' : 'Excluded'}</div>
                                     <div><strong>Format Preferences:</strong> {summary.formatPreferences ? 'Included' : 'Excluded'}</div>
