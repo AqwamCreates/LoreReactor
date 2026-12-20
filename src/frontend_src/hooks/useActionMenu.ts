@@ -11,7 +11,7 @@ import {
     type ActionPunctuation,
 } from '../services/ActionFormatEngine';
 import type { useActionManager } from './useActionManager';
-import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { getPerspectiveMessageHistory } from '../utilities/timelineLogic';
 
 function formatActionString(label: string, targetName: string, wrap: ActionWrap, casing: ActionCase, punctuation: ActionPunctuation): string {
     let result = label;
@@ -138,7 +138,8 @@ export function useActionMenu(options: UseActionMenuOptions) {
         }
 
         // Find the most recent protagonist message that has > 1 detected format categories
-        const localMessageHistory = getLocalMessageHistory(interactionData, protagonist);
+        // Uses perspective history so the format engine only learns from messages the protagonist actually perceived
+        const localMessageHistory = getPerspectiveMessageHistory(interactionData, protagonist);
         const { text: previousUserMessageText, wrap: prevUserWrap } = findProtagonistReferenceMessage(
             localMessageHistory,
             [protagonist.id, currentCharacter.id],

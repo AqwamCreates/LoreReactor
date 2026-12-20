@@ -3,7 +3,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import type { Character, ChatMessage, InteractionData } from '../types';
 import {
-    getLocalMessageHistory,
+    getPerspectiveMessageHistory,
     normalizeTimelineId,
     getCharacterTimelineKey,
     parseCharacterTimelineKey,
@@ -46,11 +46,12 @@ function buildDisplayNameCache(interactionData: InteractionData, protagonistId?:
             : (parsedProtagonist?.timelineId ?? getMaxCharacterTimelineId(interactionData, activeProtagonistId)))
         : undefined;
 
-    // getLocalMessageHistory only requires the `.id` property, so we pass a lightweight stub
+    // getPerspectiveMessageHistory only requires the `.id` property, so we pass a lightweight stub
     const activeProtagonistStub = activeProtagonistId ? ({ id: activeProtagonistId } as Character) : null;
 
+    // Use perspective history so the protagonist only "sees" name reveals when they are actually conscious
     const chatMessages = activeProtagonistStub
-        ? (getLocalMessageHistory(interactionData, activeProtagonistStub, ['chat', 'whisper'], undefined, protagonistMaxTimelineId) as ChatMessage[])
+        ? (getPerspectiveMessageHistory(interactionData, activeProtagonistStub, ['chat', 'whisper'], undefined, protagonistMaxTimelineId) as ChatMessage[])
         : [];
 
     return {

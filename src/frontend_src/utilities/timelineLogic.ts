@@ -1,6 +1,6 @@
 // src/frontend_src/utilities/timelineLogic.ts
 
-import type { InteractionData, HistoryMessage, Character, messageType } from '../types';
+import type { InteractionData, HistoryMessage, Character, messageType, WhisperMessage } from '../types';
 import { getMessageById } from './messageLogic';
 import { loadRawInteractionData } from '../storages/serverStorage';
 import { timelineIdSeparator } from '../dictionaries/stringList';
@@ -510,4 +510,96 @@ export function getMessagesAfter(interactionData: InteractionData, messageId: st
 
     if (index === -1) return [];
     return globalHistory.slice(index + 1);
+}
+
+/**
+ * Determines if a specific message is visible to a character based on message type and targeting.
+ */
+export function isMessageVisibleTo(msg: HistoryMessage, characterId: string, timelineId?: number): boolean {
+    if (msg.messageType === 'chat') return true;
+    const normTimeline = normalizeTimelineId(timelineId);
+    if (msg.messageType === 'whisper') {
+        const whisper = msg as WhisperMessage;
+        if (whisper.character.id === characterId && normalizeTimelineId(whisper.timelineId) === normTimeline) {
+            return true;
+        }
+        return (whisper.targetCharacterIds || []).some(rawTargetId => {
+            const parsed = parseCharacterTimelineKey(rawTargetId);
+            if (parsed.characterId !== characterId) return false;
+            if (parsed.explicitBaseTimeline || parsed.timelineId !== undefined) {
+                return parsed.timelineId === normTimeline;
+            }
+            return true;
+        });
+    }
+    if (msg.messageType === 'tool') {
+        if (msg.character.id !== characterId) return false;
+        if (normalizeTimelineId(msg.timelineId) !== normTimeline) {
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Gets the message history from a specific character's perspective.
+ * Automatically filters out messages produced while the character was unconscious,
+ * filters out other characters' messages that aren't visible to the current character,
+ * and applies message type and limit constraints.
+ */
+export function getPerspectiveMessageHistory(
+    interactionData: InteractionData,
+    character: Character,
+    messageTypes?: messageType[],
+    limit?: number,
+    timelineId?: number,
+): HistoryMessage[] {
+    // Fetch the full local history first to accurately track unconscious state chronologically
+    const fullLocalHistory = getLocalMessageHistory(
+        interactionData,
+        character,
+        undefined,
+        undefined,
+        timelineId,
+    );
+
+    const normTimeline = normalizeTimelineId(timelineId);
+    let isCurrentlyUnconscious = false;
+    
+    const filtered: HistoryMessage[] = [];
+    
+    for (const msg of fullLocalHistory) {
+        const isSelf =
+            msg.messageType !== 'narration' &&
+            msg.character?.id === character.id &&
+            normalizeTimelineId(msg.timelineId) === normTimeline;
+            
+        if (isSelf) {
+            // Update unconscious state based on the character's own messages
+            isCurrentlyUnconscious =
+                msg.unconsciousDuration !== undefined && msg.unconsciousDuration > 0;
+        } else if (isCurrentlyUnconscious) {
+            // Skip other characters' messages while the perspective character is unconscious
+            continue;
+        }
+
+        // Filter out non-self messages that aren't visible to the character
+        if (!isSelf && !isMessageVisibleTo(msg, character.id, timelineId)) {
+            continue;
+        }
+
+        // Apply message type filter
+        if (messageTypes && messageTypes.length > 0 && !messageTypes.includes(msg.messageType)) {
+            continue;
+        }
+        
+        filtered.push(msg);
+    }
+
+    if (limit !== undefined && limit > 0) {
+        return filtered.slice(-limit);
+    }
+
+    return filtered;
 }

@@ -2,10 +2,10 @@
 
 import type { Character, InteractionData, TextMessage, tool } from '../types';
 import {
-    getLocalMessageHistory,
     getCharacterTimelineKey,
     getMaxCharacterTimelineId,
     normalizeTimelineId,
+    getPerspectiveMessageHistory,
 } from './timelineLogic';
 import {
     getReachableLocationsByCharacter,
@@ -630,7 +630,8 @@ export function getEntityOptions(
 
         case 'past_checkpoint': {
             if (!data || !activeChar) return [];
-            const localHistory = getLocalMessageHistory(
+            // Use perspective history so users only see checkpoints they were conscious to experience
+            const localHistory = getPerspectiveMessageHistory(
                 data,
                 activeChar,
                 characterExternalTextMessageTypes,
@@ -787,8 +788,9 @@ export function getEntityOptions(
 
         case 'item': {
             if (!data || !localCharacter) return [];
-            const localMessageHistory = getLocalMessageHistory(data, localCharacter, characterExternalTextMessageTypes, undefined, activeTimelineId);
-            const lastMsg = localMessageHistory[localMessageHistory.length - 1];
+            // Use perspective history to read the latest inventory state the character is aware of
+            const perspectiveMessageHistory = getPerspectiveMessageHistory(data, localCharacter, characterExternalTextMessageTypes, undefined, activeTimelineId);
+            const lastMsg = perspectiveMessageHistory[perspectiveMessageHistory.length - 1];
             if (lastMsg?.inventory) {
                 return Object.entries(lastMsg.inventory)
                     .filter(([k]) => !k.startsWith('___'))

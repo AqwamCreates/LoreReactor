@@ -1,3 +1,4 @@
+// src/frontend_src/utilities/memoryLogic.ts
 import type {
   Character,
   InteractionData,
@@ -7,7 +8,7 @@ import type {
   Location,
 } from '../types';
 import { getCurrentLocationId } from './locationLogic';
-import { getLocalMessageHistory } from './timelineLogic';
+import { getPerspectiveMessageHistory } from './timelineLogic';
 import { embeddingEngine } from '../services/EmbeddingEngine';
 import { retrieveRelevantContext, type RetrievableItem } from '../services/RetrievalEngine';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
@@ -251,8 +252,13 @@ export function resolveTurnSearchTargets(
   }
 
   // Derive listener: previous speaker in local history before this character's turn
+  // Uses perspective history so the character only "remembers" listeners they actually perceived
   let listenerId: string | undefined = undefined;
-  const localHistory = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes);
+  const localHistory = getPerspectiveMessageHistory(
+      interactionData, 
+      character, 
+      characterExternalTextMessageTypes
+  );
 
   for (let i = localHistory.length - 1; i >= 0; i--) {
     const msg = localHistory[i];

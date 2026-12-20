@@ -4,11 +4,11 @@ import type { Character, InteractionData, HistoryMessage, viewMode } from '../ty
 import { getCharacterImageUrl, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import {
-    getLocalMessageHistory,
     getCharacterTimelineKey,
     normalizeTimelineId,
     getMaxCharacterTimelineId,
     ensureParentInteractionDataChainLoaded,
+    getPerspectiveMessageHistory,
 } from '../utilities/timelineLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
@@ -75,8 +75,9 @@ function resolveLocationBackgroundUrl(
     const protagonistId = localProtagonist.id;
     let lastUserText = '';
 
-    // Use LOCAL message history for the active protagonist instance, including whispers
-    const history = getLocalMessageHistory(
+    // Use perspective message history for the active protagonist instance 
+    // (automatically filters out messages produced while unconscious and invisible whispers)
+    const history = getPerspectiveMessageHistory(
         interactionData,
         localProtagonist,
         characterExternalTextMessageTypes,
@@ -167,12 +168,12 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         };
     }, [interactionData?.id, interactionData?.parentInteractionDataId, interactionData]);
 
-    // Strictly use local message history for the active protagonist's highest timelineId instance
+    // Strictly use perspective message history for the active protagonist's highest timelineId instance
     const chatMessages = useMemo(() => {
         void ancestorChainRevision;
         if (!interactionData || !localProtagonist) return [];
         const protagTimelineId = getMaxCharacterTimelineId(interactionData, localProtagonist.id);
-        return getLocalMessageHistory(
+        return getPerspectiveMessageHistory(
             interactionData,
             localProtagonist,
             characterExternalTextMessageTypes,
