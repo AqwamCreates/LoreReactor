@@ -15,6 +15,8 @@ import {
     invisibleEndString,
     imperceptibleStartString,
     imperceptibleEndString,
+    scratchStartString,
+    scratchEndString,
 } from '../dictionaries/stringList';
 import { resolveTemplate, type PromptDelimiters, type TemplateContext } from '../utilities/promptLogic';
 import type { Character, InteractionData, Location, Transport, Event, Profile, ChatMessage } from '../types';
@@ -376,7 +378,7 @@ const mockTemplateContext: TemplateContext = {
     systemPrompt: 'Aqwam is the protagonist.',
     thinkPrompt: 'Assess the situation and act accordingly.',
     metaThinkInstructions: "I will respond as Aqwam alone, with this character's own words, actions and thoughts...",
-    thinkInstructions: `I will begin my reply by thinking privately between ${imperceptibleStartString} and ${imperceptibleEndString}, closing each marker I open...`,
+    thinkInstructions: `I will begin my reply by thinking privately between ${scratchStartString} and ${scratchEndString}, closing each marker I open...`,
     dialoguePrompt: 'Aqwam: Let us begin.',
     knowledgePrompt: 'The Town Square is the central meeting point.',
     memoryPrompt: 'I remember meeting Character 3 near the northern gate.',
@@ -439,7 +441,7 @@ const DIRECTORY_ITEMS = [
     { key: 'systemPrompt', desc: "The character's core system prompt.", cat: 'Prompts' },
     { key: 'thinkPrompt', desc: "Instructions for the character's internal monologue.", cat: 'Prompts' },
     { key: 'metaThinkInstructions', desc: 'Core identity, perspective, language, and embodiment rules.', cat: 'Prompts' },
-    { key: 'thinkInstructions', desc: 'How to use private (imperceptible) thoughts before replying. Empty in tool message mode.', cat: 'Prompts' },
+    { key: 'thinkInstructions', desc: 'How to use private (scratch) thoughts before replying. Empty in tool message mode.', cat: 'Prompts' },
     { key: 'dialoguePrompt', desc: 'Retrieved sample dialogues.', cat: 'Prompts' },
     { key: 'knowledgePrompt', desc: 'Retrieved lore and knowledge base entries.', cat: 'Prompts' },
     { key: 'memoryPrompt', desc: 'Retrieved long-term memories. Supports {{character@uuid}} and {{location@uuid}} detokenization.', cat: 'Prompts' },
@@ -527,6 +529,8 @@ const DIRECTORY_ITEMS = [
     { key: 'invisibleEnd', desc: `Marker for the end of invisible text (${invisibleEndString}).`, cat: 'Formatting' },
     { key: 'imperceptibleStart', desc: `Marker for the start of imperceptible text (${imperceptibleStartString}). Never displayed in UI, never visible to other characters, and never narrated by TTS.`, cat: 'Formatting' },
     { key: 'imperceptibleEnd', desc: `Marker for the end of imperceptible text (${imperceptibleEndString}).`, cat: 'Formatting' },
+    { key: 'scratchStart', desc: `Marker for the start of scratch text (${scratchStartString}). Private reasoning: never displayed in UI, never visible to other characters, and never narrated by TTS. It is stripped from the model output the moment generation completes, so it is never stored or fed back into later prompts.`, cat: 'Formatting' },
+    { key: 'scratchEnd', desc: `Marker for the end of scratch text (${scratchEndString}).`, cat: 'Formatting' },
 
     // Global Instructions
     { key: 'contextAuthorityInstructions', desc: 'Instruction that Context blocks are established facts while character knowledge stays plausible.', cat: 'Global Instructions' },
@@ -678,9 +682,9 @@ export function PromptGuideModal({ onClose }: PromptGuideModalProps) {
                             )}
 
                             {renderComparison(
-                                '{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}}',
-                                resolveTemplate('{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}}', mockTemplateContext, mockDelimiters),
-                                `Visibility & Narration Delimiters: Resolves hide (${hideStartString}...${hideEndString}), silent (${silentStartString}...${silentEndString}), invisible (${invisibleStartString}...${invisibleEndString}), and imperceptible (${imperceptibleStartString}...${imperceptibleEndString}) markers.`
+                                '{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}} | {{scratchStart}}Private reasoning{{scratchEnd}}',
+                                resolveTemplate('{{hideStart}}Hidden thoughts{{hideEnd}} | {{silentStart}}Silent text{{silentEnd}} | {{invisibleStart}}Narrated only{{invisibleEnd}} | {{imperceptibleStart}}Background process{{imperceptibleEnd}} | {{scratchStart}}Private reasoning{{scratchEnd}}', mockTemplateContext, mockDelimiters),
+                                `Visibility & Narration Delimiters: Resolves hide (${hideStartString}...${hideEndString}), silent (${silentStartString}...${silentEndString}), invisible (${invisibleStartString}...${invisibleEndString}), imperceptible (${imperceptibleStartString}...${imperceptibleEndString}), and scratch (${scratchStartString}...${scratchEndString}) markers.`
                             )}
 
                             {renderComparison(
