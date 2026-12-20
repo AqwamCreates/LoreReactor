@@ -19,6 +19,7 @@ export const defaultCharacterTools: Record<tool, boolean> = {
     rng_table: false,
     move: true,
     transport: true,
+    sleep_surface: true,
     timer: false,
     stopwatch: false,
     schedule: false,
