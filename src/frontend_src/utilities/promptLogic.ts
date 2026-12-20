@@ -66,8 +66,8 @@ import {
   invisibleEndString,
   imperceptibleStartString,
   imperceptibleEndString,
-  scratchStartString,
-  scratchEndString,
+  draftStartString,
+  draftEndString,
   timelineIdSeparator,
 } from '../dictionaries/stringList';
 import { type TimeData, fetchCurrentWeather, generateSkyViewText, getLocation, getTimeDataFromCoordinates } from '../services/LocationEngine';
@@ -476,8 +476,8 @@ export function sanitizeImperceptibleSyntax(text: string): string {
   return text.replace(imperceptibleRegex, '').trim();
 }
 
-const SCRATCH_START_PATTERN = getSyntaxDelimiterPattern([scratchStartString], 'scratchStart');
-const SCRATCH_END_PATTERN = getSyntaxDelimiterPattern([scratchEndString], 'scratchEnd');
+const SCRATCH_START_PATTERN = getSyntaxDelimiterPattern([draftStartString], 'draftStart');
+const SCRATCH_END_PATTERN = getSyntaxDelimiterPattern([draftEndString], 'draftEnd');
 // A closed block with no scratch marker inside it, so nested blocks are removed from the inside out.
 const SCRATCH_INNER_BLOCK_REGEX = new RegExp(
   `${SCRATCH_START_PATTERN}(?:(?!${SCRATCH_START_PATTERN}|${SCRATCH_END_PATTERN})[\\s\\S])*${SCRATCH_END_PATTERN}[ \t]*\r?\n?`,
@@ -553,8 +553,8 @@ const GLOBAL_STRINGS: Record<string, string> = {
   invisibleEnd: invisibleEndString,
   imperceptibleStart: imperceptibleStartString,
   imperceptibleEnd: imperceptibleEndString,
-  scratchStart: scratchStartString,
-  scratchEnd: scratchEndString,
+  draftStart: draftStartString,
+  draftEnd: draftEndString,
 };
 
 function getSlicedArray<T>(arr: T[], startStr?: string, endStr?: string, exclude = false): T[] {
@@ -2477,10 +2477,10 @@ function buildMetaThinkText(ctx: PromptBuildContext): string {
 }
 
 function buildThinkInstructionsText(canEnterToolMessageMode: boolean): string {
-  const lines = ["I will begin my reply by thinking privately between {{scratchStart}} and {{scratchEnd}}, closing each marker I open."];
+  const lines = ["I will begin my reply by thinking privately between {{draftStart}} and {{draftEnd}}, closing each marker I open."];
   if (canEnterToolMessageMode) lines.push("When I want to enter tool message mode, I will place the tool call ahead of my thoughts.");
   lines.push(
-    "I will always start my internal thoughts with {{scratchStart}} and must always end with {{scratchEnd}} markers, where it contains a list of responses to each of these respective items separately and must contain all 16 items (even though earlier replies in the conversation do not show their thoughts):\n{{segmentMarkerStart}}1{{segmentMarkerEnd}} Deciding if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.\n{{segmentMarkerStart}}2{{segmentMarkerEnd}} Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.\n{{segmentMarkerStart}}3{{segmentMarkerEnd}} Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.\n{{segmentMarkerStart}}4{{segmentMarkerEnd}} Thinking about non-verbal communication, hidden meanings and many others.\n{{segmentMarkerStart}}5{{segmentMarkerEnd}} Thinking about to either escalate, deescalate or maintain things.\n{{segmentMarkerStart}}6{{segmentMarkerEnd}} Thinking to involve myself or others.\n{{segmentMarkerStart}}7{{segmentMarkerEnd}} Thinking about the observations.\n{{segmentMarkerStart}}8{{segmentMarkerEnd}} Thinking about how to strictly stay within the assigned role.\n{{segmentMarkerStart}}9{{segmentMarkerEnd}} Thinking about how much details and its intensity should be. \n{{segmentMarkerStart}}10{{segmentMarkerEnd}} Thinking about how explicit the spoken language should be.\n{{segmentMarkerStart}}11{{segmentMarkerEnd}} Thinking about how explicit the narrative and actions should be to match the desires and the language of others or escalate them while always mentioning the explicit objects instead of pronouns.\n{{segmentMarkerStart}}12{{segmentMarkerEnd}} Thinking about how to show instead of telling. \n{{segmentMarkerStart}}13{{segmentMarkerEnd}} Thinking about the formatting.\n{{segmentMarkerStart}}14{{segmentMarkerEnd}} Analyze if the answers inside the current internal thoughts are getting repetitive or have patterns.\n{{segmentMarkerStart}}15{{segmentMarkerEnd}} Thinking about opportunities to break out from repetition and patterns.\n{{segmentMarkerStart}}16{{segmentMarkerEnd}} Thinking if I should redo the whole internal thoughts again under a separate {{scratchStart}} and {{scratchEnd}} placed after the previous {{scratchEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought."
+    "I will always start my internal thoughts with {{draftStart}} and must always end with {{draftEnd}} markers, where it contains a list of responses to each of these respective items separately and must contain all 16 items (even though earlier replies in the conversation do not show their thoughts):\n{{segmentMarkerStart}}1{{segmentMarkerEnd}} Deciding if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.\n{{segmentMarkerStart}}2{{segmentMarkerEnd}} Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.\n{{segmentMarkerStart}}3{{segmentMarkerEnd}} Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.\n{{segmentMarkerStart}}4{{segmentMarkerEnd}} Thinking about non-verbal communication, hidden meanings and many others.\n{{segmentMarkerStart}}5{{segmentMarkerEnd}} Thinking about to either escalate, deescalate or maintain things.\n{{segmentMarkerStart}}6{{segmentMarkerEnd}} Thinking to involve myself or others.\n{{segmentMarkerStart}}7{{segmentMarkerEnd}} Thinking about the observations.\n{{segmentMarkerStart}}8{{segmentMarkerEnd}} Thinking about how to strictly stay within the assigned role.\n{{segmentMarkerStart}}9{{segmentMarkerEnd}} Thinking about how much details and its intensity should be. \n{{segmentMarkerStart}}10{{segmentMarkerEnd}} Thinking about how explicit the spoken language should be.\n{{segmentMarkerStart}}11{{segmentMarkerEnd}} Thinking about how explicit the narrative and actions should be to match the desires and the language of others or escalate them while always mentioning the explicit objects instead of pronouns.\n{{segmentMarkerStart}}12{{segmentMarkerEnd}} Thinking about how to show instead of telling. \n{{segmentMarkerStart}}13{{segmentMarkerEnd}} Thinking about the formatting.\n{{segmentMarkerStart}}14{{segmentMarkerEnd}} Analyze if the answers inside the current internal thoughts are getting repetitive or have patterns.\n{{segmentMarkerStart}}15{{segmentMarkerEnd}} Thinking about opportunities to break out from repetition and patterns.\n{{segmentMarkerStart}}16{{segmentMarkerEnd}} Thinking if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought."
   );
   return lines.join('\n');
 }

@@ -43,7 +43,7 @@ export const imperceptibleEndString = '⦌';
 // Scratch Content delimiters: ⦍ ... ⦐ (U+298D / U+2990)
 // Private reasoning only: stripped from the model output the moment generation completes,
 // so it is never stored, displayed, or fed back into later prompts.
-export const scratchStartString = '⦍';
-export const scratchEndString = '⦐';
+export const draftStartString = '⦍';
+export const draftEndString = '⦐';
 
 export const timelineIdSeparator = '.';

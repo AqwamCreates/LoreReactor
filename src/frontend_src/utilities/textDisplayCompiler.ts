@@ -15,8 +15,8 @@ import {
     toolResultEndString,
     outputFileStartString,
     outputFileEndString,
-    scratchStartString,
-    scratchEndString,
+    draftStartString,
+    draftEndString,
 } from '../dictionaries/stringList';
 import { useChatStore } from '../hooks/useChatStore';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
@@ -270,8 +270,8 @@ function compileRawString(
     const callEndEsc = escapeRegex(toolCallEndString);
     const outStartEsc = escapeRegex(outputFileStartString);
     const outEndEsc = escapeRegex(outputFileEndString);
-    const scratchStartEsc = escapeRegex(scratchStartString);
-    const scratchEndEsc = escapeRegex(scratchEndString);
+    const draftStartEsc = escapeRegex(draftStartString);
+    const draftEndEsc = escapeRegex(draftEndString);
 
     // 1. Strip observation results completely
     const resultRegex = new RegExp(`${resStartEsc}[\\s\\S]*?(${resEndEsc}|$) *`, 'g');
@@ -282,11 +282,11 @@ function compileRawString(
     //     removed at generation time. It must also happen here, before tool placement below, so a tool's
     //     display can never be inserted inside a block that the formatter then hides.
     const scratchInnerRegex = new RegExp(
-        `${scratchStartEsc}(?:(?!${scratchStartEsc}|${scratchEndEsc})[\\s\\S])*${scratchEndEsc}[ \\t]*\\r?\\n?`,
+        `${draftStartEsc}(?:(?!${draftStartEsc}|${draftEndEsc})[\\s\\S])*${draftEndEsc}[ \\t]*\\r?\\n?`,
         'g'
     );
-    const scratchTailRegex = new RegExp(`${scratchStartEsc}[\\s\\S]*$`);
-    const scratchStrayEndRegex = new RegExp(scratchEndEsc, 'g');
+    const scratchTailRegex = new RegExp(`${draftStartEsc}[\\s\\S]*$`);
+    const scratchStrayEndRegex = new RegExp(draftEndEsc, 'g');
     let scratchPrev: string;
     do {
         scratchPrev = processed;

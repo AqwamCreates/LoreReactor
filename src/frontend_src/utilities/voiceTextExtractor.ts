@@ -22,8 +22,8 @@ import {
     invisibleEndString,
     imperceptibleStartString,
     imperceptibleEndString,
-    scratchStartString,
-    scratchEndString,
+    draftStartString,
+    draftEndString,
 } from '../dictionaries/stringList';
 import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 
@@ -40,8 +40,8 @@ const isWordChar = (ch: string | undefined): boolean => ch !== undefined && /[\p
 // Closed blocks are removed from the inside out (so nesting is safe), then an unclosed tail (the stream is still
 // inside the block), then any stray closing marker.
 const escapeScratchToken = (token: string): string => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const SCRATCH_START_ESCAPED = escapeScratchToken(scratchStartString);
-const SCRATCH_END_ESCAPED = escapeScratchToken(scratchEndString);
+const SCRATCH_START_ESCAPED = escapeScratchToken(draftStartString);
+const SCRATCH_END_ESCAPED = escapeScratchToken(draftEndString);
 // A closed block with no scratch marker inside it, so nested blocks are removed from the inside out.
 const SCRATCH_INNER_BLOCK_REGEX = new RegExp(
     `${SCRATCH_START_ESCAPED}(?:(?!${SCRATCH_START_ESCAPED}|${SCRATCH_END_ESCAPED})[\\s\\S])*${SCRATCH_END_ESCAPED}`,
@@ -51,7 +51,7 @@ const SCRATCH_UNCLOSED_TAIL_REGEX = new RegExp(`${SCRATCH_START_ESCAPED}[\\s\\S]
 const SCRATCH_STRAY_END_REGEX = new RegExp(SCRATCH_END_ESCAPED, 'g');
 
 function stripScratchContent(text: string): string {
-    if (!text.includes(scratchStartString) && !text.includes(scratchEndString)) return text;
+    if (!text.includes(draftStartString) && !text.includes(draftEndString)) return text;
     let stripped = text;
     let previous: string;
     do {

@@ -16,8 +16,8 @@ import {
     invisibleEndString,
     imperceptibleStartString,
     imperceptibleEndString,
-    scratchStartString,
-    scratchEndString,
+    draftStartString,
+    draftEndString,
     outputFileStartString,
     outputFileEndString,
     differenceCommandStartString,
@@ -90,12 +90,12 @@ const invisibleStartEsc = escapeRegex(invisibleStartString);
 const invisibleEndEsc = escapeRegex(invisibleEndString);
 const imperceptibleStartEsc = escapeRegex(imperceptibleStartString);
 const imperceptibleEndEsc = escapeRegex(imperceptibleEndString);
-const scratchStartEsc = escapeRegex(scratchStartString);
-const scratchEndEsc = escapeRegex(scratchEndString);
+const draftStartEsc = escapeRegex(draftStartString);
+const draftEndEsc = escapeRegex(draftEndString);
 const hiddenBlock =
     `(?:${invisibleStartEsc}[\\s\\S]*?(?:${invisibleEndEsc}|$)` +
     `|${imperceptibleStartEsc}[\\s\\S]*?(?:${imperceptibleEndEsc}|$)` +
-    `|${scratchStartEsc}[\\s\\S]*?(?:${scratchEndEsc}|$))`;
+    `|${draftStartEsc}[\\s\\S]*?(?:${draftEndEsc}|$))`;
 // Adjacent hidden blocks are treated as one, so their whitespace doesn't pile up
 const hiddenRunRegex = new RegExp(`${hiddenBlock}(?:\\s*${hiddenBlock})*`, 'g');
 
