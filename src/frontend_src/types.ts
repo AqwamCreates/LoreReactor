@@ -5,7 +5,6 @@ export type tristateInteger = -1 | 0 | 1
 export type regularExpressionContext = 'global' | 'local' | 'previous';
 
 export type regularExpressionTarget = 'everyone' | 'listener' | 'self' | 'protagonist' | 'non-protagonist' | 'narrator';
-
 export interface ObjectData {
   id: string;
   name: string;
@@ -1002,7 +1001,8 @@ export interface RawTransportMessage {
 export interface FileMessage {
   id: string;
   path: string;
-  content: string;
+  byteSize: number;
+  mimeType: string;
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
 }
@@ -1010,7 +1010,8 @@ export interface FileMessage {
 export interface RawFileMessage {
   id: string;
   path: string;
-  content: string;
+  byteSize: number;
+  mimeType: string;
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
 }

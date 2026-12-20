@@ -21,6 +21,8 @@ export interface ActiveFileEntry {
     fileIndex: string; // "1", "2", "3", ... (direct key in interactionData.fileHistories)
     path: string;
     content: string;
+    byteSize: number;
+    mimeType: string;
     firstCreatedTimestamp: number;
     lastUpdatedTimestamp: number;
 }
@@ -198,10 +200,33 @@ export function getActiveFiles(
         const latest = messages[messages.length - 1];
         if (!latest || !latest.path || latest.path.trim() === '') continue;
 
+        const fileName = getFileBaseName(latest.path);
+        const inferredMime = inferMimeTypeFromPath(fileName);
+        const contentStr = latest.content ?? '';
+        const isText = isTextOrCodeMimeOrPath(inferredMime, fileName) && !contentStr.startsWith('data:');
+        
+        let mimeType = inferredMime;
+        let byteSize = contentStr.length;
+
+        if (contentStr.startsWith('data:')) {
+            const parsed = parseAttachmentDataUrl(contentStr, latest.path);
+            if (parsed) {
+                mimeType = parsed.mimeType;
+                byteSize = parsed.byteSize;
+            }
+        } else if (!isText) {
+            byteSize = new TextEncoder().encode(contentStr).length;
+        } else {
+            byteSize = new TextEncoder().encode(contentStr).length;
+            mimeType = inferredMime || 'text/plain';
+        }
+
         active.push({
             fileIndex,
             path: latest.path,
-            content: latest.content ?? '',
+            content: contentStr,
+            byteSize,
+            mimeType,
             firstCreatedTimestamp: latest.firstCreatedTimestamp,
             lastUpdatedTimestamp: latest.lastUpdatedTimestamp,
         });
@@ -595,13 +620,37 @@ export function upsertFileInHistories(
               ? lastActivePath
               : `untitled_${resolvedIndex}.txt`;
 
-    const newMsg: FileMessage = {
+    const fileName = getFileBaseName(resolvedPath);
+    const inferredMime = inferMimeTypeFromPath(fileName);
+    const isText = isTextOrCodeMimeOrPath(inferredMime, fileName) && !content.startsWith('data:');
+    
+    let mimeType = inferredMime;
+    let byteSize = content.length;
+
+    if (content.startsWith('data:')) {
+        const parsed = parseAttachmentDataUrl(content, resolvedPath);
+        if (parsed) {
+            mimeType = parsed.mimeType;
+            byteSize = parsed.byteSize;
+        }
+    } else if (!isText) {
+        byteSize = new TextEncoder().encode(content).length;
+    } else {
+        byteSize = new TextEncoder().encode(content).length;
+        mimeType = inferredMime || 'text/plain';
+    }
+
+    // Cast to `any` then `FileMessage` to safely bridge the transition whether `content` 
+    // is still required in your local types.ts or has been made optional/removed.
+    const newMsg = {
         id: uuidv4(),
         path: resolvedPath,
         content,
+        byteSize,
+        mimeType,
         firstCreatedTimestamp: timestamp,
         lastUpdatedTimestamp: timestamp,
-    };
+    } as any as FileMessage;
 
     prevList.push(newMsg);
     currentHistories[resolvedIndex] = prevList;
@@ -750,13 +799,15 @@ export function deleteFileInHistories(
     const latest = prevList[prevList.length - 1];
     if (latest.path === '') return interactionData;
 
-    const deletedMsg: FileMessage = {
+    const deletedMsg = {
         id: uuidv4(),
         path: '',
         content: '',
+        byteSize: 0,
+        mimeType: 'application/octet-stream',
         firstCreatedTimestamp: timestamp,
         lastUpdatedTimestamp: timestamp,
-    };
+    } as any as FileMessage;
 
     currentHistories[key] = [...prevList, deletedMsg];
 
