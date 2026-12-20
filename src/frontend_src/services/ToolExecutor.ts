@@ -35,7 +35,7 @@ import {
 } from '../utilities/messageLogic';
 import {
     getGlobalMessageHistory,
-    getLocalMessageHistory,
+    getPerspectiveMessageHistory,
     getLocationMessageHistory,
     normalizeTimelineId,
     getCharacterTimelineKey,
@@ -2493,7 +2493,7 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
 
     const character = nextMessage.character;
     const coLocated = getCoLocatedParticipants(interactionData, character, nextMessage.timelineId);
-    const history = getLocalMessageHistory(
+    const history = getPerspectiveMessageHistory(
         interactionData,
         character,
         characterExternalTextMessageTypes,
@@ -4709,7 +4709,7 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
         return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
     }
 
-    const localHistory = getLocalMessageHistory(
+    const perspectiveHistory = getPerspectiveMessageHistory(
         interactionData,
         nextMessage.character,
         characterExternalTextMessageTypes,
@@ -4718,12 +4718,12 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
     ) as TextMessage[];
 
     const filterFlags = getUniversalMessageFilterFlags(
-        localHistory,
+        perspectiveHistory,
         useEntitiesStore.getState().allPromptBlocks,
         interactionData.contexts || [],
         interactionData.locations || [],
     );
-    const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
+    const filteredHistory = perspectiveHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
     const textArray = filteredHistory.map(m => m.text);
     const searchSpace = buildDialogueSearchSpace(textArray);
@@ -4790,7 +4790,7 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
         return helpResult('knowledge', 'action="list|recall|fuzzy_recall", id="..."', 'inspect character knowledge base');
     }
 
-    const localHistory = getLocalMessageHistory(
+    const perspectiveHistory = getPerspectiveMessageHistory(
         interactionData,
         nextMessage.character,
         characterExternalTextMessageTypes,
@@ -4799,12 +4799,12 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
     ) as TextMessage[];
 
     const filterFlags = getUniversalMessageFilterFlags(
-        localHistory,
+        perspectiveHistory,
         useEntitiesStore.getState().allPromptBlocks,
         interactionData.contexts || [],
         interactionData.locations || [],
     );
-    const filteredHistory = localHistory.filter((_, i) => !filterFlags[i]);
+    const filteredHistory = perspectiveHistory.filter((_, i) => !filterFlags[i]);
     const characterIdArray = filteredHistory.map(m => m.character.id);
     const textArray = filteredHistory.map(m => m.text);
     const searchSpace = textArray.join('\n');
@@ -6157,14 +6157,14 @@ function executePastTimeTravel(
         action = 'travel';
     }
 
-    const localHistory = getLocalMessageHistory(
+    const perspectiveHistory = getPerspectiveMessageHistory(
         interactionData,
         nextMessage.character,
         characterExternalTextMessageTypes,
         undefined,
         nextMessage.timelineId,
     ) as TextMessage[];
-    const currentSessionMessages = localHistory.filter(m => Boolean(getMessageById(interactionData, m.id)));
+    const currentSessionMessages = perspectiveHistory.filter(m => Boolean(getMessageById(interactionData, m.id)));
 
     if (action === 'list') {
         const candidates = currentSessionMessages.length > 1

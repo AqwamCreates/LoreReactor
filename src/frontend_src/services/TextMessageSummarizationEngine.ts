@@ -11,7 +11,7 @@ import { detectName } from '../utilities/nameDetection';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
 import { getCoLocatedProtagonists, getCoLocatedParticipants } from '../utilities/locationLogic';
 import {
-    getLocalMessageHistory,
+    getPerspectiveMessageHistory,
     getGlobalMessageHistory,
     normalizeTimelineId,
     getMaxCharacterTimelineId,
@@ -141,8 +141,8 @@ export async function generateCharacterMemory(
         ? normalizeTimelineId(timelineId)
         : getMaxCharacterTimelineId(interactionData, character.id);
 
-    const localHistory = getLocalMessageHistory(interactionData, character, undefined, undefined, resolvedTimelineId);
-    if (localHistory.length === 0) return null;
+    const perspectiveHistory = getPerspectiveMessageHistory(interactionData, character, undefined, undefined, resolvedTimelineId);
+    if (perspectiveHistory.length === 0) return null;
 
     const participants = interactionData.participants;
     const languageModelTokenSampler = interactionData.profile?.characterLanguageModelTokenSampler || character.languageModelTokenSampler;
@@ -167,7 +167,7 @@ export async function generateCharacterMemory(
         existingCharacterText: '',
         modelId,
         allPromptBlocks: promptBlocks,
-        localHistory,
+        perspectiveHistory,
         participants,
         coLocatedProtagonists,
         coLocatedParticipants,
@@ -195,7 +195,7 @@ export async function generateCharacterMemory(
         locationIdArray: [] as (string | undefined)[],
         transportIdArray: [] as (string[] | undefined)[],
         combinationCache: {},
-        numberOfMessagesByParticipant: localHistory.filter(
+        numberOfMessagesByParticipant: perspectiveHistory.filter(
             msg =>
                 msg.character.id === character.id &&
                 normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
@@ -210,8 +210,8 @@ export async function generateCharacterMemory(
     const participantTag = ctx.characterParticipantTag;
 
     let recentExpression = 'neutral';
-    for (let i = localHistory.length - 1; i >= 0; i--) {
-        const msg = localHistory[i];
+    for (let i = perspectiveHistory.length - 1; i >= 0; i--) {
+        const msg = perspectiveHistory[i];
         if (
             msg.character.id === character.id &&
             normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
@@ -256,7 +256,7 @@ export async function generateMissingSummaries(
     const results = new Map<string, string>();
     if (signal?.aborted || !isSessionStillActive(interactionData.id)) return results;
 
-    const history = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
+    const history = getPerspectiveMessageHistory(interactionData, character, undefined, undefined, timelineId);
     const chatMessages = history.filter((m): m is ChatMessage => m.messageType === 'chat');
 
     const filterFlags = getUniversalMessageFilterFlags(chatMessages, promptBlocks, interactionData.contexts || [], interactionData.locations || []);
@@ -425,7 +425,7 @@ export async function generatePeriodicCompression(
 ): Promise<Context[]> {
     if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
 
-    const history = getLocalMessageHistory(interactionData, character, undefined, undefined, timelineId);
+    const history = getPerspectiveMessageHistory(interactionData, character, undefined, undefined, timelineId);
     const existingContexts = interactionData.contexts || [];
     const profile = interactionData.profile;
 
@@ -472,7 +472,7 @@ export async function generateRecursiveSummary(
 ): Promise<Context[]> {
     if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
 
-    const textMessages = getLocalMessageHistory(
+    const textMessages = getPerspectiveMessageHistory(
         interactionData,
         character,
         characterExternalTextMessageTypes,
@@ -546,7 +546,7 @@ export async function generateEntropyPruningSummaries(
     const results = new Map<string, string>();
     if (signal?.aborted || !isSessionStillActive(interactionData.id)) return results;
 
-    const textMessages = getLocalMessageHistory(
+    const textMessages = getPerspectiveMessageHistory(
         interactionData,
         character,
         characterExternalTextMessageTypes,

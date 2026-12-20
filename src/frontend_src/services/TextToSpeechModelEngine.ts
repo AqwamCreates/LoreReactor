@@ -11,7 +11,7 @@ import { requireCorsBypass } from '../dictionaries/languageModelInformation';
 import { getDecisionModelEngine } from './DecisionModelEngine';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
-import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { getPerspectiveMessageHistory } from '../utilities/timelineLogic';
 import { sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
@@ -262,7 +262,7 @@ export async function selectVoiceForSynthesis(
 
         let recentHistoryText = '';
         if (interactionData) {
-            const localMsgs = getLocalMessageHistory(
+            const localMsgs = getPerspectiveMessageHistory(
                 interactionData,
                 character,
                 characterExternalTextMessageTypes,

@@ -29,7 +29,7 @@ import {
     isLocationOwner,
 } from './locationLogic';
 import {
-    getLocalMessageHistory,
+    getPerspectiveMessageHistory,
     getLocationMessageHistory,
     normalizeTimelineId,
     getMaxCharacterTimelineId,
@@ -1086,7 +1086,7 @@ export function computeGlobalScore(
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
     const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
-    const localChatMsgs = getLocalMessageHistory(
+    const localChatMsgs = getPerspectiveMessageHistory(
         data,
         character,
         characterExternalTextMessageTypes,
@@ -1139,7 +1139,7 @@ export function computeChatScore(
 
     const staminaWillingness = Math.pow(rawStaminaRatio, 1.5);
 
-    const thread = getLocalMessageHistory(
+    const thread = getPerspectiveMessageHistory(
         data,
         character,
         characterExternalTextMessageTypes,
@@ -1158,7 +1158,7 @@ export function computeChatScore(
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
     const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
-    const localChatMsgs = getLocalMessageHistory(
+    const localChatMsgs = getPerspectiveMessageHistory(
         data,
         character,
         characterExternalTextMessageTypes,
@@ -1253,7 +1253,7 @@ export function computeActionScore(
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
     const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
-    const localChatMsgs = getLocalMessageHistory(
+    const localChatMsgs = getPerspectiveMessageHistory(
         data,
         character,
         characterExternalTextMessageTypes,
@@ -1391,7 +1391,7 @@ export function computeEffectiveSkip(
     const currentChat = lastMsg?.remainingChatStamina ?? maxChat;
     const staminaRatio = maxChat > 0 ? currentChat / maxChat : 1;
 
-    const thread = getLocalMessageHistory(
+    const thread = getPerspectiveMessageHistory(
         data,
         character,
         characterExternalTextMessageTypes,
@@ -1643,7 +1643,7 @@ export function computeAutonomousTickDelay(
     const sensoryBoost = getRealTimeSensoryBoost(character, data, resolvedTimeline);
     const sensoryFactor = 1 / sensoryBoost;
 
-    const thread = getLocalMessageHistory(
+    const thread = getPerspectiveMessageHistory(
         data,
         character,
         characterExternalTextMessageTypes,
@@ -1725,7 +1725,7 @@ export function computeBargeInInterruptProbability(params: {
         getEffectiveChatImpatienceSensitivity(speaker, profile),
     );
 
-    const thread = getLocalMessageHistory(
+    const thread = getPerspectiveMessageHistory(
         data,
         speaker,
         characterExternalTextMessageTypes,

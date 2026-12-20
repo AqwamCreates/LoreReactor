@@ -7,7 +7,7 @@ import {
     generateEntropyPruningSummaries 
 } from './TextMessageSummarizationEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
-import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { getPerspectiveMessageHistory } from '../utilities/timelineLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
 export function applySummariesToInteractionData(
@@ -49,7 +49,7 @@ export async function runSummarization({ data, character, promptBlocks, setInter
     const contextLength = activeModel?.contextLength ?? 4096;
     const modelId = activeModel?.id ?? 'default';
 
-    const history = getLocalMessageHistory(data, character, characterExternalTextMessageTypes) as TextMessage[];
+    const history = getPerspectiveMessageHistory(data, character, characterExternalTextMessageTypes) as TextMessage[];
     let currentTokens = 0;
     for (const m of history) currentTokens += await engine.countTokens(m.text);
 
