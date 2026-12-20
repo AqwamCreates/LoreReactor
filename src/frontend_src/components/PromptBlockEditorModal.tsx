@@ -19,12 +19,12 @@ type PromptBlockTabId = 'general' | 'detection' | 'filter' | 'bindings';
 
 export function PromptBlockEditorModal() {
     const {
-        entityModals,
         allCharacters,
         allContexts,
         allLocations,
         allTransports,
         allEvents,
+        entityModals,
     } = useEntitiesStore();
 
     const {
@@ -52,7 +52,6 @@ export function PromptBlockEditorModal() {
         return [];
     });
     const [isUploading, setIsUploading] = useState(false);
-    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(selectedItem?.useBase64Encoding ?? false);
 
     const [regexActivationTriggers, setRegexActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionActivationTriggers ?? []);
     const [regexDeactivationTriggers, setRegexDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.regularExpressionDeactivationTriggers ?? []);
@@ -63,11 +62,13 @@ export function PromptBlockEditorModal() {
     const [messageFilterExclusionActivationTriggers, setMessageFilterExclusionActivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionActivationTriggers ?? []);
     const [messageFilterExclusionDeactivationTriggers, setMessageFilterExclusionDeactivationTriggers] = useState<RegularExpressionTrigger[]>(selectedItem?.messageFilterRegularExpressionExclusionDeactivationTriggers ?? []);
 
-    const [characterIdBindings, setcharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
-    const [contextIdBindings, setcontextIdBindings] = useState<string[]>(selectedItem?.contextIdBindings ?? []);
-    const [locationIdBindings, setlocationIdBindings] = useState<string[]>(selectedItem?.locationIdBindings ?? []);
-    const [transportIdBindings, settransportIdBindings] = useState<string[]>(selectedItem?.transportIdBindings ?? []);
-    const [eventIdBindings, seteventIdBindings] = useState<string[]>(selectedItem?.eventIdBindings ?? []);
+    const [characterIdBindings, setCharacterIdBindings] = useState<string[]>(selectedItem?.characterIdBindings ?? []);
+    const [contextIdBindings, setContextIdBindings] = useState<string[]>(selectedItem?.contextIdBindings ?? []);
+    const [locationIdBindings, setLocationIdBindings] = useState<string[]>(selectedItem?.locationIdBindings ?? []);
+    const [transportIdBindings, setTransportIdBindings] = useState<string[]>(selectedItem?.transportIdBindings ?? []);
+    const [eventIdBindings, setEventIdBindings] = useState<string[]>(selectedItem?.eventIdBindings ?? []);
+
+    const [useBase64Encoding, setUseBase64Encoding] = useState<boolean>(selectedItem?.useBase64Encoding ?? false);
 
     const [charBindSearch, setCharBindSearch] = useState('');
     const [ctxBindSearch, setCtxBindSearch] = useState('');
@@ -135,11 +136,11 @@ export function PromptBlockEditorModal() {
         };
         validateTriggers(regexActivationTriggers, 'regex');
         validateTriggers(regexDeactivationTriggers, 'deactivationRegex');
-        validateTriggers(regexExclusionActivationTriggers, 'exclusionRegex');
+        validateTriggers(regexExclusionActivationTriggers, 'exclusionActivationRegex');
         validateTriggers(regexExclusionDeactivationTriggers, 'exclusionDeactivationRegex');
         validateTriggers(messageFilterActivationTriggers, 'messageFilterRegex');
         validateTriggers(messageFilterDeactivationTriggers, 'messageFilterDeactivationRegex');
-        validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionRegex');
+        validateTriggers(messageFilterExclusionActivationTriggers, 'messageFilterExclusionActivationRegex');
         validateTriggers(messageFilterExclusionDeactivationTriggers, 'messageFilterExclusionDeactivationRegex');
 
         setErrors(newErrors);
@@ -229,8 +230,10 @@ export function PromptBlockEditorModal() {
             id: blockId,
             name: isNewClone ? `${name} (Clone)` : name,
             description: description || undefined,
+            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
+            lastUpdatedTimestamp: now,
             text: text,
-            images: finalImageFilenames.length > 0 ? finalImageFilenames : [],
+            images: finalImageFilenames.length > 0 ? finalImageFilenames : undefined,
             regularExpressionActivationTriggers: filterTriggers(regexActivationTriggers),
             regularExpressionDeactivationTriggers: filterTriggers(regexDeactivationTriggers),
             regularExpressionExclusionActivationTriggers: filterTriggers(regexExclusionActivationTriggers),
@@ -239,14 +242,12 @@ export function PromptBlockEditorModal() {
             messageFilterRegularExpressionDeactivationTriggers: filterTriggers(messageFilterDeactivationTriggers),
             messageFilterRegularExpressionExclusionActivationTriggers: filterTriggers(messageFilterExclusionActivationTriggers),
             messageFilterRegularExpressionExclusionDeactivationTriggers: filterTriggers(messageFilterExclusionDeactivationTriggers),
-            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : [],
-            contextIdBindings: contextIdBindings.length > 0 ? contextIdBindings : [],
-            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : [],
-            transportIdBindings: transportIdBindings.length > 0 ? transportIdBindings : [],
-            eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : [],
-            useBase64Encoding,
-            firstCreatedTimestamp: isNewClone ? now : (selectedItem?.firstCreatedTimestamp || now),
-            lastUpdatedTimestamp: now,
+            characterIdBindings: characterIdBindings.length > 0 ? characterIdBindings : undefined,
+            contextIdBindings: contextIdBindings.length > 0 ? contextIdBindings : undefined,
+            locationIdBindings: locationIdBindings.length > 0 ? locationIdBindings : undefined,
+            transportIdBindings: transportIdBindings.length > 0 ? transportIdBindings : undefined,
+            eventIdBindings: eventIdBindings.length > 0 ? eventIdBindings : undefined,
+            useBase64Encoding: useBase64Encoding || undefined,
         };
     };
 
@@ -376,7 +377,7 @@ export function PromptBlockEditorModal() {
                                         description="Overrides activation when matched."
                                         triggers={regexExclusionActivationTriggers}
                                         onChange={setRegexExclusionActivationTriggers}
-                                        error={errors.exclusionRegex}
+                                        error={errors.exclusionActivationRegex}
                                         isReadOnly={isReadOnly}
                                     />
                                     <RegularExpressionTriggerEditor
@@ -420,7 +421,7 @@ export function PromptBlockEditorModal() {
                                         description="Overrides filter- keeps message visible."
                                         triggers={messageFilterExclusionActivationTriggers}
                                         onChange={setMessageFilterExclusionActivationTriggers}
-                                        error={errors.messageFilterExclusionRegex}
+                                        error={errors.messageFilterExclusionActivationRegex}
                                         isReadOnly={isReadOnly}
                                     />
                                     <RegularExpressionTriggerEditor
@@ -450,9 +451,9 @@ export function PromptBlockEditorModal() {
                                         selectedIds={characterIdBindings}
                                         onToggle={(id) => {
                                             if (characterIdBindings.includes(id)) {
-                                                setcharacterIdBindings(prev => prev.filter(cid => cid !== id));
+                                                setCharacterIdBindings(prev => prev.filter(cid => cid !== id));
                                             } else {
-                                                setcharacterIdBindings(prev => [...prev, id]);
+                                                setCharacterIdBindings(prev => [...prev, id]);
                                             }
                                         }}
                                         searchQuery={charBindSearch}
@@ -473,9 +474,9 @@ export function PromptBlockEditorModal() {
                                         selectedIds={contextIdBindings}
                                         onToggle={(id) => {
                                             if (contextIdBindings.includes(id)) {
-                                                setcontextIdBindings(prev => prev.filter(cid => cid !== id));
+                                                setContextIdBindings(prev => prev.filter(cid => cid !== id));
                                             } else {
-                                                setcontextIdBindings(prev => [...prev, id]);
+                                                setContextIdBindings(prev => [...prev, id]);
                                             }
                                         }}
                                         searchQuery={ctxBindSearch}
@@ -496,9 +497,9 @@ export function PromptBlockEditorModal() {
                                         selectedIds={locationIdBindings}
                                         onToggle={(id) => {
                                             if (locationIdBindings.includes(id)) {
-                                                setlocationIdBindings(prev => prev.filter(lid => lid !== id));
+                                                setLocationIdBindings(prev => prev.filter(lid => lid !== id));
                                             } else {
-                                                setlocationIdBindings(prev => [...prev, id]);
+                                                setLocationIdBindings(prev => [...prev, id]);
                                             }
                                         }}
                                         searchQuery={locBindSearch}
@@ -519,9 +520,9 @@ export function PromptBlockEditorModal() {
                                         selectedIds={transportIdBindings}
                                         onToggle={(id) => {
                                             if (transportIdBindings.includes(id)) {
-                                                settransportIdBindings(prev => prev.filter(tid => tid !== id));
+                                                setTransportIdBindings(prev => prev.filter(tid => tid !== id));
                                             } else {
-                                                settransportIdBindings(prev => [...prev, id]);
+                                                setTransportIdBindings(prev => [...prev, id]);
                                             }
                                         }}
                                         searchQuery={transportBindSearch}
@@ -542,9 +543,9 @@ export function PromptBlockEditorModal() {
                                         selectedIds={eventIdBindings}
                                         onToggle={(id) => {
                                             if (eventIdBindings.includes(id)) {
-                                                seteventIdBindings(prev => prev.filter(eid => eid !== id));
+                                                setEventIdBindings(prev => prev.filter(eid => eid !== id));
                                             } else {
-                                                seteventIdBindings(prev => [...prev, id]);
+                                                setEventIdBindings(prev => [...prev, id]);
                                             }
                                         }}
                                         searchQuery={eventBindSearch}
