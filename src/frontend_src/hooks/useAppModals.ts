@@ -11,27 +11,28 @@ export type modalName =
     | 'transportList'
     | 'eventList'
     | 'worldList'
-    | 'promptBlockList'
     | 'languageModelList'
     | 'textToSpeechModelList'
     | 'speechToTextModelList'
     | 'imageGenerationModelList'
     | 'videoGenerationModelList'
     | 'decisionModelList'
+    | 'promptBlockList'
     | 'tokenSamplerList'
     | 'stopPatternList'
     | 'summarizerList'
     | 'retrievalConfigurationList'
+    | 'applicationProgrammingInterfaceKeyContainerList'
+    | 'profileList'
     | 'languageModelStrategyList'
     | 'textToSpeechModelStrategyList'
     | 'speechToTextModelStrategyList'
     | 'imageGenerationModelStrategyList'
     | 'videoGenerationModelStrategyList'
     | 'decisionModelStrategyList'
-    | 'profileList'
-    | 'extensionList'
     | 'accountList'
     | 'multiplayerDataList'
+    | 'extensionList'
     | 'settings'
     | 'modelUsageControl'
     | 'participantControl'
@@ -81,13 +82,14 @@ export function useAppModals() {
 
     const modals = useMemo(() => {
         const names: modalName[] = [
-            'interactionDataList', 'characterList', 'contextList', 'locationList', 'audioTrackList',
-            'transportList', 'eventList',
-            'worldList', 'promptBlockList',
+            'interactionDataList',
+            'characterList', 'contextList', 'locationList', 'audioTrackList',
+            'transportList', 'eventList', 'worldList',
             'languageModelList', 'textToSpeechModelList', 'speechToTextModelList', 'imageGenerationModelList', 'videoGenerationModelList', 'decisionModelList',
-            'tokenSamplerList', 'stopPatternList', 'summarizerList', 'retrievalConfigurationList',
+            'promptBlockList', 'tokenSamplerList', 'stopPatternList', 'summarizerList', 'retrievalConfigurationList', 'applicationProgrammingInterfaceKeyContainerList',
+            'profileList',
             'languageModelStrategyList', 'textToSpeechModelStrategyList', 'speechToTextModelStrategyList', 'imageGenerationModelStrategyList', 'videoGenerationModelStrategyList', 'decisionModelStrategyList',
-            'profileList', 'extensionList', 'accountList', 'multiplayerDataList',
+            'accountList', 'multiplayerDataList', 'extensionList',
             'settings', 'modelUsageControl', 'participantControl', 'alternateTimelines',
             'promptGuide', 'aiRecommendation', 'voiceGeneration', 'restrictionReduction',
             'cardImport', 'importData', 'exportData', 'dataManager', 'joinSession',

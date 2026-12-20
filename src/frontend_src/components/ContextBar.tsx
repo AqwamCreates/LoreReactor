@@ -45,6 +45,7 @@ const CONTEXT_ICONS = {
     stopPatterns: entityIcons.stopPattern,
     summarizers: entityIcons.summarizer,
     retrievalConfigurations: entityIcons.retrievalConfiguration,
+    applicationProgrammingInterfaceKeyContainers: entityIcons.applicationProgrammingInterfaceKeyContainer,
 } as const;
 
 interface ContextBarProps {
@@ -57,28 +58,29 @@ interface ContextBarProps {
     onOpenTransports?: () => void;
     onOpenEvents?: () => void;
     onOpenWorlds?: () => void;
-    onOpenAccounts?: () => void;
-    onOpenMultiplayerData?: () => void;
-    onOpenJoinSession?: () => void;
     onOpenLanguageModels?: () => void;
     onOpenTextToSpeechModels?: () => void;
     onOpenSpeechToTextModels?: () => void;
     onOpenImageGenerationModels?: () => void;
     onOpenVideoGenerationModels?: () => void;
     onOpenDecisionModels?: () => void;
-    onOpenTokenSamplers?: () => void;
     onOpenPromptBlocks?: () => void;
+    onOpenTokenSamplers?: () => void;
     onOpenStopPatterns?: () => void;
     onOpenSummarizers?: () => void;
     onOpenRetrievalConfigurations?: () => void;
-    onOpenBudgets?: () => void;
+    onOpenApplicationProgrammingInterfaceKeyContainers?: () => void;
     onOpenProfiles?: () => void;
+    onOpenBudgets?: () => void;
     onOpenLanguageModelStrategies?: () => void;
     onOpenTextToSpeechModelStrategies?: () => void;
     onOpenSpeechToTextModelStrategies?: () => void;
     onOpenImageGenerationModelStrategies?: () => void;
     onOpenVideoGenerationModelStrategies?: () => void;
     onOpenDecisionModelStrategies?: () => void;
+    onOpenAccounts?: () => void;
+    onOpenMultiplayerData?: () => void;
+    onOpenJoinSession?: () => void;
 }
 
 interface CategoryItem {
@@ -105,28 +107,29 @@ export function ContextBar({
     onOpenTransports,
     onOpenEvents,
     onOpenWorlds,
-    onOpenAccounts,
-    onOpenMultiplayerData,
-    onOpenJoinSession,
-    onOpenPromptBlocks,
     onOpenLanguageModels,
     onOpenTextToSpeechModels,
     onOpenSpeechToTextModels,
     onOpenImageGenerationModels,
     onOpenVideoGenerationModels,
     onOpenDecisionModels,
+    onOpenPromptBlocks,
     onOpenTokenSamplers,
     onOpenStopPatterns,
     onOpenSummarizers,
     onOpenRetrievalConfigurations,
-    onOpenBudgets,
+    onOpenApplicationProgrammingInterfaceKeyContainers,
     onOpenProfiles,
+    onOpenBudgets,
     onOpenLanguageModelStrategies,
     onOpenTextToSpeechModelStrategies,
     onOpenSpeechToTextModelStrategies,
     onOpenImageGenerationModelStrategies,
     onOpenVideoGenerationModelStrategies,
     onOpenDecisionModelStrategies,
+    onOpenAccounts,
+    onOpenMultiplayerData,
+    onOpenJoinSession,
 }: ContextBarProps) {
     const modals = useEntitiesStore(s => s.modals);
     const activeCategory = useUIStore(s => s.activeContextCategory);
@@ -202,6 +205,7 @@ export function ContextBar({
                 { id: 'stopPatterns', icon: CONTEXT_ICONS.stopPatterns, label: 'Stop Patterns', onOpen: onOpenStopPatterns ?? modals.stopPatternList?.onOpen },
                 { id: 'summarizers', icon: CONTEXT_ICONS.summarizers, label: 'Summarizers', onOpen: onOpenSummarizers ?? modals.summarizerList?.onOpen },
                 { id: 'retrievalConfigurations', icon: CONTEXT_ICONS.retrievalConfigurations, label: 'Retrieval Configurations', onOpen: onOpenRetrievalConfigurations ?? modals.retrievalConfigurationList?.onOpen },
+                { id: 'applicationProgrammingInterfaceKeyContainers', icon: CONTEXT_ICONS.applicationProgrammingInterfaceKeyContainers, label: 'API Key Containers', onOpen: onOpenApplicationProgrammingInterfaceKeyContainers ?? modals.applicationProgrammingInterfaceKeyContainerList?.onOpen },
             ],
         },
         {

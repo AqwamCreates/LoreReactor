@@ -2,11 +2,12 @@
 
 import { create } from 'zustand';
 import type {
-    Character, Context, Location, TokenSampler, StopPattern, Summarizer, RetrievalConfiguration, ApplicationProgrammingInterfaceKeyContainer,
+    Character, Context, Location, AudioTrack, Transport, Event, World,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
-    LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
-    Profile, Extension, World, AudioTrack, Transport, Event, PromptBlock,
-    RawInteractionData, Memory, MultiplayerData, Account, EntityFolder, entityType, Entity, InterjectableActions
+    PromptBlock, TokenSampler, StopPattern, Summarizer, RetrievalConfiguration, ApplicationProgrammingInterfaceKeyContainer,
+    Profile, LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    Account, MultiplayerData, EntityFolder,
+    RawInteractionData, Extension, Memory, entityType, Entity, InterjectableActions
 } from '../types';
 import type { modalName, ModalController } from './useAppModals';
 import type { EntityModalController } from './useEntityModals';
@@ -28,14 +29,12 @@ export interface EntityModalsOrchestrator {
 }
 
 export interface EntityCollectionsState {
-    allRawInteractionDataShells: RawInteractionData[];
     allCharacters: Character[];
     allContexts: Context[];
     allLocations: Location[];
     allAudioTracks: AudioTrack[];
     allTransports: Transport[];
     allEvents: Event[];
-    allPromptBlocks: PromptBlock[];
     allWorlds: World[];
     allLanguageModels: LanguageModel[];
     allTextToSpeechModels: TextToSpeechModel[];
@@ -43,23 +42,26 @@ export interface EntityCollectionsState {
     allImageGenerationModels: ImageGenerationModel[];
     allVideoGenerationModels: VideoGenerationModel[];
     allDecisionModels: DecisionModel[];
+    allPromptBlocks: PromptBlock[];
     allTokenSamplers: TokenSampler[];
     allStopPatterns: StopPattern[];
     allSummarizers: Summarizer[];
     allRetrievalConfigurations: RetrievalConfiguration[];
     allApplicationProgrammingInterfaceKeyContainers: ApplicationProgrammingInterfaceKeyContainer[];
+    allProfiles: Profile[];
     allLanguageModelStrategies: LanguageModelStrategy[];
     allTextToSpeechModelStrategies: TextToSpeechModelStrategy[];
     allSpeechToTextModelStrategies: SpeechToTextModelStrategy[];
     allImageGenerationModelStrategies: ImageGenerationModelStrategy[];
     allVideoGenerationModelStrategies: VideoGenerationModelStrategy[];
     allDecisionModelStrategies: DecisionModelStrategy[];
-    allProfiles: Profile[];
-    allExtensions: Extension[];
-    allMemories: Memory[];
     allAccounts: Account[];
     allMultiplayerData: MultiplayerData[];
     allEntityFolders: EntityFolder[];
+
+    allRawInteractionDataShells: RawInteractionData[];
+    allExtensions: Extension[];
+    allMemories: Memory[];
     allActions: InterjectableActions;
 
     runningLanguageModels: RunningModelStatusMap;
@@ -167,14 +169,12 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     closeAllModals: noop,
     entityModals: defaultEntityModals,
 
-    allRawInteractionDataShells: [],
     allCharacters: [],
     allContexts: [],
     allLocations: [],
     allAudioTracks: [],
     allTransports: [],
     allEvents: [],
-    allPromptBlocks: [],
     allWorlds: [],
     allLanguageModels: [],
     allTextToSpeechModels: [],
@@ -182,23 +182,26 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     allImageGenerationModels: [],
     allVideoGenerationModels: [],
     allDecisionModels: [],
+    allPromptBlocks: [],
     allTokenSamplers: [],
     allStopPatterns: [],
     allSummarizers: [],
     allRetrievalConfigurations: [],
     allApplicationProgrammingInterfaceKeyContainers: [],
+    allProfiles: [],
     allLanguageModelStrategies: [],
     allTextToSpeechModelStrategies: [],
     allSpeechToTextModelStrategies: [],
     allImageGenerationModelStrategies: [],
     allVideoGenerationModelStrategies: [],
     allDecisionModelStrategies: [],
-    allProfiles: [],
-    allExtensions: [],
-    allMemories: [],
     allAccounts: [],
     allMultiplayerData: [],
     allEntityFolders: [],
+
+    allRawInteractionDataShells: [],
+    allExtensions: [],
+    allMemories: [],
     allActions: {},
 
     runningLanguageModels: {},
@@ -285,29 +288,29 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
             case 'transport': return s.allTransports;
             case 'event': return s.allEvents;
             case 'world': return s.allWorlds;
-            case 'interactionData': return s.allRawInteractionDataShells;
             case 'languageModel': return s.allLanguageModels;
             case 'textToSpeechModel': return s.allTextToSpeechModels;
             case 'speechToTextModel': return s.allSpeechToTextModels;
             case 'imageGenerationModel': return s.allImageGenerationModels;
             case 'videoGenerationModel': return s.allVideoGenerationModels;
             case 'decisionModel': return s.allDecisionModels;
-            case 'tokenSampler': return s.allTokenSamplers;
             case 'promptBlock': return s.allPromptBlocks;
+            case 'tokenSampler': return s.allTokenSamplers;
             case 'stopPattern': return s.allStopPatterns;
             case 'summarizer': return s.allSummarizers;
             case 'retrievalConfiguration': return s.allRetrievalConfigurations;
             case 'applicationProgrammingInterfaceKeyContainer': return s.allApplicationProgrammingInterfaceKeyContainers;
+            case 'profile': return s.allProfiles;
             case 'languageModelStrategy': return s.allLanguageModelStrategies;
             case 'textToSpeechModelStrategy': return s.allTextToSpeechModelStrategies;
             case 'speechToTextModelStrategy': return s.allSpeechToTextModelStrategies;
             case 'imageGenerationModelStrategy': return s.allImageGenerationModelStrategies;
             case 'videoGenerationModelStrategy': return s.allVideoGenerationModelStrategies;
             case 'decisionModelStrategy': return s.allDecisionModelStrategies;
-            case 'profile': return s.allProfiles;
             case 'account': return s.allAccounts;
             case 'multiplayerData': return s.allMultiplayerData;
             case 'entityFolder': return s.allEntityFolders;
+            case 'interactionData': return s.allRawInteractionDataShells;
             default: return [];
         }
     },
