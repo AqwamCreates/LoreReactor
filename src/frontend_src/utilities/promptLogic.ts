@@ -476,34 +476,34 @@ export function sanitizeImperceptibleSyntax(text: string): string {
   return text.replace(imperceptibleRegex, '').trim();
 }
 
-const SCRATCH_START_PATTERN = getSyntaxDelimiterPattern([draftStartString], 'draftStart');
-const SCRATCH_END_PATTERN = getSyntaxDelimiterPattern([draftEndString], 'draftEnd');
-// A closed block with no scratch marker inside it, so nested blocks are removed from the inside out.
-const SCRATCH_INNER_BLOCK_REGEX = new RegExp(
-  `${SCRATCH_START_PATTERN}(?:(?!${SCRATCH_START_PATTERN}|${SCRATCH_END_PATTERN})[\\s\\S])*${SCRATCH_END_PATTERN}[ \t]*\r?\n?`,
+const DRAFT_START_PATTERN = getSyntaxDelimiterPattern([draftStartString], 'draftStart');
+const DRAFT_END_PATTERN = getSyntaxDelimiterPattern([draftEndString], 'draftEnd');
+// A closed block with no draft marker inside it, so nested blocks are removed from the inside out.
+const DRAFT_INNER_BLOCK_REGEX = new RegExp(
+  `${DRAFT_START_PATTERN}(?:(?!${DRAFT_START_PATTERN}|${DRAFT_END_PATTERN})[\\s\\S])*${DRAFT_END_PATTERN}[ \t]*\r?\n?`,
   'g'
 );
 // Whatever is still open after that is an unclosed block (e.g. a stream cut mid-thought).
-const SCRATCH_UNCLOSED_TAIL_REGEX = new RegExp(`${SCRATCH_START_PATTERN}[\\s\\S]*$`);
-const SCRATCH_STRAY_END_REGEX = new RegExp(SCRATCH_END_PATTERN, 'g');
+const DRAFT_UNCLOSED_TAIL_REGEX = new RegExp(`${DRAFT_START_PATTERN}[\\s\\S]*$`);
+const DRAFT_STRAY_END_REGEX = new RegExp(DRAFT_END_PATTERN, 'g');
 
 /**
- * Removes scratch (private reasoning) blocks: closed blocks from the inside out (so nesting is safe),
+ * Removes draft (private reasoning) blocks: closed blocks from the inside out (so nesting is safe),
  * then an unclosed tail, then any stray closing marker. Returns `text` untouched when there is nothing
  * to strip, so it is safe to call on every history message.
  *
  * Call this on the raw model output as soon as generation completes (before tool-call parsing and
- * before the message is stored) so scratch content never reaches history, display, or later prompts.
+ * before the message is stored) so draft content never reaches history, display, or later prompts.
  */
-export function sanitizeScratchSyntax(text: string): string {
+export function sanitizeDraftSyntax(text: string): string {
   if (!text) return text;
   let stripped = text;
   let previous: string;
   do {
     previous = stripped;
-    stripped = stripped.replace(SCRATCH_INNER_BLOCK_REGEX, '');
+    stripped = stripped.replace(DRAFT_INNER_BLOCK_REGEX, '');
   } while (stripped !== previous);
-  stripped = stripped.replace(SCRATCH_UNCLOSED_TAIL_REGEX, '').replace(SCRATCH_STRAY_END_REGEX, '');
+  stripped = stripped.replace(DRAFT_UNCLOSED_TAIL_REGEX, '').replace(DRAFT_STRAY_END_REGEX, '');
   return stripped === text ? text : stripped.trim();
 }
 
@@ -515,7 +515,7 @@ export function sanitizeHiddenSyntax(text: string): string {
   let result = text.replace(hideRegex, '');
   result = sanitizeInvisibleSyntax(result);
   result = sanitizeImperceptibleSyntax(result);
-  result = sanitizeScratchSyntax(result);
+  result = sanitizeDraftSyntax(result);
   return result.trim();
 }
 
@@ -1154,11 +1154,11 @@ interface PromptBuildContext {
 }
 
 function selectModelSummary(msg: TextMessage | ToolMessage, modelId: string): string {
-  // Safety net: scratch content is normally removed at generation time, but never let it reach a prompt.
+  // Safety net: draft content is normally removed at generation time, but never let it reach a prompt.
   if ('modelTextSummaries' in msg && msg.modelTextSummaries?.[modelId]) {
-    return sanitizeScratchSyntax(msg.modelTextSummaries[modelId]);
+    return sanitizeDraftSyntax(msg.modelTextSummaries[modelId]);
   }
-  return sanitizeScratchSyntax(msg.text);
+  return sanitizeDraftSyntax(msg.text);
 }
 
 export function getParticipantId(character: Character, participants: Character[]): number {
