@@ -16,11 +16,15 @@ import {
     inferExtensionFromMimeType,
     isTextOrCodeMimeOrPath,
 } from './fileTypeHelper';
+import {
+    loadRawFileContent,
+    saveRawFileMessage,
+} from '../storages/serverStorage';
 
 export interface ActiveFileEntry {
+    id: string;        // FileMessage UUID (key for /user_data/files/<id>.json)
     fileIndex: string; // "1", "2", "3", ... (direct key in interactionData.fileHistories)
     path: string;
-    content: string;
     byteSize: number;
     mimeType: string;
     firstCreatedTimestamp: number;
@@ -71,13 +75,10 @@ export function getFileFullPath(file: File): string {
     );
 }
 
-export function isTextFileEntry(path: string, content: string): boolean {
+export function isTextFileEntry(path: string, mimeType?: string): boolean {
     const fileName = getFileBaseName(path);
-    const mimeType = inferMimeTypeFromPath(fileName);
-    if (content.startsWith('data:') && !isTextOrCodeMimeOrPath(mimeType, fileName)) {
-        return false;
-    }
-    return isTextOrCodeMimeOrPath(mimeType, fileName);
+    const resolvedMime = mimeType || inferMimeTypeFromPath(fileName);
+    return isTextOrCodeMimeOrPath(resolvedMime, fileName);
 }
 
 export function inferImageMimeType(base64Data: string): string {
@@ -186,7 +187,7 @@ export function getLatestFileMessage(
 
 /**
  * Returns all currently active (non-deleted, i.e., latest.path !== '') files in `interactionData.fileHistories`.
- * Zero sorting—iterates keys directly.
+ * Zero sorting—iterates keys directly using metadata only.
  */
 export function getActiveFiles(
     interactionData: InteractionData | null | undefined,
@@ -201,30 +202,13 @@ export function getActiveFiles(
         if (!latest || !latest.path || latest.path.trim() === '') continue;
 
         const fileName = getFileBaseName(latest.path);
-        const inferredMime = inferMimeTypeFromPath(fileName);
-        const contentStr = latest.content ?? '';
-        const isText = isTextOrCodeMimeOrPath(inferredMime, fileName) && !contentStr.startsWith('data:');
-        
-        let mimeType = inferredMime;
-        let byteSize = contentStr.length;
-
-        if (contentStr.startsWith('data:')) {
-            const parsed = parseAttachmentDataUrl(contentStr, latest.path);
-            if (parsed) {
-                mimeType = parsed.mimeType;
-                byteSize = parsed.byteSize;
-            }
-        } else if (!isText) {
-            byteSize = new TextEncoder().encode(contentStr).length;
-        } else {
-            byteSize = new TextEncoder().encode(contentStr).length;
-            mimeType = inferredMime || 'text/plain';
-        }
+        const mimeType = latest.mimeType || inferMimeTypeFromPath(fileName) || 'text/plain';
+        const byteSize = latest.byteSize ?? 0;
 
         active.push({
+            id: latest.id,
             fileIndex,
             path: latest.path,
-            content: contentStr,
             byteSize,
             mimeType,
             firstCreatedTimestamp: latest.firstCreatedTimestamp,
@@ -236,22 +220,24 @@ export function getActiveFiles(
 }
 
 /**
- * Appends active workspace image files from `interactionData.fileHistories` into a DecisionModel `images` array,
- * deduplicating via `seenImagePayloads`.
+ * Lazily loads and appends active workspace image files from `interactionData.fileHistories`
+ * into a DecisionModel `images` array, deduplicating via `seenImagePayloads`.
  */
-export function appendActiveImageInputs(
+export async function appendActiveImageInputs(
     data: InteractionData | null | undefined,
     seenImagePayloads: Set<string>,
     images: DecisionImageInput[],
-): void {
+): Promise<void> {
     if (!data) return;
     for (const activeFile of getActiveFiles(data)) {
-        if (isTextFileEntry(activeFile.path, activeFile.content)) continue;
-        const parsed = parseAttachmentDataUrl(activeFile.content, activeFile.path || `file_${activeFile.fileIndex}`);
+        if (isTextFileEntry(activeFile.path, activeFile.mimeType)) continue;
+        const content = await loadRawFileContent(activeFile.id);
+        if (!content) continue;
+        const parsed = parseAttachmentDataUrl(content, activeFile.path || `file_${activeFile.fileIndex}`);
         if (!parsed || !parsed.isImage || !parsed.base64Data) continue;
         if (seenImagePayloads.has(parsed.base64Data)) continue;
         seenImagePayloads.add(parsed.base64Data);
-        const sourceUrlOrB64 = activeFile.content.startsWith('data:') ? activeFile.content : parsed.base64Data;
+        const sourceUrlOrB64 = content.startsWith('data:') ? content : parsed.base64Data;
         const input = toDecisionImageInput(sourceUrlOrB64, parsed.mimeType);
         if (input) images.push(input);
     }
@@ -264,21 +250,22 @@ export function hasActiveTextOrCodeFile(
     interactionData: InteractionData | null | undefined,
 ): boolean {
     const active = getActiveFiles(interactionData);
-    return active.some(f => isTextFileEntry(f.path, f.content));
+    return active.some(f => isTextFileEntry(f.path, f.mimeType));
 }
 
 /**
- * Formats all active text/code files in `interactionData.fileHistories` with `[File #Index] path` headers
- * and `⟦1⟧..⟦N⟧` line markers for prompt injection.
+ * Lazily loads and formats all active text/code files in `interactionData.fileHistories`
+ * with `[File #Index] path` headers and `⟦1⟧..⟦N⟧` line markers for prompt injection.
  */
-export function buildActiveTextFilesPromptLines(
+export async function buildActiveTextFilesPromptLines(
     interactionData: InteractionData | null | undefined,
-): string[] {
+): Promise<string[]> {
     const active = getActiveFiles(interactionData);
     const blocks: string[] = [];
     for (const entry of active) {
-        if (!isTextFileEntry(entry.path, entry.content)) continue;
-        const lineMarked = formatFileContentWithLineMarkers(entry.content);
+        if (!isTextFileEntry(entry.path, entry.mimeType)) continue;
+        const content = (await loadRawFileContent(entry.id)) ?? '';
+        const lineMarked = formatFileContentWithLineMarkers(content);
         blocks.push(`[File #${entry.fileIndex}] ${entry.path}\n${lineMarked}`);
     }
     return blocks;
@@ -593,7 +580,8 @@ export function applyDiffOperationsToFile(
 }
 
 /**
- * Appends a new `FileMessage` snapshot to `interactionData.fileHistories[targetIndex]`.
+ * Appends a new `FileMessage` metadata snapshot to `interactionData.fileHistories[targetIndex]`
+ * and persists the decoupled `content` to `/user_data/files/<id>.json`.
  * - If `targetIndex` is provided, writes directly to `fileHistories[String(targetIndex)]` (creating it if it doesn't exist).
  * - If `targetIndex` is omitted, allocates the next sequential index ("1", "2", "3", ...).
  */
@@ -623,7 +611,7 @@ export function upsertFileInHistories(
     const fileName = getFileBaseName(resolvedPath);
     const inferredMime = inferMimeTypeFromPath(fileName);
     const isText = isTextOrCodeMimeOrPath(inferredMime, fileName) && !content.startsWith('data:');
-    
+
     let mimeType = inferredMime;
     let byteSize = content.length;
 
@@ -640,17 +628,16 @@ export function upsertFileInHistories(
         mimeType = inferredMime || 'text/plain';
     }
 
-    // Cast to `any` then `FileMessage` to safely bridge the transition whether `content` 
-    // is still required in your local types.ts or has been made optional/removed.
-    const newMsg = {
+    const newMsg: FileMessage = {
         id: uuidv4(),
         path: resolvedPath,
-        content,
         byteSize,
         mimeType,
         firstCreatedTimestamp: timestamp,
         lastUpdatedTimestamp: timestamp,
-    } as any as FileMessage;
+    };
+
+    void saveRawFileMessage(newMsg, content);
 
     prevList.push(newMsg);
     currentHistories[resolvedIndex] = prevList;
@@ -692,20 +679,21 @@ export function recordFileInInteractionData(
 
 /**
  * Applies all `⟮Index:Command⟯⦃input⦄` blocks from an AI response across `interactionData.fileHistories`.
+ * Lazily fetches existing file content via `loadRawFileContent` only for files being modified.
  * Supports:
  * - Line edits (`replace`, `insert_after`)
  * - Full file create/overwrite (`overwrite`)
  * - File path rename (`rename` via `"`)
  * - File deletion (`delete_file` via `-`)
  */
-export function applyAllDifferenceCommandsToHistories(
+export async function applyAllDifferenceCommandsToHistories(
     interactionData: InteractionData,
     rawResponseText: string,
     timestamp = Date.now(),
-): {
+): Promise<{
     updatedData: InteractionData;
     modifiedFiles: { fileIndex: string; path: string; content: string; isNew: boolean; isDeleted?: boolean }[];
-} {
+}> {
     const operations = extractDifferenceOperations(rawResponseText);
     if (operations.length === 0) {
         return { updatedData: interactionData, modifiedFiles: [] };
@@ -751,12 +739,15 @@ export function applyAllDifferenceCommandsToHistories(
 
         const hasOnlyRenameOps = activeOps.every(op => op.kind === 'rename');
         if (hasOnlyRenameOps && !isExistingActive) {
-            // Cannot rename a non-existent file without content unless it exists; skip or create empty file at new path
             const renameTarget = activeOps[activeOps.length - 1].newPath?.trim();
             if (!renameTarget) continue;
         }
 
-        const baseContent = isExistingActive ? existingMsg!.content : '';
+        const needsExistingContent =
+            isExistingActive && !activeOps.some(op => op.kind === 'overwrite');
+        const baseContent = needsExistingContent
+            ? (await loadRawFileContent(existingMsg!.id)) ?? ''
+            : '';
         const updatedContent = applyDiffOperationsToFile(baseContent, activeOps);
 
         const explicitPathOp = [...activeOps].reverse().find(op => op.newPath && op.newPath.trim() !== '');
@@ -784,7 +775,7 @@ export function applyAllDifferenceCommandsToHistories(
 }
 
 /**
- * Marks a file at `interactionData.fileHistories[fileIndex]` as deleted by appending `{ path: '', content: '' }`.
+ * Marks a file at `interactionData.fileHistories[fileIndex]` as deleted by appending `{ path: '' }`.
  */
 export function deleteFileInHistories(
     interactionData: InteractionData,
@@ -799,15 +790,16 @@ export function deleteFileInHistories(
     const latest = prevList[prevList.length - 1];
     if (latest.path === '') return interactionData;
 
-    const deletedMsg = {
+    const deletedMsg: FileMessage = {
         id: uuidv4(),
         path: '',
-        content: '',
         byteSize: 0,
         mimeType: 'application/octet-stream',
         firstCreatedTimestamp: timestamp,
         lastUpdatedTimestamp: timestamp,
-    } as any as FileMessage;
+    };
+
+    void saveRawFileMessage(deletedMsg, '');
 
     currentHistories[key] = [...prevList, deletedMsg];
 

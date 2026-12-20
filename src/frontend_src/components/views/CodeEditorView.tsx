@@ -1,4 +1,5 @@
 // src/frontend_src/components/views/CodeEditorView.tsx
+
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Highlight, themes } from 'prism-react-renderer';
 import { Terminal } from '@xterm/xterm';
@@ -6,14 +7,14 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import type { ViewModeProps } from './types';
 import type {
-Character,
-FileMessage,
-HistoryMessage,
-InteractionData,
-NarrationMessage,
-Profile,
-TextMessage,
-ToolPermissions,
+  Character,
+  FileMessage,
+  HistoryMessage,
+  InteractionData,
+  NarrationMessage,
+  Profile,
+  TextMessage,
+  ToolPermissions,
 } from '../../types';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
@@ -21,16 +22,16 @@ import { useUIStore } from '../../hooks/useUIStore';
 import { useToast } from '../../contexts/ToastContext';
 import { localURL } from '../../../configurations';
 import {
-type ActiveFileEntry,
-getLatestFileMessage,
-getActiveFiles,
-getNextFileIndexKey,
-getFileFullPath,
-getFileBaseName,
-upsertFileInHistories,
-deleteFileInHistories,
-isTextFileEntry,
-sliceFileHistoriesUpToTimestamp,
+  type ActiveFileEntry,
+  getLatestFileMessage,
+  getActiveFiles,
+  getNextFileIndexKey,
+  getFileFullPath,
+  getFileBaseName,
+  upsertFileInHistories,
+  deleteFileInHistories,
+  isTextFileEntry,
+  sliceFileHistoriesUpToTimestamp,
 } from '../../utilities/fileHistoryLogic';
 import { inferMimeTypeFromPath, isTextOrCodeMimeOrPath } from '../../utilities/fileTypeHelper';
 import { getCharacterTimelineInstances, getMessageById } from '../../utilities/messageLogic';
@@ -40,20 +41,22 @@ import { resolveDelayedDisplayNameFromCache } from '../../utilities/immersionLog
 import { useCompiledMessageText } from '../../hooks/useMessageDisplay';
 import { getDecisionModelEngine } from '../../services/DecisionModelEngine';
 import {
-detectFormatSegments,
-buildCategoryConversionsWithLearning,
-applyConversions,
-reformatTextPerSentenceAsync,
-learnFromManualEdits,
+  detectFormatSegments,
+  buildCategoryConversionsWithLearning,
+  applyConversions,
+  reformatTextPerSentenceAsync,
+  learnFromManualEdits,
 } from '../../utilities/textDisplayReformatter';
 import { MemoizedMessageText } from '../MemoizedMessageText';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 const TERMINAL_TAB_PREFIX = 'term:';
 const isTerminalTabId = (id: string | null | undefined): id is string =>
   Boolean(id && id.startsWith(TERMINAL_TAB_PREFIX));
 
 // ─── Shared Character Terminal Bridge & Permission Gate ──────────────────────
+
 export interface TerminalCommandExecutionResult {
   terminalId: string;
   terminalTitle: string;
@@ -147,7 +150,6 @@ export function canCharacterUseShellTerminal(params: {
       latestCharacterMessage?.currentTools?.shell ??
       character.tools?.shell,
     );
-
   if (!charHasShellEnabled) {
     return {
       allowed: false,
@@ -189,7 +191,6 @@ export function canCharacterUseShellTerminal(params: {
       reason: `${character.name}'s 'shell' permission is not active yet.`,
     };
   }
-
   if (perm.expirationTimestamp !== undefined && now > perm.expirationTimestamp) {
     return {
       allowed: false,
@@ -440,6 +441,7 @@ function renderTokenWithSearchHighlights(
 ): React.ReactNode {
   if (!tokenText) return null;
   const tokenEndOffset = tokenStartOffset + tokenText.length;
+
   if (
     matches.length === 0 ||
     matches[matches.length - 1].end <= tokenStartOffset ||
@@ -456,6 +458,7 @@ function renderTokenWithSearchHighlights(
 
   const pieces: React.ReactNode[] = [];
   let cursor = 0;
+
   for (let mIdx = 0; mIdx < matches.length; mIdx++) {
     const m = matches[mIdx];
     if (m.end <= tokenStartOffset) continue;
@@ -467,6 +470,7 @@ function renderTokenWithSearchHighlights(
     if (relStart > cursor) {
       pieces.push(tokenText.slice(cursor, relStart));
     }
+
     if (relEnd > relStart) {
       const isCurrent = mIdx === activeMatchIdx;
       pieces.push(
@@ -478,6 +482,7 @@ function renderTokenWithSearchHighlights(
         </mark>,
       );
     }
+
     cursor = relEnd;
   }
 
@@ -495,6 +500,7 @@ function renderTokenWithSearchHighlights(
 }
 
 // ─── Persistent Background Browser Terminal Instance (@xterm/xterm) ──────────
+
 interface TerminalSessionDescriptor {
   id: string;
   title: string;
@@ -506,6 +512,7 @@ interface BrowserTerminalPaneProps {
   isActive: boolean;
   getFilesSnapshot: () => ActiveFileEntry[];
   getFileHistoriesSnapshot: () => Record<string, FileMessage[]>;
+  resolveFileContentById: (fileMessageId: string) => Promise<string>;
   onUpsertWorkspaceFile: (path: string, content: string) => void;
   onDeleteWorkspaceFile: (pathOrIndex: string) => boolean;
   onOpenWorkspaceFile: (fileIndex: string) => void;
@@ -518,6 +525,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
   isActive,
   getFilesSnapshot,
   getFileHistoriesSnapshot,
+  resolveFileContentById,
   onUpsertWorkspaceFile,
   onDeleteWorkspaceFile,
   onOpenWorkspaceFile,
@@ -527,9 +535,11 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
+
   const callbacksRef = useRef({
     getFilesSnapshot,
     getFileHistoriesSnapshot,
+    resolveFileContentById,
     onUpsertWorkspaceFile,
     onDeleteWorkspaceFile,
     onOpenWorkspaceFile,
@@ -541,6 +551,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
     callbacksRef.current = {
       getFilesSnapshot,
       getFileHistoriesSnapshot,
+      resolveFileContentById,
       onUpsertWorkspaceFile,
       onDeleteWorkspaceFile,
       onOpenWorkspaceFile,
@@ -554,6 +565,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
     if (!container) return;
 
     const resolvedFontFamily = resolveConcreteMonoFontFamily();
+
     const term = new Terminal({
       cursorBlink: true,
       cursorStyle: 'block',
@@ -610,7 +622,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
     let historyIdx = -1;
     let isRunningJob = false;
     let activeAbortController: AbortController | null = null;
-
     const envVars: Record<string, string> = {
       USER: 'developer',
       SHELL: '/bin/wsh',
@@ -702,6 +713,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
       let commandPart = trimmed;
       let redirectFile: string | null = null;
       let appendRedirect = false;
+
       const redirMatch = trimmed.match(/^(.*?)\s*(>>|>)\s*([^\s>]+)$/);
       if (redirMatch) {
         commandPart = redirMatch[1].trim();
@@ -735,6 +747,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
       try {
         for (const seg of segments) {
           if (abortCtrl.signal.aborted) break;
+
           const tokens = seg.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
           const args = tokens.map(t => t.replace(/^["']|["']$/g, ''));
           const cmd = (args[0] || '').toLowerCase();
@@ -799,21 +812,21 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               outPrintln(
                 `\x1b[1;36mRevision History for #${key} (${lastNamed?.path || 'file'}):\x1b[0m`,
               );
-              entries.forEach((rev, idx) => {
+              for (let idx = 0; idx < entries.length; idx++) {
+                const rev = entries[idx];
                 const revNum = idx + 1;
                 const isLatest = idx === entries.length - 1;
                 const isDeletion = !rev.path || rev.path.trim() === '';
                 const ts = rev.lastUpdatedTimestamp || rev.firstCreatedTimestamp;
                 const dateStr = ts ? new Date(ts).toLocaleTimeString() : 'n/a';
-                const bytes = new Blob([rev.content ?? '']).size;
-                const lineCount = rev.content ? rev.content.split('\n').length : 0;
+                const bytes = rev.byteSize ?? 0;
                 const tag = isDeletion
                   ? '\x1b[31mDELETED\x1b[0m'
-                  : `${String(bytes).padStart(6)}B  ${String(lineCount).padStart(4)}L  path=${rev.path}`;
+                  : `${String(bytes).padStart(6)}B  path=${rev.path}`;
                 outPrintln(
                   `  \x1b[1;33mr${revNum}\x1b[0m${isLatest ? ' \x1b[32m(HEAD)\x1b[0m' : '       '}  \x1b[90m${dateStr}\x1b[0m  ${tag}`,
                 );
-              });
+              }
               break;
             }
             case 'diff': {
@@ -851,7 +864,9 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 : parseRev(rest[1], entries.length - 1);
               const revA = entries[idxA];
               const revB = entries[idxB];
-              const diff = computeLineDiff(revA?.content ?? '', revB?.content ?? '');
+              const contentA = revA ? await callbacksRef.current.resolveFileContentById(revA.id) : '';
+              const contentB = revB ? await callbacksRef.current.resolveFileContentById(revB.id) : '';
+              const diff = computeLineDiff(contentA, contentB);
               outPrintln(
                 `\x1b[1;36mDiff #${key}: r${idxA + 1} -> r${idxB + 1}\x1b[0m (\x1b[32m+${diff.added}\x1b[0m / \x1b[31m-${diff.removed}\x1b[0m)`,
               );
@@ -902,7 +917,8 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 outPrintln('\x1b[31mcheckout: target revision has no valid file path\x1b[0m');
                 break;
               }
-              callbacksRef.current.onUpsertWorkspaceFile(fallbackPath, chosen.content ?? '');
+              const chosenContent = await callbacksRef.current.resolveFileContentById(chosen.id);
+              callbacksRef.current.onUpsertWorkspaceFile(fallbackPath, chosenContent);
               outPrintln(
                 `\x1b[32m✓ Restored #${resolved.key} (${fallbackPath}) to revision r${revNum}\x1b[0m`,
               );
@@ -970,8 +986,9 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 outPrintln('\x1b[90m(empty workspace)\x1b[0m');
               } else if (longFmt) {
                 for (const f of files) {
-                  const size = new Blob([f.content ?? '']).size;
-                  const linesCount = f.content ? f.content.split('\n').length : 0;
+                  const content = await callbacksRef.current.resolveFileContentById(f.id);
+                  const size = f.byteSize || new Blob([content]).size;
+                  const linesCount = content ? content.split('\n').length : 0;
                   outPrintln(
                     `\x1b[1;36m#${f.fileIndex.padEnd(3)}\x1b[0m ${String(size).padStart(7)}B  ${String(
                       linesCount,
@@ -999,7 +1016,8 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                   exitCode = 1;
                   outPrintln(`\x1b[31mcat: ${target}: No such workspace file\x1b[0m`);
                 } else {
-                  outPrintln(entry.content);
+                  const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                  outPrintln(content);
                 }
               }
               break;
@@ -1024,7 +1042,8 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 exitCode = 1;
                 outPrintln(`\x1b[31m${cmd}: ${target || ''}: No such workspace file\x1b[0m`);
               } else {
-                const allLines = entry.content.split('\n');
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                const allLines = content.split('\n');
                 const slice =
                   cmd === 'head' ? allLines.slice(0, count) : allLines.slice(-count);
                 outPrintln(slice.join('\n'));
@@ -1038,9 +1057,10 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 exitCode = 1;
                 outPrintln(`\x1b[31mwc: ${target || ''}: No such workspace file\x1b[0m`);
               } else {
-                const l = entry.content ? entry.content.split('\n').length : 0;
-                const w = entry.content.trim() ? entry.content.trim().split(/\s+/).length : 0;
-                const b = new Blob([entry.content]).size;
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                const l = content ? content.split('\n').length : 0;
+                const w = content.trim() ? content.trim().split(/\s+/).length : 0;
+                const b = new Blob([content]).size;
                 outPrintln(`  ${l} lines   ${w} words   ${b} bytes  ${entry.path}`);
               }
               break;
@@ -1066,8 +1086,9 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 : allFiles;
               let matchTotal = 0;
               for (const f of targets) {
-                if (!isTextFileEntry(f.path, f.content)) continue;
-                const fLines = f.content.split('\n');
+                if (!isTextFileEntry(f.path, f.mimeType)) continue;
+                const content = await callbacksRef.current.resolveFileContentById(f.id);
+                const fLines = content.split('\n');
                 fLines.forEach((lineText, idx) => {
                   re.lastIndex = 0;
                   if (re.test(lineText)) {
@@ -1097,9 +1118,12 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 break;
               }
               const existing = resolveWorkspaceFile(targetPath);
+              const existingContent = existing
+                ? await callbacksRef.current.resolveFileContentById(existing.id)
+                : '';
               callbacksRef.current.onUpsertWorkspaceFile(
                 existing ? existing.path : targetPath,
-                existing ? existing.content : '',
+                existingContent,
               );
               outPrintln(`\x1b[32m✓ Touched ${existing ? existing.path : targetPath}\x1b[0m`);
               break;
@@ -1132,7 +1156,8 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 exitCode = 1;
                 outPrintln(`\x1b[31mcp: cannot stat '${src}': No such file\x1b[0m`);
               } else {
-                callbacksRef.current.onUpsertWorkspaceFile(dest, entry.content);
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                callbacksRef.current.onUpsertWorkspaceFile(dest, content);
                 outPrintln(`\x1b[32m✓ Copied ${entry.path} -> ${dest}\x1b[0m`);
               }
               break;
@@ -1149,7 +1174,8 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 exitCode = 1;
                 outPrintln(`\x1b[31mmv: cannot stat '${src}': No such file\x1b[0m`);
               } else {
-                callbacksRef.current.onUpsertWorkspaceFile(dest, entry.content);
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                callbacksRef.current.onUpsertWorkspaceFile(dest, content);
                 callbacksRef.current.onDeleteWorkspaceFile(entry.fileIndex);
                 outPrintln(`\x1b[32m✓ Moved ${entry.path} -> ${dest}\x1b[0m`);
               }
@@ -1192,7 +1218,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               } else if (rest[0]) {
                 const entry = resolveWorkspaceFile(rest[0]);
                 if (entry) {
-                  codeToRun = entry.content;
+                  codeToRun = await callbacksRef.current.resolveFileContentById(entry.id);
                 } else {
                   codeToRun = rest.join(' ');
                 }
@@ -1272,9 +1298,13 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         if (redirectFile && !abortCtrl.signal.aborted) {
           const existing = resolveWorkspaceFile(redirectFile);
           const targetPath = existing ? existing.path : redirectFile;
+          const existingContent =
+            appendRedirect && existing
+              ? await callbacksRef.current.resolveFileContentById(existing.id)
+              : '';
           const nextContent =
             appendRedirect && existing
-              ? `${existing.content}${capturedOutput}`
+              ? `${existingContent}${capturedOutput}`
               : capturedOutput.replace(/\n$/, '');
           callbacksRef.current.onUpsertWorkspaceFile(targetPath, nextContent);
           term.writeln(`\x1b[32m✓ Redirected output to ${targetPath}\x1b[0m`);
@@ -1330,10 +1360,12 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
+
       if (data === '\x0c') {
         term.clear();
         return;
       }
+
       if (isRunningJob) return;
 
       if (data === '\r') {
@@ -1368,6 +1400,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
+
       if (data === '\x1b[B') {
         if (historyIdx < history.length - 1) {
           historyIdx++;
@@ -1378,6 +1411,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
+
       if (data === '\x1b[D') {
         if (cursorOffset > 0) {
           cursorOffset--;
@@ -1385,6 +1419,7 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
+
       if (data === '\x1b[C') {
         if (cursorOffset < inputBuffer.length) {
           cursorOffset++;
@@ -1540,7 +1575,6 @@ export interface DiskCheckResult {
  */
 async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResult> {
   if (paths.length === 0) return { existingPaths: [], existingFiles: {} };
-
   try {
     const response = await fetch(`${localURL}/files/checkout`, {
       method: 'POST',
@@ -1571,7 +1605,6 @@ async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResul
     const existingPaths: string[] = [];
     const existingFiles: Record<string, string> = {};
     let checkSucceededAtLeastOnce = false;
-
     for (const p of paths) {
       try {
         const exists = await internals.invoke('plugin:fs|exists', { path: p });
@@ -1593,7 +1626,6 @@ async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResul
         // Ignore individual check error
       }
     }
-
     if (checkSucceededAtLeastOnce) {
       return { existingPaths, existingFiles };
     }
@@ -1686,7 +1718,6 @@ function computeLineDiff(oldText: string, newText: string): ComputedDiff {
   if (N * M <= 400_000) {
     const dp = new Int32Array((N + 1) * (M + 1));
     const stride = M + 1;
-
     for (let i = N - 1; i >= 0; i--) {
       for (let j = M - 1; j >= 0; j--) {
         if (midOld[i] === midNew[j]) {
@@ -1731,7 +1762,6 @@ function computeLineDiff(oldText: string, newText: string): ComputedDiff {
         j++;
       }
     }
-
     while (i < N) {
       midEntries.push({
         type: 'del',
@@ -1742,7 +1772,6 @@ function computeLineDiff(oldText: string, newText: string): ComputedDiff {
       removed++;
       i++;
     }
-
     while (j < M) {
       midEntries.push({
         type: 'add',
@@ -1884,11 +1913,9 @@ function computeClampedMenuPosition(
   measuredDims: { width: number; height: number },
 ): { left: number; top: number } {
   if (!target) return { left: 0, top: 0 };
-
   const container =
     menuEl?.closest('.ce-root, .chat-container, #root') ||
     (typeof document !== 'undefined' ? document.querySelector('.ce-root, .chat-container, #root') : null);
-
   const bounds = container
     ? container.getBoundingClientRect()
     : {
@@ -1949,6 +1976,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   } = props;
 
   const { addToast } = useToast();
+
   const interactionData = useChatStore(s => s.interactionData);
   const setInteractionData = useChatStore(s => s.setInteractionData);
   const localProtagonist = useChatStore(s => s.localProtagonist);
@@ -1958,11 +1986,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const cloneChat = useChatStore(s => s.cloneChat);
   const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
   const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
+
   const isLoading = useGenerationStore(s => s.isLoading);
   const isNarrating = useGenerationStore(s => s.isNarrating);
   const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
   const streamingText = useGenerationStore(s => s.streamingText);
   const stopGeneration = useGenerationStore(s => s.stopGeneration);
+
   const selectedFileId = useUIStore(s => s.selectedFileId);
   const setSelectedFileId = useUIStore(s => s.setSelectedFileId);
   const openTabIds = useUIStore(s => s.openTabIds);
@@ -2011,6 +2041,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const [isGoToLineOpen, setIsGoToLineOpen] = useState(false);
   const [goToLineInput, setGoToLineInput] = useState('');
   const [wordWrap, setWordWrap] = useState(false);
+
   const codeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const editorScrollRef = useRef<HTMLDivElement | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
@@ -2029,8 +2060,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const pendingContentMapRef = useRef<WeakMap<File, string>>(new WeakMap());
   const [pendingReadVersion, setPendingReadVersion] = useState(0);
 
-  // ── Lazy Loaded File Contents Cache ───────────────────────────────
+  // ── Lazy Loaded File Contents Cache (Keyed by FileMessage.id UUID) ──
   const [fileContentsCache, setFileContentsCache] = useState<Record<string, string>>({});
+  const fileContentsCacheRef = useRef<Record<string, string>>({});
+  fileContentsCacheRef.current = fileContentsCache;
   const [isLoadingFileContent, setIsLoadingFileContent] = useState(false);
 
   useEffect(() => {
@@ -2061,46 +2094,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       cancelled = true;
     };
   }, [pendingFiles]);
-
-  // Pre-populate cache with pending files content so they work instantly
-  useEffect(() => {
-    if (pendingFileEntries.length === 0) return;
-    const initialCache: Record<string, string> = {};
-    for (const entry of pendingFileEntries) {
-      initialCache[entry.fileIndex] = entry.content;
-    }
-    setFileContentsCache(prev => ({ ...prev, ...initialCache }));
-  }, [pendingFileEntries]);
-
-  // Lazy load file content when a tab is selected
-  useEffect(() => {
-    if (!selectedFileId || isTerminalTabId(selectedFileId)) {
-      setIsLoadingFileContent(false);
-      return;
-    }
-
-    if (fileContentsCache[selectedFileId] !== undefined) {
-      setIsLoadingFileContent(false);
-      return;
-    }
-
-    setIsLoadingFileContent(true);
-    loadRawFileContent(selectedFileId)
-      .then(content => {
-        setFileContentsCache(prev => ({
-          ...prev,
-          [selectedFileId]: content ?? '',
-        }));
-        setIsLoadingFileContent(false);
-      })
-      .catch(() => {
-        setFileContentsCache(prev => ({
-          ...prev,
-          [selectedFileId]: '',
-        }));
-        setIsLoadingFileContent(false);
-      });
-  }, [selectedFileId]);
 
   // ── 1) Tray / Sidebar File ActionMenu Popup State ─────────────────
   const [fileMenuTarget, setFileMenuTarget] = useState<FileMenuTarget | null>(null);
@@ -2141,6 +2134,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const displayedMessage = displayMessages[currentIndex] ?? null;
   const isViewingPastSnapshot = viewIndex !== null && viewIndex < displayMessages.length - 1;
   const snapshotCutoffTimestamp = isViewingPastSnapshot ? displayedMessage?.firstCreatedTimestamp : undefined;
+
   const canGoBack = displayMessages.length > 1 && currentIndex > 0;
   const canGoForward = viewIndex !== null && viewIndex < displayMessages.length - 1;
 
@@ -2186,23 +2180,30 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   }, [interactionData, snapshotCutoffTimestamp]);
 
   const committedFiles = useMemo(() => getActiveFiles(snapshotInteractionData), [snapshotInteractionData]);
+
   const nextBaseFileIndex = useMemo(
     () => Number.parseInt(getNextFileIndexKey(interactionData), 10) || 1,
     [interactionData],
   );
 
-  const pendingFileEntries = useMemo<(ActiveFileEntry & { pendingIdx: number })[]>(() => {
+  const pendingFileEntries = useMemo<(ActiveFileEntry & { pendingIdx: number; content: string })[]>(() => {
     void pendingReadVersion;
     if (isViewingPastSnapshot || !pendingFiles.length) return [];
     return pendingFiles.map((file, idx) => {
       const fileIndex = String(nextBaseFileIndex + idx);
+      const id = `pending-${fileIndex}`;
       const path = getFileFullPath(file);
       const content = pendingContentMapRef.current.get(file) ?? '';
+      const mimeType = file.type || inferMimeTypeFromPath(path) || 'text/plain';
+      const byteSize = file.size || new TextEncoder().encode(content).length;
       const ts = file.lastModified || 0;
       return {
+        id,
         fileIndex,
         path,
         content,
+        byteSize,
+        mimeType,
         firstCreatedTimestamp: ts,
         lastUpdatedTimestamp: ts,
         pendingIdx: idx,
@@ -2210,8 +2211,18 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     });
   }, [pendingFiles, nextBaseFileIndex, isViewingPastSnapshot, pendingReadVersion]);
 
+  // Pre-populate cache with pending files content (keyed by entry.id) so they work instantly
+  useEffect(() => {
+    if (pendingFileEntries.length === 0) return;
+    const initialCache: Record<string, string> = {};
+    for (const entry of pendingFileEntries) {
+      initialCache[entry.id] = entry.content;
+    }
+    setFileContentsCache(prev => ({ ...prev, ...initialCache }));
+  }, [pendingFileEntries]);
+
   const pendingByFileIndex = useMemo(() => {
-    const map = new Map<string, ActiveFileEntry & { pendingIdx: number }>();
+    const map = new Map<string, ActiveFileEntry & { pendingIdx: number; content: string }>();
     for (const entry of pendingFileEntries) {
       map.set(entry.fileIndex, entry);
     }
@@ -2274,14 +2285,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       setExistingDiskContentsMap({});
       return;
     }
-
     checkExistingFilesOnDisk(allPaths).then(({ existingPaths, existingFiles }) => {
       if (!cancelled) {
         setExistingDiskPathsSet(new Set(existingPaths.map(p => p.trim())));
         setExistingDiskContentsMap(prev => ({ ...prev, ...existingFiles }));
       }
     });
-
     return () => {
       cancelled = true;
     };
@@ -2300,7 +2309,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       }
       return changed ? next : prev;
     });
-
     if (files.length === 0 && isWriteMode) {
       setIsWriteMode(false);
       setIsDiffPreviewActive(false);
@@ -2325,17 +2333,27 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       const pending = pendingByFileIndex.get(String(fileIndex));
       if (pending) {
         return {
-          id: `pending-${pending.fileIndex}`,
+          id: pending.id,
           path: pending.path,
-          content: pending.content,
+          byteSize: pending.byteSize,
+          mimeType: pending.mimeType,
           firstCreatedTimestamp: pending.firstCreatedTimestamp,
           lastUpdatedTimestamp: pending.lastUpdatedTimestamp,
-        } as any;
+        };
       }
       return null;
     },
     [snapshotInteractionData, pendingByFileIndex],
   );
+
+  const resolveFileContentById = useCallback(async (fileMessageId: string): Promise<string> => {
+    if (!fileMessageId) return '';
+    const cached = fileContentsCacheRef.current[fileMessageId];
+    if (cached !== undefined) return cached;
+    const loaded = (await loadRawFileContent(fileMessageId)) ?? '';
+    setFileContentsCache(prev => ({ ...prev, [fileMessageId]: loaded }));
+    return loaded;
+  }, []);
 
   const lastSessionIdRef = useRef<string | undefined>(interactionData?.id);
   const autoOpenedIdsRef = useRef<Set<string>>(new Set());
@@ -2385,10 +2403,52 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   }, [typingTick]);
 
   const isSelectedTabTerminal = isTerminalTabId(selectedFileId);
+
   const currentFile = useMemo(
     () => resolveFileMessage(selectedFileId),
     [selectedFileId, resolveFileMessage],
   );
+
+  // Lazy load file content by currentFile.id (UUID) when a tab or snapshot turn is selected
+  useEffect(() => {
+    if (!currentFile?.id || isSelectedTabTerminal) {
+      setIsLoadingFileContent(false);
+      return;
+    }
+
+    const targetId = currentFile.id;
+    if (fileContentsCacheRef.current[targetId] !== undefined) {
+      setIsLoadingFileContent(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingFileContent(true);
+    loadRawFileContent(targetId)
+      .then(content => {
+        if (cancelled) return;
+        setFileContentsCache(prev => ({
+          ...prev,
+          [targetId]: content ?? '',
+        }));
+        setIsLoadingFileContent(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFileContentsCache(prev => ({
+          ...prev,
+          [targetId]: '',
+        }));
+        setIsLoadingFileContent(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentFile?.id, isSelectedTabTerminal]);
+
+  const fileContent = currentFile?.id ? (fileContentsCache[currentFile.id] ?? '') : '';
+
   const currentLanguage = useMemo(
     () => getPrismLanguage(currentFile?.path),
     [currentFile?.path],
@@ -2396,7 +2456,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
   // ── Search / Find / Replace / Rename Symbol Matches Computation ────
   const searchMatches = useMemo<SearchMatchRange[]>(() => {
-    const fileContent = selectedFileId ? (fileContentsCache[selectedFileId] ?? '') : '';
     if (!isFindOpen || !findQuery || !fileContent) return [];
     const text = fileContent;
     try {
@@ -2425,7 +2484,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     } catch {
       return [];
     }
-  }, [isFindOpen, findQuery, selectedFileId, fileContentsCache, findRegex, findWholeWord, findCaseSensitive]);
+  }, [isFindOpen, findQuery, fileContent, findRegex, findWholeWord, findCaseSensitive]);
 
   useEffect(() => {
     if (activeMatchIndex >= searchMatches.length) {
@@ -2474,8 +2533,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   }, [currentFile?.path, existingDiskContentsMap]);
 
   const currentFileDiff = useMemo<ComputedDiff | null>(() => {
-    const fileContent = selectedFileId ? (fileContentsCache[selectedFileId] ?? '') : '';
-    if (!isWriteMode || !isDiffPreviewActive || !currentFile || !isTextFileEntry(currentFile.path, fileContent)) {
+    if (!isWriteMode || !isDiffPreviewActive || !currentFile || !isTextFileEntry(currentFile.path, currentFile.mimeType)) {
       return null;
     }
     if (currentFileExistsOnDisk && typeof currentFileDiskContent === 'string') {
@@ -2496,7 +2554,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       };
     }
     return null;
-  }, [isWriteMode, isDiffPreviewActive, currentFile, currentFileExistsOnDisk, currentFileDiskContent, selectedFileId, fileContentsCache]);
+  }, [isWriteMode, isDiffPreviewActive, currentFile, currentFileExistsOnDisk, currentFileDiskContent, fileContent]);
 
   const handleEnterWriteMode = useCallback(() => {
     setIsWriteMode(true);
@@ -2563,7 +2621,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       for (const idx of targetIndices) {
         const msg = resolveFileMessage(idx);
         if (msg && msg.path && msg.path.trim() !== '') {
-          payload.push({ path: msg.path.trim(), content: msg.content ?? '' });
+          const content = await resolveFileContentById(msg.id);
+          payload.push({ path: msg.path.trim(), content });
         }
       }
       if (payload.length === 0) return;
@@ -2608,12 +2667,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         setIsWritingFiles(false);
       }
     },
-    [resolveFileMessage, addToast],
+    [resolveFileMessage, resolveFileContentById, addToast],
   );
 
   const requestWriteForFileIndices = useCallback(
     async (targetIndices: string[], exitModeOnSuccess = false) => {
       if (isWritingFiles || targetIndices.length === 0) return;
+
       const candidatePaths: string[] = [];
       for (const idx of targetIndices) {
         const msg = resolveFileMessage(idx);
@@ -2648,7 +2708,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             const m = resolveFileMessage(idx);
             return m?.path && existingSet.has(m.path.trim());
           }) ?? targetIndices[0];
-
         if (firstExistingIdx) {
           openFileTab(firstExistingIdx, true);
         }
@@ -2696,11 +2755,9 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const writeCurrent = useCallback((content: string) => {
     if (!selectedFileId || !currentFile || !interactionData) return;
 
-    // Update cache immediately for UI responsiveness
-    setFileContentsCache(prev => ({ ...prev, [selectedFileId]: content }));
-
     const pendingEntry = pendingByFileIndex.get(selectedFileId);
     if (pendingEntry && setPendingFiles) {
+      setFileContentsCache(prev => ({ ...prev, [pendingEntry.id]: content }));
       setPendingFiles(prev => {
         const target = prev[pendingEntry.pendingIdx];
         if (!target) return prev;
@@ -2721,30 +2778,42 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     if (isViewingPastSnapshot) {
       setFocusedMessageId(null);
     }
-    persist(upsertFileInHistories(interactionData, currentFile.path, content, selectedFileId, Date.now()).updatedData);
+    const { updatedData, fileMessage } = upsertFileInHistories(
+      interactionData,
+      currentFile.path,
+      content,
+      selectedFileId,
+      Date.now(),
+    );
+    setFileContentsCache(prev => ({
+      ...prev,
+      [currentFile.id]: content,
+      [fileMessage.id]: content,
+    }));
+    persist(updatedData);
     setTypingTick(t => t + 1);
   }, [selectedFileId, currentFile, interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist]);
 
   const handleReplaceCurrentMatch = useCallback(() => {
-    if (!currentFile?.content || searchMatches.length === 0) return;
+    if (!fileContent || searchMatches.length === 0) return;
     const target = searchMatches[activeMatchIndex] ?? searchMatches[0];
     if (!target) return;
     const updated =
-      currentFile.content.slice(0, target.start) +
+      fileContent.slice(0, target.start) +
       replaceQuery +
-      currentFile.content.slice(target.end);
+      fileContent.slice(target.end);
     writeCurrent(updated);
-  }, [currentFile?.content, searchMatches, activeMatchIndex, replaceQuery, writeCurrent]);
+  }, [fileContent, searchMatches, activeMatchIndex, replaceQuery, writeCurrent]);
 
   const handleReplaceAllMatches = useCallback(() => {
-    if (!currentFile?.content || searchMatches.length === 0) return;
+    if (!fileContent || searchMatches.length === 0) return;
     let result = '';
     let lastIdx = 0;
     for (const m of searchMatches) {
-      result += currentFile.content.slice(lastIdx, m.start) + replaceQuery;
+      result += fileContent.slice(lastIdx, m.start) + replaceQuery;
       lastIdx = m.end;
     }
-    result += currentFile.content.slice(lastIdx);
+    result += fileContent.slice(lastIdx);
     const count = searchMatches.length;
     writeCurrent(result);
     addToast(
@@ -2753,7 +2822,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         : `Replaced ${count} occurrence${count === 1 ? '' : 's'}.`,
       'success',
     );
-  }, [currentFile?.content, searchMatches, replaceQuery, writeCurrent, addToast, isRenameSymbolMode]);
+  }, [fileContent, searchMatches, replaceQuery, writeCurrent, addToast, isRenameSymbolMode]);
 
   const openFindBar = useCallback(
     (options?: { replace?: boolean; renameSymbol?: boolean }) => {
@@ -2804,8 +2873,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
   const handleJumpToLine = useCallback(
     (lineNumber: number) => {
-      if (!currentFile?.content) return;
-      const allLines = currentFile.content.split('\n');
+      if (!fileContent) return;
+      const allLines = fileContent.split('\n');
       const clampedLine = Math.max(1, Math.min(allLines.length, lineNumber));
       let charOffset = 0;
       for (let i = 0; i < clampedLine - 1; i++) {
@@ -2821,7 +2890,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
           behavior: 'smooth',
         });
       }
-
       if (codeTextareaRef.current) {
         const el = codeTextareaRef.current;
         el.focus();
@@ -2830,7 +2898,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       }
       setIsGoToLineOpen(false);
     },
-    [currentFile?.content],
+    [fileContent],
   );
 
   const createFile = () => {
@@ -2838,17 +2906,22 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     if (isViewingPastSnapshot) {
       setFocusedMessageId(null);
     }
-    const { updatedData, fileIndex } = upsertFileInHistories(interactionData, newPath.trim(), '', undefined, Date.now());
+    const { updatedData, fileIndex, fileMessage } = upsertFileInHistories(
+      interactionData,
+      newPath.trim(),
+      '',
+      undefined,
+      Date.now(),
+    );
     autoOpenedIdsRef.current.add(fileIndex);
+    setFileContentsCache(prev => ({ ...prev, [fileMessage.id]: '' }));
     persist(updatedData);
     openFileTab(fileIndex, true);
     setNewPath(null);
-    
-    // Initialize cache for new file
-    setFileContentsCache(prev => ({ ...prev, [fileIndex]: '' }));
   };
 
   const getFilesSnapshotForTerminal = useCallback(() => files, [files]);
+
   const getFileHistoriesSnapshotForTerminal = useCallback(
     () => snapshotInteractionData?.fileHistories ?? interactionData?.fileHistories ?? {},
     [snapshotInteractionData?.fileHistories, interactionData?.fileHistories],
@@ -2860,7 +2933,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       const existing = files.find(
         f => f.path === targetPath || getFileBaseName(f.path) === targetPath,
       );
-      const { updatedData, fileIndex } = upsertFileInHistories(
+      const { updatedData, fileIndex, fileMessage } = upsertFileInHistories(
         interactionData,
         existing ? existing.path : targetPath,
         content,
@@ -2868,10 +2941,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         Date.now(),
       );
       autoOpenedIdsRef.current.add(fileIndex);
+      setFileContentsCache(prev => ({ ...prev, [fileMessage.id]: content }));
       persist(updatedData);
-      
-      // Update cache
-      setFileContentsCache(prev => ({ ...prev, [fileIndex]: content }));
     },
     [interactionData, files, persist],
   );
@@ -2886,14 +2957,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       if (!entry) return false;
       persist(deleteFileInHistories(interactionData, entry.fileIndex, Date.now()));
       closeFileTab(entry.fileIndex);
-      
-      // Remove from cache
-      setFileContentsCache(prev => {
-        const next = { ...prev };
-        delete next[entry.fileIndex];
-        return next;
-      });
-      
       return true;
     },
     [interactionData, files, persist, closeFileTab],
@@ -2944,12 +3007,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     if (!trimmed) return;
     const { fileIndex } = fileMenuTarget;
 
-    // Ensure we have the content
-    let content = fileContentsCache[fileIndex];
-    if (content === undefined) {
-      content = await loadRawFileContent(fileIndex) ?? '';
-    }
-
     const pendingEntry = pendingByFileIndex.get(fileIndex);
     if (pendingEntry && setPendingFiles) {
       if (pendingEntry.path !== trimmed) {
@@ -2984,13 +3041,22 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       return;
     }
     if (latest.path !== trimmed) {
+      const content = await resolveFileContentById(latest.id);
       if (isViewingPastSnapshot) {
         setFocusedMessageId(null);
       }
-      persist(upsertFileInHistories(interactionData, trimmed, content, fileIndex, Date.now()).updatedData);
+      const { updatedData, fileMessage } = upsertFileInHistories(
+        interactionData,
+        trimmed,
+        content,
+        fileIndex,
+        Date.now(),
+      );
+      setFileContentsCache(prev => ({ ...prev, [fileMessage.id]: content }));
+      persist(updatedData);
     }
     closeFileMenu();
-  }, [fileMenuTarget, filePathDraft, interactionData, pendingByFileIndex, setPendingFiles, snapshotInteractionData, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileMenu, fileContentsCache]);
+  }, [fileMenuTarget, filePathDraft, interactionData, pendingByFileIndex, setPendingFiles, snapshotInteractionData, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileMenu, resolveFileContentById]);
 
   const deleteFile = useCallback((fileIndex: string) => {
     if (!interactionData) return;
@@ -2999,10 +3065,9 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       setPendingFiles(prev => prev.filter((_, idx) => idx !== pendingEntry.pendingIdx));
       closeFileTab(fileIndex);
       closeAllMenus();
-      
       setFileContentsCache(prev => {
         const next = { ...prev };
-        delete next[fileIndex];
+        delete next[pendingEntry.id];
         return next;
       });
       return;
@@ -3013,23 +3078,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     persist(deleteFileInHistories(interactionData, fileIndex, Date.now()));
     closeFileTab(fileIndex);
     closeAllMenus();
-    
-    setFileContentsCache(prev => {
-      const next = { ...prev };
-      delete next[fileIndex];
-      return next;
-    });
   }, [interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist, closeFileTab, closeAllMenus]);
 
   const downloadFileFromMenu = useCallback(async (fileIndex: string) => {
     const fileMsg = resolveFileMessage(fileIndex);
     if (!fileMsg) return;
     const fileName = getFileBaseName(fileMsg.path);
-    
-    let contentToDownload = fileContentsCache[fileIndex];
-    if (contentToDownload === undefined) {
-      contentToDownload = await loadRawFileContent(fileIndex) ?? '';
-    }
+    const contentToDownload = await resolveFileContentById(fileMsg.id);
 
     const a = document.createElement('a');
     if (contentToDownload.startsWith('data:')) {
@@ -3046,7 +3101,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
     closeFileMenu();
-  }, [resolveFileMessage, closeFileMenu, fileContentsCache]);
+  }, [resolveFileMessage, resolveFileContentById, closeFileMenu]);
 
   useIsomorphicLayoutEffect(() => {
     if (fileMenuRef.current) {
@@ -3127,6 +3182,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       setWordWrap(w => !w);
       return;
     }
+
     if (e.key === 'Tab') {
       e.preventDefault();
       const el = e.currentTarget;
@@ -3399,10 +3455,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   }, [displayedMessage, editDraft, onSaveEdit]);
 
   const hasParentBranch = Boolean(interactionData?.parentInteractionDataId);
-  const fileContent = selectedFileId ? (fileContentsCache[selectedFileId] ?? '') : '';
   const lines = fileContent.split('\n') ?? [];
   const showSide = panes.chatHistory || panes.spriteViewer;
   const isFilesExpanded = !panes.fileViewer;
+
   const tabMenuTargetPos = tabMenuTarget ? openTabIds.indexOf(tabMenuTarget.fileIndex) : -1;
   const isTabMenuTargetOpen = tabMenuTargetPos !== -1;
   const hasTabsToLeft = isTabMenuTargetOpen && tabMenuTargetPos > 0;
@@ -3479,6 +3535,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
           ⏭
         </button>
       </div>
+
       {displayedMessage && !isStemDisplayed && (
         <div className="ce-snapshot-actions">
           <button
@@ -3556,6 +3613,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
           {renderPaneToggles()}
         </div>
       )}
+
       <div className="ce-body">
         {panes.leftTray && (
           <aside className={`ce-card ce-files ${isFilesExpanded ? 'ce-files-expanded' : ''}`}>
@@ -3579,6 +3637,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 ＋
               </button>
             </div>
+
             {newPath !== null && (
               <input
                 className="ce-input ce-new-input"
@@ -3592,6 +3651,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 }}
               />
             )}
+
             <div className="ce-list">
               {shownFiles.map(f => {
                 const isMenuOpenForThis = fileMenuTarget?.fileIndex === f.fileIndex;
@@ -3604,8 +3664,11 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                       : 'checkout-create'
                     : '';
                 const displayLabel = isFilesExpanded ? f.path : getFileBaseName(f.path);
-                const isText = isTextFileEntry(f.path, f.content);
-                const lineCount = isText ? (f.content ? f.content.split('\n').length : 0) : null;
+                const isText = isTextFileEntry(f.path, f.mimeType);
+                const cachedContent = fileContentsCache[f.id];
+                const lineCount = isText && cachedContent !== undefined
+                  ? (cachedContent ? cachedContent.split('\n').length : 0)
+                  : null;
                 const extBadge = getFileExtensionLabel(f.path);
 
                 return (
@@ -3666,9 +3729,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     {isFilesExpanded && (
                       <div className="ce-file-expanded-meta">
                         <span className="ce-file-meta-pill">{extBadge}</span>
-                        {lineCount !== null && (
+                        {lineCount !== null ? (
                           <span className="ce-file-meta-lines">
                             {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+                          </span>
+                        ) : (
+                          <span className="ce-file-meta-lines">
+                            {f.byteSize}B
                           </span>
                         )}
                       </div>
@@ -3707,6 +3774,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 </p>
               )}
             </div>
+
             {files.length > 0 && (
               <div className="ce-files-footer">
                 {pendingOverwritePrompt ? (
@@ -3817,6 +3885,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 Save
               </button>
             </div>
+
             <div style={{ position: 'relative', marginBottom: '4px' }}>
               <input
                 className="action-menu-search"
@@ -3827,7 +3896,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 onKeyDown={e => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    commitRenameFromMenu();
+                    void commitRenameFromMenu();
                   } else if (e.key === 'Escape') {
                     e.preventDefault();
                     closeFileMenu();
@@ -3866,6 +3935,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 </button>
               )}
             </div>
+
             <div className="action-menu-list">
               <div
                 className="action-menu-item"
@@ -3908,10 +3978,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 onClick={async () => {
                   const msg = resolveFileMessage(fileMenuTarget.fileIndex);
                   if (msg) {
-                    let contentToCopy = fileContentsCache[fileMenuTarget.fileIndex];
-                    if (contentToCopy === undefined) {
-                      contentToCopy = await loadRawFileContent(fileMenuTarget.fileIndex) ?? '';
-                    }
+                    const contentToCopy = await resolveFileContentById(msg.id);
                     copyToClipboard(contentToCopy);
                   }
                   closeFileMenu();
@@ -3923,7 +3990,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 className="action-menu-item"
                 role="button"
                 tabIndex={0}
-                onClick={() => downloadFileFromMenu(fileMenuTarget.fileIndex)}
+                onClick={() => void downloadFileFromMenu(fileMenuTarget.fileIndex)}
               >
                 <span className="action-menu-item-label">⬇️ Download File</span>
               </div>
@@ -3955,6 +4022,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                   : `Tab #${tabMenuTarget.fileIndex} — ${getFileBaseName(tabMenuTarget.path)}`}
               </span>
             </div>
+
             <div className="action-menu-list">
               <div
                 className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
@@ -4073,7 +4141,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                   if (!file?.path) return null;
                   const isActive = id === selectedFileId;
                   const isTabMenuOpenForThis = tabMenuTarget?.fileIndex === id;
-
                   return (
                     <div
                       key={id}
@@ -4108,7 +4175,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 })}
               </div>
               <div className="ce-tabs-right">
-                {currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, fileContent) && (
+                {currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, currentFile.mimeType) && (
                   <div className="ce-editor-tools-group">
                     <button
                       type="button"
@@ -4154,6 +4221,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </button>
                   </div>
                 )}
+
                 <button
                   type="button"
                   className="ce-spawn-term-btn"
@@ -4162,7 +4230,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 >
                   &gt;_+
                 </button>
-                {isWriteMode && currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, fileContent) && (
+
+                {isWriteMode && currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, currentFile.mimeType) && (
                   <button
                     type="button"
                     className={`ce-diff-mode-pill ${isDiffPreviewActive ? 'active' : ''}`}
@@ -4293,6 +4362,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     ✕
                   </button>
                 </div>
+
                 {isReplaceExpanded && (
                   <div className="ce-find-row ce-replace-row">
                     <span className="ce-replace-label">
@@ -4389,7 +4459,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
               </div>
             )}
 
-            {isWriteMode && isDiffPreviewActive && currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, fileContent) && (
+            {isWriteMode && isDiffPreviewActive && currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, currentFile.mimeType) && (
               <div
                 className={`ce-diff-banner ${
                   currentFileExistsOnDisk ? 'is-overwrite' : 'is-create'
@@ -4442,6 +4512,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     isActive={selectedFileId === session.id}
                     getFilesSnapshot={getFilesSnapshotForTerminal}
                     getFileHistoriesSnapshot={getFileHistoriesSnapshotForTerminal}
+                    resolveFileContentById={resolveFileContentById}
                     onUpsertWorkspaceFile={handleTerminalUpsertFile}
                     onDeleteWorkspaceFile={handleTerminalDeleteFile}
                     onOpenWorkspaceFile={idx => openFileTab(idx, true)}
@@ -4487,7 +4558,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </button>
                   )}
                 </div>
-              ) : isTextFileEntry(currentFile.path, fileContent) ? (
+              ) : isTextFileEntry(currentFile.path, currentFile.mimeType) ? (
                 isWriteMode && isDiffPreviewActive && currentFileDiff ? (
                   <>
                     <div className="ce-scroll ce-diff-scroll">
@@ -4538,6 +4609,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         ))}
                       </div>
                     </div>
+
                     <div className="ce-statusbar">
                       <button
                         type="button"
@@ -4567,6 +4639,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                           <div key={i}>{i + 1}</div>
                         ))}
                       </div>
+
                       <div className={`ce-editor-surface ${wordWrap ? 'is-wrapped' : ''}`}>
                         <Highlight
                           theme={themes.vsDark}
@@ -4607,6 +4680,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             );
                           }}
                         </Highlight>
+
                         {isLoadingFileContent ? (
                           <div className="ce-loading-overlay">Loading file content...</div>
                         ) : (
@@ -4629,6 +4703,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         )}
                       </div>
                     </div>
+
                     <div className="ce-statusbar">
                       <button
                         type="button"
@@ -4662,9 +4737,11 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </div>
                   </>
                 )
-              ) : currentFile.content.startsWith('data:image/') ? (
+              ) : isLoadingFileContent ? (
+                <div className="ce-loading-overlay">Loading file content...</div>
+              ) : fileContent.startsWith('data:image/') ? (
                 <div className="ce-preview-wrap">
-                  <img className="ce-preview" src={currentFile.content} alt={getFileBaseName(currentFile.path)} />
+                  <img className="ce-preview" src={fileContent} alt={getFileBaseName(currentFile.path)} />
                 </div>
               ) : (
                 <p className="ce-empty">Binary or unsupported file format ({getFileBaseName(currentFile.path)}).</p>
@@ -4694,6 +4771,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 ) : (
                   <div />
                 )}
+
                 <div className="pip-status-indicator ce-stage-status-pill">
                   <div className={`pip-status-dot ${companionState.dotClass}`} />
                   <span>{companionState.label}</span>
@@ -4746,6 +4824,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 <div className={`pip-dialogue-name ${isMessageFromUser ? 'user' : ''}`}>
                   {displayedSpeakerName}
                 </div>
+
                 <div className="pip-dialogue-actions">
                   {isEditingDisplayed ? (
                     <>
@@ -4785,6 +4864,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                           ✨
                         </button>
                       )}
+
                       {isLoading && !isViewingPastSnapshot ? (
                         <button
                           type="button"
@@ -4808,6 +4888,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                           </button>
                         )
                       )}
+
                       {!isLoading && displayedMessage && !isNarration && !isStemDisplayed && (
                         <button
                           type="button"
@@ -4824,6 +4905,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                           ↻
                         </button>
                       )}
+
                       {!isLoading && displayedMessage && !isStemDisplayed && (
                         <button
                           type="button"
@@ -4837,6 +4919,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </>
                   )}
                 </div>
+
                 <div
                   className={`pip-dialogue-text ${
                     isEditingDisplayed ? 'pip-dialogue-text-editing' : ''

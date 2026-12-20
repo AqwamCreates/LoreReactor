@@ -1003,6 +1003,7 @@ export interface FileMessage {
   path: string;
   byteSize: number;
   mimeType: string;
+  content?: string;
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
 }

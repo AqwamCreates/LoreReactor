@@ -59,7 +59,8 @@ import {
     loadRawFormatPreferences, saveRawFormatPreferences,
     loadRawModelUsageData, saveRawModelUsageData,
     loadRawEntityFolder, saveRawEntityFolder,
-    loadRawFileContent, // ADDED: For fetching decoupled file content
+    loadRawFileContent,
+    saveRawFileMessage,
     inferMimeTypeFromPath,
     getCharacterImageUrl, uploadCharacterImage,
     getCharacterVoiceURL, uploadCharacterVoice,
@@ -77,6 +78,7 @@ export interface LoreReactorExport {
     version: number;
     exportedAt: number;
     chats: InteractionData[];
+    fileContents?: Record<string, string>; // FileMessage.id -> decoupled content
     characters: Character[];
     contexts: Context[];
     locations: Location[];
@@ -106,7 +108,6 @@ export interface LoreReactorExport {
     accounts: Account[];
     multiplayerData: MultiplayerData[];
     entityFolders: EntityFolder[];
-
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Budget
     interjectableActions: InterjectableActions;
     actionFormatData?: ActionFormatData;
@@ -207,6 +208,7 @@ export interface ParsedLorePack {
 export function validateExport(data: unknown): data is LoreReactorExport {
     if (!data || typeof data !== 'object') return false;
     const d = data as Record<string, unknown>;
+
     if (d.version !== 2) return false;
     if (typeof d.exportedAt !== 'number' && typeof d.exportedAt !== 'string') return false;
     if (!Array.isArray(d.chats)) return false;
@@ -240,12 +242,16 @@ export function validateExport(data: unknown): data is LoreReactorExport {
     if (d.multiplayerData !== undefined && !Array.isArray(d.multiplayerData)) return false;
     if (!Array.isArray(d.entityFolders)) return false;
     if (!d.interjectableActions || typeof d.interjectableActions !== 'object' || Array.isArray(d.interjectableActions)) return false;
+
     return true;
 }
 
 export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     if (typeof data.exportedAt === 'string') {
         data.exportedAt = new Date(data.exportedAt).getTime() || Date.now();
+    }
+    if (!data.fileContents) {
+        data.fileContents = {};
     }
     if (!data.transports) {
         data.transports = [];
@@ -294,7 +300,6 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
         if (!chat.locationHistories) chat.locationHistories = {};
         if (!chat.transportHistories) chat.transportHistories = {};
         if (!chat.fileHistories) chat.fileHistories = {};
-
         for (const lms of Object.values(chat.locationHistories)) {
             for (const lm of lms || []) {
                 if (!lm.id) lm.id = uuidv4();
@@ -330,11 +335,13 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
     const imageGenerationModelStrategies: ImageGenerationModelStrategy[] = [];
     const videoGenerationModelStrategies: VideoGenerationModelStrategy[] = [];
     const decisionModelStrategies: DecisionModelStrategy[] = [];
+    const fileContents: Record<string, string> = {};
 
     const data: LoreReactorExport = {
         version: dataPortabilityVersion,
         exportedAt: Date.now(),
         chats: [],
+        fileContents,
         characters: [],
         contexts: [],
         locations: [],
@@ -370,24 +377,23 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
     for (const id of selection.chatIds) {
         let full = await loadRawInteractionData(id, []);
         if (!full) continue;
-
         const messageCount = Object.values(full.interactionHistories || {}).reduce((sum, msgs) => sum + msgs.length, 0);
         if (messageCount === 0 && (full.numberOfMessages ?? 0) > 0) {
             try { full = await loadInteractionMessages(full); } catch { /* use shell */ }
         }
-        
-        // Ensure file contents are loaded for export so saveRawInteractionData can split them correctly on import
-        for (const fms of Object.values(full.fileHistories || {})) {
-            for (const fm of fms || []) {
-                if (fm.id) {
+
+        const fmList = Object.values(full.fileHistories || {}).flat();
+        await Promise.all(
+            fmList.map(async fm => {
+                if (fm?.id) {
                     const content = await loadRawFileContent(fm.id);
                     if (content !== null) {
-                        (fm as any).content = content;
+                        fileContents[fm.id] = content;
                     }
                 }
-            }
-        }
-        
+            }),
+        );
+
         data.chats.push(full as InteractionData);
     }
 
@@ -395,114 +401,142 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
         const full = await loadRawCharacter(id);
         if (full) data.characters.push(full);
     }
+
     for (const id of selection.contextIds) {
         const full = await loadRawContext(id);
         if (full) data.contexts.push(full);
     }
+
     for (const id of selection.locationIds) {
         const full = await loadRawLocation(id);
         if (full) data.locations.push(full);
     }
+
     for (const id of selection.audioTrackIds) {
         const full = await loadRawAudioTrack(id);
         if (full) data.audioTracks.push(full);
     }
+
     for (const id of (selection.transportIds ?? [])) {
         const full = await loadRawTransport(id);
         if (full) data.transports.push(full);
     }
+
     for (const id of (selection.eventIds ?? [])) {
         const full = await loadRawEvent(id);
         if (full) data.events.push(full);
     }
+
     for (const id of selection.worldIds) {
         const full = await loadRawWorld(id);
         if (full) data.worlds.push(full);
     }
+
     for (const id of selection.languageModelIds) {
         const full = await loadRawLanguageModel(id);
         if (full) data.languageModels.push(full);
     }
+
     for (const id of (selection.textToSpeechModelIds ?? [])) {
         const full = await loadRawTextToSpeechModel(id);
         if (full) textToSpeechModels.push(full);
     }
+
     for (const id of (selection.speechToTextModelIds ?? [])) {
         const full = await loadRawSpeechToTextModel(id);
         if (full) speechToTextModels.push(full);
     }
+
     for (const id of selection.imageGenerationModelIds) {
         const full = await loadRawImageGenerationModel(id);
         if (full) data.imageGenerationModels.push(full);
     }
+
     for (const id of (selection.videoGenerationModelIds ?? [])) {
         const full = await loadRawVideoGenerationModel(id);
         if (full) videoGenerationModels.push(full);
     }
+
     for (const id of (selection.decisionModelIds ?? [])) {
         const full = await loadRawDecisionModel(id);
         if (full) decisionModels.push(full);
     }
+
     for (const id of selection.tokenSamplerIds) {
         const full = await loadRawTokenSampler(id);
         if (full) data.tokenSamplers.push(full);
     }
+
     for (const id of selection.promptBlockIds) {
         const full = await loadRawPromptBlock(id);
         if (full) data.promptBlocks.push(full);
     }
+
     for (const id of selection.stopPatternIds) {
         const full = await loadRawStopPattern(id);
         if (full) data.stopPatterns.push(full);
     }
+
     for (const id of (selection.summarizerIds ?? [])) {
         const full = await loadRawSummarizer(id);
         if (full) summarizers.push(full);
     }
+
     for (const id of selection.retrievalConfigurationIds) {
         const full = await loadRawRetrievalConfiguration(id);
         if (full) retrievalConfigurations.push(full);
     }
+
     for (const id of selection.languageModelStrategyIds) {
         const full = await loadRawLanguageModelStrategy(id);
         if (full) data.languageModelStrategies.push(full);
     }
+
     for (const id of (selection.textToSpeechModelStrategyIds ?? [])) {
         const full = await loadRawTextToSpeechModelStrategy(id);
         if (full) textToSpeechModelStrategies.push(full);
     }
+
     for (const id of (selection.speechToTextModelStrategyIds ?? [])) {
         const full = await loadRawSpeechToTextModelStrategy(id);
         if (full) speechToTextModelStrategies.push(full);
     }
+
     for (const id of (selection.imageGenerationModelStrategyIds ?? [])) {
         const full = await loadRawImageGenerationModelStrategy(id);
         if (full) imageGenerationModelStrategies.push(full);
     }
+
     for (const id of (selection.videoGenerationModelStrategyIds ?? [])) {
         const full = await loadRawVideoGenerationModelStrategy(id);
         if (full) videoGenerationModelStrategies.push(full);
     }
+
     for (const id of (selection.decisionModelStrategyIds ?? [])) {
         const full = await loadRawDecisionModelStrategy(id);
         if (full) decisionModelStrategies.push(full);
     }
+
     for (const id of selection.profileIds) {
         const full = await loadRawProfile(id);
         if (full) data.profiles.push(full);
     }
+
     for (const id of selection.memoryIds) {
         const full = await loadRawMemory(id);
         if (full) data.memories.push(full);
     }
+
     for (const id of selection.accountIds) {
         const full = await loadRawAccount(id);
         if (full) data.accounts.push(full);
     }
+
     for (const id of selection.multiplayerDataIds) {
         const full = await loadRawMultiplayerData(id);
         if (full) data.multiplayerData.push(full);
     }
+
     for (const id of selection.entityFolderIds) {
         const full = await loadRawEntityFolder(id);
         if (full) data.entityFolders.push(full);
@@ -700,22 +734,27 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
             result.errors.push(`Interjectable Actions: ${(e as Error).message}`);
         }
     }
+
     if (data.actionFormatData) {
         try { await saveActionFormatData(data.actionFormatData); result.counts.formatPreferences++; }
         catch (e) { result.errors.push(`Action Format Data: ${(e as Error).message}`); }
     }
+
     if (data.formatPreferences) {
         try { await saveRawFormatPreferences(data.formatPreferences); result.counts.formatPreferences++; }
         catch (e) { result.errors.push(`Format Preferences: ${(e as Error).message}`); }
     }
+
     if (data.sessionData) {
         try { await saveRawSessionData(data.sessionData); result.counts.formatPreferences++; }
         catch (e) { result.errors.push(`Session Data: ${(e as Error).message}`); }
     }
+
     if (data.multiplayerJoinData) {
         try { await saveRawMultiplayerJoinData(data.multiplayerJoinData); result.counts.formatPreferences++; }
         catch (e) { result.errors.push(`Multiplayer Join Data: ${(e as Error).message}`); }
     }
+
     if (data.modelUsageData) {
         try { await saveRawModelUsageData(data.modelUsageData); result.counts.formatPreferences++; }
         catch (e) { result.errors.push(`Model Usage Data: ${(e as Error).message}`); }
@@ -726,10 +765,24 @@ export async function importSelectedData(data: LoreReactorExport): Promise<Impor
         catch (e) { result.errors.push(`Entity Folder "${folder.name || folder.id}": ${(e as Error).message}`); }
     }
 
+    const fileContentsMap = data.fileContents || {};
+
     // Chats last
     for (const chat of data.chats) {
-        try { await saveRawInteractionData(chat); result.counts.chats++; }
-        catch (e) { result.errors.push(`Chat "${chat.name || chat.id}": ${(e as Error).message}`); }
+        try {
+            await saveRawInteractionData(chat);
+            const fmList = Object.values(chat.fileHistories || {}).flat();
+            await Promise.all(
+                fmList.map(async fm => {
+                    if (fm?.id && fm.id in fileContentsMap) {
+                        await saveRawFileMessage(fm, fileContentsMap[fm.id]);
+                    }
+                }),
+            );
+            result.counts.chats++;
+        } catch (e) {
+            result.errors.push(`Chat "${chat.name || chat.id}": ${(e as Error).message}`);
+        }
     }
 
     if (result.errors.length > 0) result.success = false;
@@ -891,7 +944,7 @@ function serializeModelUsageToRaw(data: ModelUsageData): Record<string, unknown>
 /**
  * Dedicated .lorepack exporter: packages split *_data/<id>.json + manifest.json folders and
  * binary media folders (character_images, character_voices, context_images, location_images,
- * audio_track_audio, transport_images, event_images, prompt_block_images, scene_files, file_contents)
+ * audio_track_audio, transport_images, event_images, prompt_block_images, scene_files, files)
  * into a .lorepack ZIP archive.
  */
 export async function exportLorePack(
@@ -967,18 +1020,18 @@ export async function exportLorePack(
     addEntityFolderWithManifest('multiplayer_data', data.multiplayerData ?? []);
     addEntityFolderWithManifest('entity_folders', data.entityFolders ?? []);
 
-    // 2. Write interaction_data, interaction_messages, location_messages, transport_messages, file_messages
+    // 2. Write interaction_data, interaction_messages, location_messages, transport_messages, file_messages, files
     if (data.chats.length > 0) {
         const chatManifestIds: string[] = [];
         const messageManifestIds: string[] = [];
         const locationMessageManifestIds: string[] = [];
         const transportMessageManifestIds: string[] = [];
         const fileMessageManifestIds: string[] = [];
+        const exportedFileContents = data.fileContents || {};
 
         for (const chat of data.chats) {
             chatManifestIds.push(chat.id);
             const rawHistories: Record<string, string[]> = {};
-
             for (const [locId, messages] of Object.entries(chat.interactionHistories || {})) {
                 rawHistories[locId] = messages.map(m => m.id);
                 for (const message of messages) {
@@ -1021,11 +1074,13 @@ export async function exportLorePack(
                     rawFileHistories[fileKey].push(fm.id);
                     fileMessageManifestIds.push(fm.id);
                     addJsonFile(`file_messages/${fm.id}.json`, stripId(fm));
-                    
-                    // Fetch and add file content to the archive
-                    const fileContent = await loadRawFileContent(fm.id);
-                    if (fileContent !== null) {
-                        addJsonFile(`file_contents/${fm.id}.json`, { content: fileContent });
+
+                    const fileContent =
+                        exportedFileContents[fm.id] !== undefined
+                            ? exportedFileContents[fm.id]
+                            : await loadRawFileContent(fm.id);
+                    if (fileContent !== null && fileContent !== undefined) {
+                        addJsonFile(`files/${fm.id}.json`, { content: fileContent });
                     }
                 }
             }
@@ -1052,10 +1107,8 @@ export async function exportLorePack(
                 firstCreatedTimestamp: chat.firstCreatedTimestamp,
                 lastUpdatedTimestamp: chat.lastUpdatedTimestamp,
             };
-
             addJsonFile(`interaction_data/${chat.id}.json`, rawChat);
         }
-
         addJsonFile('interaction_data/manifest.json', chatManifestIds);
         if (messageManifestIds.length > 0) {
             addJsonFile('interaction_messages/manifest.json', Array.from(new Set(messageManifestIds)));
@@ -1105,7 +1158,6 @@ export async function exportLorePack(
                 });
             }
         }
-
         const triedVoiceIds = new Set<string>();
         for (const voice of char.voices || []) {
             const voiceId = voice?.id?.trim();
@@ -1208,6 +1260,7 @@ export async function exportLorePack(
 export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const buffer = await file.arrayBuffer();
     const entries = await unzipAsync(new Uint8Array(buffer));
+
     const assets: LorePackAssetMap = {
         files: new Map<string, Uint8Array>(),
     };
@@ -1332,7 +1385,6 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const videoGenerationModels = readFolderEntities<VideoGenerationModel>('video_generation_model_data');
     const decisionModels = readFolderEntities<DecisionModel>('decision_model_data');
     const promptBlocks = readFolderEntities<PromptBlock>('prompt_block_data');
-
     const languageModelStrategies = readFolderEntities<LanguageModelStrategy>('language_model_strategy_data');
     const textToSpeechModelStrategies = readFolderEntities<TextToSpeechModelStrategy>('text_to_speech_model_strategy_data');
     const speechToTextModelStrategies = readFolderEntities<SpeechToTextModelStrategy>('speech_to_text_model_strategy_data');
@@ -1376,16 +1428,16 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const fileMessages = new Map<string, RawFileMessage>(
         readFolderEntities<RawFileMessage>('file_messages').map(fm => [fm.id, fm])
     );
-    
-    // Parse decoupled file contents
-    const fileContents = new Map<string, string>();
+
+    const fileContents: Record<string, string> = {};
     for (const [entryPath, bytes] of Object.entries(entries)) {
-        if (entryPath.startsWith('file_contents/') && entryPath.endsWith('.json')) {
-            const id = entryPath.replace('file_contents/', '').replace('.json', '');
+        if (entryPath.startsWith('files/') && entryPath.endsWith('.json')) {
+            const id = entryPath.slice('files/'.length).replace(/\.json$/, '');
+            if (id === 'manifest' || id.includes('/')) continue;
             try {
                 const parsed = JSON.parse(strFromU8(bytes));
                 if (parsed && typeof parsed.content === 'string') {
-                    fileContents.set(id, parsed.content);
+                    fileContents[id] = parsed.content;
                 }
             } catch {
                 // skip malformed
@@ -1451,10 +1503,8 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
                     return {
                         id: fmId,
                         path: rawFm.path,
-                        // Fallback to rawFm.content for backward compatibility with older exports
-                        content: fileContents.get(fmId) ?? (rawFm as any).content ?? '',
-                        byteSize: (rawFm as any).byteSize ?? 0,
-                        mimeType: (rawFm as any).mimeType ?? 'application/octet-stream',
+                        byteSize: rawFm.byteSize ?? 0,
+                        mimeType: rawFm.mimeType ?? 'application/octet-stream',
                         firstCreatedTimestamp: rawFm.firstCreatedTimestamp,
                         lastUpdatedTimestamp: rawFm.lastUpdatedTimestamp,
                     };
@@ -1515,6 +1565,7 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
         version: dataPortabilityVersion,
         exportedAt: file.lastModified || Date.now(),
         chats,
+        fileContents,
         characters,
         contexts,
         locations,
@@ -1657,6 +1708,5 @@ export async function importLorePackData(
         result.errors.push(...assetErrors);
         result.success = false;
     }
-
     return result;
 }
