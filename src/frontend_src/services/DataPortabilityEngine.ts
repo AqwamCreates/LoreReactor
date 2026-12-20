@@ -59,6 +59,7 @@ import {
     loadRawFormatPreferences, saveRawFormatPreferences,
     loadRawModelUsageData, saveRawModelUsageData,
     loadRawEntityFolder, saveRawEntityFolder,
+    loadRawFileContent, // ADDED: For fetching decoupled file content
     inferMimeTypeFromPath,
     getCharacterImageUrl, uploadCharacterImage,
     getCharacterVoiceURL, uploadCharacterVoice,
@@ -374,6 +375,19 @@ export async function exportSelectedData(selection: ExportSelection): Promise<Lo
         if (messageCount === 0 && (full.numberOfMessages ?? 0) > 0) {
             try { full = await loadInteractionMessages(full); } catch { /* use shell */ }
         }
+        
+        // Ensure file contents are loaded for export so saveRawInteractionData can split them correctly on import
+        for (const fms of Object.values(full.fileHistories || {})) {
+            for (const fm of fms || []) {
+                if (fm.id) {
+                    const content = await loadRawFileContent(fm.id);
+                    if (content !== null) {
+                        (fm as any).content = content;
+                    }
+                }
+            }
+        }
+        
         data.chats.push(full as InteractionData);
     }
 
@@ -877,7 +891,7 @@ function serializeModelUsageToRaw(data: ModelUsageData): Record<string, unknown>
 /**
  * Dedicated .lorepack exporter: packages split *_data/<id>.json + manifest.json folders and
  * binary media folders (character_images, character_voices, context_images, location_images,
- * audio_track_audio, transport_images, event_images, prompt_block_images, scene_files)
+ * audio_track_audio, transport_images, event_images, prompt_block_images, scene_files, file_contents)
  * into a .lorepack ZIP archive.
  */
 export async function exportLorePack(
@@ -1007,6 +1021,12 @@ export async function exportLorePack(
                     rawFileHistories[fileKey].push(fm.id);
                     fileMessageManifestIds.push(fm.id);
                     addJsonFile(`file_messages/${fm.id}.json`, stripId(fm));
+                    
+                    // Fetch and add file content to the archive
+                    const fileContent = await loadRawFileContent(fm.id);
+                    if (fileContent !== null) {
+                        addJsonFile(`file_contents/${fm.id}.json`, { content: fileContent });
+                    }
                 }
             }
 
@@ -1356,6 +1376,22 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
     const fileMessages = new Map<string, RawFileMessage>(
         readFolderEntities<RawFileMessage>('file_messages').map(fm => [fm.id, fm])
     );
+    
+    // Parse decoupled file contents
+    const fileContents = new Map<string, string>();
+    for (const [entryPath, bytes] of Object.entries(entries)) {
+        if (entryPath.startsWith('file_contents/') && entryPath.endsWith('.json')) {
+            const id = entryPath.replace('file_contents/', '').replace('.json', '');
+            try {
+                const parsed = JSON.parse(strFromU8(bytes));
+                if (parsed && typeof parsed.content === 'string') {
+                    fileContents.set(id, parsed.content);
+                }
+            } catch {
+                // skip malformed
+            }
+        }
+    }
 
     const rawChats = readFolderEntities<RawInteractionData>('interaction_data');
     const chats: InteractionData[] = rawChats.map(rawChat => {
@@ -1415,7 +1451,10 @@ export async function parseLorePackFile(file: File): Promise<ParsedLorePack> {
                     return {
                         id: fmId,
                         path: rawFm.path,
-                        content: rawFm.content,
+                        // Fallback to rawFm.content for backward compatibility with older exports
+                        content: fileContents.get(fmId) ?? (rawFm as any).content ?? '',
+                        byteSize: (rawFm as any).byteSize ?? 0,
+                        mimeType: (rawFm as any).mimeType ?? 'application/octet-stream',
                         firstCreatedTimestamp: rawFm.firstCreatedTimestamp,
                         lastUpdatedTimestamp: rawFm.lastUpdatedTimestamp,
                     };
