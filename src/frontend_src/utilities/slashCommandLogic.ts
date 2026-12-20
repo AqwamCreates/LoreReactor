@@ -6,13 +6,14 @@ import {
     getMaxCharacterTimelineId,
     normalizeTimelineId,
     getPerspectiveMessageHistory,
+    parseCharacterTimelineKey,
 } from './timelineLogic';
 import {
     getReachableLocationsByCharacter,
     getCoLocatedParticipants,
     getCurrentLocationId,
 } from './locationLogic';
-import { getCoLocatedTransports, getLiveTransportEnergy } from './transportLogic';
+import { getCoLocatedTransports, getLiveTransportEnergy, getLatestTransportMessage } from './transportLogic';
 import { getCharacterPhysicalKeyIds, getCharacterRemoteKeyIds, isTransportLocked } from './securityLogic';
 import {
     findLatestMessage,
@@ -29,7 +30,7 @@ import { useEntitiesStore } from '../hooks/useEntitiesStore';
 export type ArgType =
     | 'text' | 'session_location' | 'global_location' | 'reachable_location'
     | 'session_character' | 'global_character' | 'all_character' | 'colocated_character' | 'colocated_or_self_character'
-    | 'session_transport' | 'colocated_transport'
+    | 'session_transport' | 'colocated_transport' | 'attached_transport'
     | 'past_checkpoint' | 'past_time_travel_passenger' | 'future_time_travel_passenger'
     | 'held_key'
     | 'clothing' | 'audio' | 'item' | 'context' | 'rng_table'
@@ -37,7 +38,8 @@ export type ArgType =
     | 'prompt_block' | 'tokenSampler' | 'stop_pattern' | 'summarizer' | 'profile'
     | 'world' | 'account' | 'multiplayer_session'
     | 'language_model' | 'text_to_speech_model' | 'speech_to_text_model' | 'image_model' | 'video_model' | 'decision_model'
-    | 'language_model_strategy' | 'text_to_speech_model_strategy' | 'speech_to_text_model_strategy' | 'image_model_strategy' | 'video_model_strategy' | 'decision_model_strategy';
+    | 'language_model_strategy' | 'text_to_speech_model_strategy' | 'speech_to_text_model_strategy' | 'image_model_strategy' | 'video_model_strategy' | 'decision_model_strategy'
+    | 'mind_control_command' | 'active_timer' | 'active_stopwatch' | 'active_schedule' | 'active_note' | 'trade_offer';
 
 export interface SlashArg { name: string; type: ArgType; desc: string; optional?: boolean; example?: string; }
 export interface SlashSub { name: string; desc: string; args?: SlashArg[]; }
@@ -96,7 +98,7 @@ export const COMMAND_TREE: SlashCmd[] = [
         ]},
         { name: 'detach', desc: 'Detach an attached transport', args: [
             { name: 'transport', type: 'colocated_transport', desc: 'Pulling transport' },
-            { name: 'target_transport', type: 'colocated_transport', desc: 'Transport to detach' },
+            { name: 'target_transport', type: 'attached_transport', desc: 'Transport to detach' },
         ]},
     ]},
     { name: 'stretcher', desc: 'Carry a co-located character to an adjacent location', subs: [
@@ -143,12 +145,12 @@ export const COMMAND_TREE: SlashCmd[] = [
         ]},
         { name: 'change', desc: 'Change one of your mind control commands by index', args: [
             { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
-            { name: 'index', type: 'text', desc: '1-based command index to replace', example: '1' },
+            { name: 'index', type: 'mind_control_command', desc: '1-based command index to replace' },
             { name: 'prompt', type: 'text', desc: 'New mind control instruction', example: 'Protect me at all costs.' },
         ]},
         { name: 'remove', desc: 'Remove one of your mind control commands', args: [
             { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self or co-located)' },
-            { name: 'index', type: 'text', desc: '1-based command index or text match (optional)', example: '1', optional: true },
+            { name: 'index', type: 'mind_control_command', desc: '1-based command index to remove', optional: true },
         ]},
         { name: 'clear', desc: 'Clear your mind control commands from a target', args: [
             { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
@@ -188,17 +190,17 @@ export const COMMAND_TREE: SlashCmd[] = [
             { name: 'name', type: 'text', desc: 'Timer name', example: 'Bomb' },
             { name: 'duration', type: 'text', desc: 'Duration', example: '5m' }
         ]},
-        { name: 'check', desc: 'Check timer', args: [{ name: 'name', type: 'text', desc: 'Timer name', example: 'Bomb', optional: true }] },
-        { name: 'delete', desc: 'Delete timer', args: [{ name: 'name', type: 'text', desc: 'Timer name', example: 'Bomb' }] },
+        { name: 'check', desc: 'Check timer', args: [{ name: 'name', type: 'active_timer', desc: 'Timer name', optional: true }] },
+        { name: 'delete', desc: 'Delete timer', args: [{ name: 'name', type: 'active_timer', desc: 'Timer name' }] },
         { name: 'list', desc: 'List all timers' },
     ]},
     { name: 'stopwatch', desc: 'Stopwatches', subs: [
         { name: 'start', desc: 'Start stopwatch', args: [{ name: 'name', type: 'text', desc: 'Stopwatch name', example: 'Race' }] },
-        { name: 'pause', desc: 'Pause stopwatch', args: [{ name: 'name', type: 'text', desc: 'Stopwatch name', example: 'Race' }] },
-        { name: 'resume', desc: 'Resume stopwatch', args: [{ name: 'name', type: 'text', desc: 'Stopwatch name', example: 'Race' }] },
-        { name: 'stop', desc: 'Stop stopwatch', args: [{ name: 'name', type: 'text', desc: 'Stopwatch name', example: 'Race' }] },
-        { name: 'reset', desc: 'Reset stopwatch', args: [{ name: 'name', type: 'text', desc: 'Stopwatch name', example: 'Race' }] },
-        { name: 'check', desc: 'Check stopwatch', args: [{ name: 'name', type: 'text', desc: 'Stopwatch name', example: 'Race', optional: true }] },
+        { name: 'pause', desc: 'Pause stopwatch', args: [{ name: 'name', type: 'active_stopwatch', desc: 'Stopwatch name' }] },
+        { name: 'resume', desc: 'Resume stopwatch', args: [{ name: 'name', type: 'active_stopwatch', desc: 'Stopwatch name' }] },
+        { name: 'stop', desc: 'Stop stopwatch', args: [{ name: 'name', type: 'active_stopwatch', desc: 'Stopwatch name' }] },
+        { name: 'reset', desc: 'Reset stopwatch', args: [{ name: 'name', type: 'active_stopwatch', desc: 'Stopwatch name' }] },
+        { name: 'check', desc: 'Check stopwatch', args: [{ name: 'name', type: 'active_stopwatch', desc: 'Stopwatch name', optional: true }] },
         { name: 'list', desc: 'List all stopwatches' },
     ]},
     { name: 'schedule', desc: 'Scheduled actions', subs: [
@@ -212,8 +214,8 @@ export const COMMAND_TREE: SlashCmd[] = [
             { name: 'interval', type: 'text', desc: 'Interval', example: '30m' },
             { name: 'action', type: 'text', desc: 'Action description', example: 'Church bell rings' }
         ]},
-        { name: 'check', desc: 'Check schedule', args: [{ name: 'name', type: 'text', desc: 'Schedule name', example: 'patrol', optional: true }] },
-        { name: 'cancel', desc: 'Cancel schedule', args: [{ name: 'name', type: 'text', desc: 'Schedule name', example: 'patrol' }] },
+        { name: 'check', desc: 'Check schedule', args: [{ name: 'name', type: 'active_schedule', desc: 'Schedule name', optional: true }] },
+        { name: 'cancel', desc: 'Cancel schedule', args: [{ name: 'name', type: 'active_schedule', desc: 'Schedule name' }] },
         { name: 'cancel_all', desc: 'Cancel all schedules' },
         { name: 'list', desc: 'List all schedules' },
     ]},
@@ -260,8 +262,8 @@ export const COMMAND_TREE: SlashCmd[] = [
             { name: 'key', type: 'text', desc: 'Note label', example: 'key_location' },
             { name: 'text', type: 'text', desc: 'Note content', example: 'The key is under the mat' }
         ]},
-        { name: 'get', desc: 'Retrieve note', args: [{ name: 'key', type: 'text', desc: 'Note label', example: 'key_location' }] },
-        { name: 'delete', desc: 'Delete note', args: [{ name: 'key', type: 'text', desc: 'Note label', example: 'key_location' }] },
+        { name: 'get', desc: 'Retrieve note', args: [{ name: 'key', type: 'active_note', desc: 'Note label' }] },
+        { name: 'delete', desc: 'Delete note', args: [{ name: 'key', type: 'active_note', desc: 'Note label' }] },
     ]},
     { name: 'inventory', desc: 'Manage items', subs: [
         { name: 'list', desc: 'List all items' },
@@ -288,8 +290,8 @@ export const COMMAND_TREE: SlashCmd[] = [
             { name: 'give_items', type: 'text', desc: 'item:qty', example: 'Iron Sword:1' },
             { name: 'take_items', type: 'text', desc: 'item:qty', example: 'Gold Coin:100' }
         ]},
-        { name: 'accept', desc: 'Accept trade offer', args: [{ name: 'offer_id', type: 'text', desc: 'Offer ID', example: 'a1b2c3d4' }] },
-        { name: 'decline', desc: 'Decline trade offer', args: [{ name: 'offer_id', type: 'text', desc: 'Offer ID', example: 'a1b2c3d4' }] },
+        { name: 'accept', desc: 'Accept trade offer', args: [{ name: 'offer_id', type: 'trade_offer', desc: 'Offer ID' }] },
+        { name: 'decline', desc: 'Decline trade offer', args: [{ name: 'offer_id', type: 'trade_offer', desc: 'Offer ID' }] },
         { name: 'list_offers', desc: 'List pending offers' },
     ]},
     { name: 'invite', desc: 'Bring to current location', args: [{ name: 'character', type: 'session_character', desc: 'Character to invite' }] },
@@ -529,10 +531,24 @@ function getCoLocatedTimelineInstances(
     });
 }
 
+/** Compact "5m 12s" style formatter for remaining durations. */
+function formatRemaining(ms: number): string {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const parts: string[] = [];
+    if (h > 0) parts.push(`${h}h`);
+    if (m > 0) parts.push(`${m}m`);
+    if (s > 0 || parts.length === 0) parts.push(`${s}s`);
+    return parts.join(' ');
+}
+
 export function getEntityOptions(
     type: ArgType,
     data: InteractionData | null,
-    localCharacter: Character | null = null
+    localCharacter: Character | null = null,
+    previousArgs: Record<string, string> = {}
 ): EntityOption[] {
     if (type === 'entity_type') {
         return VALID_ENTITY_TYPES.map(t => ({ value: t, label: t, id: '', extra: '' }));
@@ -630,7 +646,6 @@ export function getEntityOptions(
 
         case 'past_checkpoint': {
             if (!data || !activeChar) return [];
-            // Use perspective history so users only see checkpoints they were conscious to experience
             const localHistory = getPerspectiveMessageHistory(
                 data,
                 activeChar,
@@ -788,7 +803,6 @@ export function getEntityOptions(
 
         case 'item': {
             if (!data || !localCharacter) return [];
-            // Use perspective history to read the latest inventory state the character is aware of
             const perspectiveMessageHistory = getPerspectiveMessageHistory(data, localCharacter, characterExternalTextMessageTypes, undefined, activeTimelineId);
             const lastMsg = perspectiveMessageHistory[perspectiveMessageHistory.length - 1];
             if (lastMsg?.inventory) {
@@ -839,6 +853,145 @@ export function getEntityOptions(
 
         case 'knowledge':
             return data ? mapStandardEntities(localCharacter?.knowledgePrompts || []) : [];
+
+        // ─── Context-Aware State Lists (no duplicated text) ───
+        // label = the identifying thing, id = short badge, extra = DIFFERENT metadata only.
+
+        case 'mind_control_command': {
+            if (!data || !localCharacter) return [];
+            const targetQuery = previousArgs['target'];
+            if (!targetQuery) return [];
+
+            const parsed = parseCharacterTimelineKey(targetQuery);
+            const targetChar =
+                data.participants?.find(p => p.id === parsed.characterId) ||
+                store.allCharacters.find(c => c.id === parsed.characterId);
+            if (!targetChar) return [];
+
+            const targetTimelineId = parsed.explicitBaseTimeline
+                ? undefined
+                : (parsed.timelineId ?? findLatestMessage(data, targetChar)?.message?.timelineId);
+            const latestMsg = findLatestMessage(data, targetChar, undefined, targetTimelineId)?.message;
+            if (!latestMsg?.mindControlPrompts) return [];
+
+            // Commands implanted BY the local protagonist on the target.
+            const commands = latestMsg.mindControlPrompts[localCharacter.id] || [];
+            return commands.map((cmd, i) => ({
+                value: String(i + 1),
+                label: cmd,
+                id: `#${i + 1}`,
+                extra: '',
+            }));
+        }
+
+        case 'attached_transport': {
+            if (!data) return [];
+            const pullingTransportQuery = previousArgs['transport'];
+            if (!pullingTransportQuery) {
+                return localCharacter ? mapStandardEntities(getCoLocatedTransports(data, localCharacter)) : [];
+            }
+
+            const pullingTransport = data.transports?.find(
+                t => t.id === pullingTransportQuery || t.id.startsWith(pullingTransportQuery)
+            );
+            if (!pullingTransport) return [];
+
+            const latestMsg = getLatestTransportMessage(data, pullingTransport.id);
+            const attachedIds = latestMsg?.attachedTransportIds || [];
+
+            return attachedIds.map(id => {
+                const tr = data.transports?.find(t => t.id === id);
+                if (!tr) return null;
+                const energy = Math.round(getLiveTransportEnergy(data, tr) * 100) / 100;
+                return {
+                    value: tr.id,
+                    label: tr.name || tr.id,
+                    id: tr.id.substring(0, 8),
+                    extra: `Cap: ${tr.capacity} | Energy: ${energy}/${tr.maximumEnergy}`,
+                };
+            }).filter((x): x is EntityOption => x !== null);
+        }
+
+        case 'active_timer': {
+            if (!data || !localCharacter) return [];
+            const latestMsg = findLatestMessage(data, localCharacter, undefined, activeTimelineId)?.message;
+            const timers = latestMsg?.activeToolActions?.timers || [];
+            const now = Date.now();
+            return timers.map(t => {
+                const remaining = t.targetTimestamp - now;
+                return {
+                    value: t.name,
+                    label: t.name,
+                    id: 'timer',
+                    extra: remaining <= 0 ? 'EXPIRED' : `${formatRemaining(remaining)} remaining`,
+                };
+            });
+        }
+
+        case 'active_stopwatch': {
+            if (!data || !localCharacter) return [];
+            const latestMsg = findLatestMessage(data, localCharacter, undefined, activeTimelineId)?.message;
+            const stopwatches = latestMsg?.activeToolActions?.stopwatches || [];
+            const now = Date.now();
+            return stopwatches.map(s => {
+                const elapsed = s.pausedElapsedMs !== undefined ? s.pausedElapsedMs : now - s.startTimestamp;
+                return {
+                    value: s.name,
+                    label: s.name,
+                    id: 'sw',
+                    extra: `${s.pausedElapsedMs !== undefined ? 'Paused' : 'Running'} @ ${formatRemaining(elapsed)}`,
+                };
+            });
+        }
+
+        case 'active_schedule': {
+            if (!data || !localCharacter) return [];
+            const latestMsg = findLatestMessage(data, localCharacter, undefined, activeTimelineId)?.message;
+            const schedules = latestMsg?.activeToolActions?.schedules || [];
+            const now = Date.now();
+            return schedules.map(s => ({
+                value: s.name,
+                label: s.name,
+                id: 'sched',
+                extra: `${formatRemaining(s.triggerTimestamp - now)} → ${s.action}${s.repeatIntervalMs ? ` (repeats ${formatRemaining(s.repeatIntervalMs)})` : ''}`,
+            }));
+        }
+
+        case 'active_note': {
+            if (!data || !localCharacter) return [];
+            const latestMsg = findLatestMessage(data, localCharacter, undefined, activeTimelineId)?.message;
+            const notes = latestMsg?.activeToolActions?.notes || {};
+            return Object.entries(notes).map(([k, v]) => ({
+                value: k,
+                label: k,
+                id: 'note',
+                extra: v.length > 60 ? `${v.slice(0, 60)}…` : v,
+            }));
+        }
+
+        case 'trade_offer': {
+            if (!data || !localCharacter) return [];
+            const latestMsg = findLatestMessage(data, localCharacter, undefined, activeTimelineId)?.message;
+            const offers = latestMsg?.activeToolActions?.tradeOffers || [];
+            const myKey = getCharacterTimelineKey(localCharacter.id, activeTimelineId);
+
+            const relevantOffers = offers.filter(o => o.toCharacterId === myKey || o.fromCharacterId === myKey);
+            return relevantOffers.map(o => {
+                const give = Object.entries(o.giveItems).map(([k, v]) => `${k}×${v}`).join(', ') || 'nothing';
+                const take = Object.entries(o.takeItems).map(([k, v]) => `${k}×${v}`).join(', ') || 'nothing';
+                const counterpartKey = o.fromCharacterId === myKey ? o.toCharacterId : o.fromCharacterId;
+                const counterpartId = parseCharacterTimelineKey(counterpartKey).characterId;
+                const counterpartChar =
+                    data.participants?.find(p => p.id === counterpartId) ||
+                    store.allCharacters.find(c => c.id === counterpartId);
+                return {
+                    value: o.id,
+                    label: `${give} → ${take}`,
+                    id: o.id.substring(0, 8),
+                    extra: `with ${counterpartChar?.name || counterpartKey}`,
+                };
+            });
+        }
 
         default:
             return [];
@@ -974,6 +1127,7 @@ export function computeSlashAutocomplete(
     const resolveArgAutocomplete = (
         arg: SlashArg,
         crumbTrail: SlashCrumb[],
+        previousArgs: Record<string, string>,
         queryOverride = effectiveQuery,
         indexOverride = effectiveIndex,
     ): SlashAutocompleteComputeResult => {
@@ -997,7 +1151,7 @@ export function computeSlashAutocomplete(
             }
         }
 
-        const entities = getEntityOptions(arg.type, interactionData, localProtagonist)
+        const entities = getEntityOptions(arg.type, interactionData, localProtagonist, previousArgs)
             .filter(e => !alreadyPicked?.has(e.value.toLowerCase()));
         const filtered = rankByQuery(entities, queryForFilter, e => e.label, e => [e.id, e.value, e.extra]);
 
@@ -1019,7 +1173,7 @@ export function computeSlashAutocomplete(
         }
 
         if (cmd.args && cmd.args.length > 0) {
-            return resolveArgAutocomplete(cmd.args[0], trail());
+            return resolveArgAutocomplete(cmd.args[0], trail(), {});
         }
 
         return complete();
@@ -1035,8 +1189,16 @@ export function computeSlashAutocomplete(
     const argOffset = sub ? 2 : 1;
     const argIndex = effectiveIndex - argOffset;
 
+    // Build the context map of already-typed positional args (name -> raw token).
+    const previousArgs: Record<string, string> = {};
+    for (let i = 0; i < argIndex; i++) {
+        if (args[i] && parts[argOffset + i]) {
+            previousArgs[args[i].name] = parts[argOffset + i];
+        }
+    }
+
     if (argIndex < args.length) {
-        return resolveArgAutocomplete(args[argIndex], trail(sub));
+        return resolveArgAutocomplete(args[argIndex], trail(sub), previousArgs);
     }
 
     const lastArgIdx = args.length - 1;
@@ -1044,7 +1206,7 @@ export function computeSlashAutocomplete(
     if (lastArg && lastArg.type === 'text') {
         const lastArgTokenIdx = argOffset + lastArgIdx;
         const multiWordQuery = parts.slice(lastArgTokenIdx).join(' ').toLowerCase();
-        return resolveArgAutocomplete(lastArg, trail(sub), multiWordQuery, lastArgTokenIdx);
+        return resolveArgAutocomplete(lastArg, trail(sub), previousArgs, multiWordQuery, lastArgTokenIdx);
     }
 
     return complete(sub);
