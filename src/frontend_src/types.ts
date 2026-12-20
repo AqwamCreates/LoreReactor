@@ -5,6 +5,11 @@ export type tristateInteger = -1 | 0 | 1
 export type regularExpressionContext = 'global' | 'local' | 'previous';
 
 export type regularExpressionTarget = 'everyone' | 'listener' | 'self' | 'protagonist' | 'non-protagonist' | 'narrator';
+export interface RegularExpressionTrigger {
+  trigger: string
+  context: regularExpressionContext
+  target: regularExpressionTarget
+}
 export interface ObjectData {
   id: string;
   name: string;
@@ -20,11 +25,53 @@ export interface RawData {
   firstCreatedTimestamp: number;
   lastUpdatedTimestamp: number;
 }
+export interface PromptBlock extends ObjectData {
+  text: string
+  images?: string[]
+  regularExpressionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  characterIdBindings?: string[]
+  contextIdBindings?: string[]
+  locationIdBindings?: string[]
+  transportIdBindings?: string[]
+  eventIdBindings?: string[]
+  useBase64Encoding?: boolean;
+}
 
-export interface RegularExpressionTrigger {
-  trigger: string
-  context: regularExpressionContext
-  target: regularExpressionTarget
+export interface RawPromptBlock extends RawData {
+  text: string
+  images?: string[]
+  regularExpressionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+  regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
+  messageFilterRegularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+  characterIdBindings?: string[]
+  contextIdBindings?: string[]
+  locationIdBindings?: string[]
+  transportIdBindings?: string[]
+  eventIdBindings?: string[]
+  useBase64Encoding?: boolean;
+}
+export interface TokenSampler extends ObjectData {
+  parameters?: Record<string, unknown>;
+  stopPatterns: StopPattern[];
+  maximumNumberOfTokens?: number;
+}
+
+export interface RawTokenSampler extends RawData {
+  parameters?: Record<string, unknown>;
+  stopPatternIds: string[];
+  maximumNumberOfTokens?: number;
 }
 
 export interface StopPattern extends ObjectData {
@@ -41,6 +88,18 @@ export interface RawStopPattern extends RawData {
   regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
   regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
+}
+
+export type retrievalStrategy = 'dense' | 'sparse' | 'hybrid' | 'maximal marginal relevance'
+
+export type retrievalSortOrder = 'highest' | 'lowest' | 'chronological' | 'reverse_chronological';
+
+export interface RetrievalConfiguration extends ObjectData {
+  retrievalStrategy: retrievalStrategy
+  topK: number,
+  similarityThreshold: number,
+  tokenBudget: number,
+  sortOrderFromTop: retrievalSortOrder
 }
 
 export type SummarizationStrategyType =
@@ -83,37 +142,12 @@ export interface RawSummarizer extends RawData {
   entropyPruningThreshold?: number;        // Below this = fluff (default: 0.35)
   entropyPruningTokenBudget?: number;      // Max tokens to keep raw (default: 2000)
 }
-
-export type retrievalStrategy = 'dense' | 'sparse' | 'hybrid' | 'maximal marginal relevance'
-
-export type retrievalSortOrder = 'highest' | 'lowest' | 'chronological' | 'reverse_chronological';
-
-export interface RetrievalConfiguration extends ObjectData {
-  retrievalStrategy: retrievalStrategy
-  topK: number,
-  similarityThreshold: number,
-  tokenBudget: number,
-  sortOrderFromTop: retrievalSortOrder
-}
-
 export interface RawRetrievalConfiguration extends RawData {
   retrievalStrategy: retrievalStrategy
   topK: number,
   similarityThreshold: number,
   tokenBudget: number,
   sortOrderFromTop: retrievalSortOrder
-}
-
-export interface TokenSampler extends ObjectData {
-  parameters?: Record<string, unknown>;
-  stopPatterns: StopPattern[];
-  maximumNumberOfTokens?: number;
-}
-
-export interface RawTokenSampler extends RawData {
-  parameters?: Record<string, unknown>;
-  stopPatternIds: string[];
-  maximumNumberOfTokens?: number;
 }
 
 export type ApplicationProgrammingInterfaceOrganization = "OpenWeather" | "OpenWeb Ninja" | "SerpApi"
@@ -1455,44 +1489,6 @@ export interface RawModelUsageData extends RawData {
   decisionModelTotalSessionDuration: Record<string, number>;
 }
 
-export interface PromptBlock extends ObjectData {
-  text: string
-  images?: string[]
-  regularExpressionActivationTriggers?: RegularExpressionTrigger[];
-  regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
-  regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
-  regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
-  characterIdBindings?: string[]
-  contextIdBindings?: string[]
-  locationIdBindings?: string[]
-  transportIdBindings?: string[]
-  eventIdBindings?: string[]
-  useBase64Encoding?: boolean;
-}
-
-export interface RawPromptBlock extends RawData {
-  text: string
-  images?: string[]
-  regularExpressionActivationTriggers?: RegularExpressionTrigger[];
-  regularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
-  regularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
-  regularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionActivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionDeactivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionExclusionActivationTriggers?: RegularExpressionTrigger[];
-  messageFilterRegularExpressionExclusionDeactivationTriggers?: RegularExpressionTrigger[];
-  characterIdBindings?: string[]
-  contextIdBindings?: string[]
-  locationIdBindings?: string[]
-  transportIdBindings?: string[]
-  eventIdBindings?: string[]
-  useBase64Encoding?: boolean;
-}
-
 export type promptBlockType =
   | 'System Prompt'
   | 'Think Prompt'
@@ -1801,7 +1797,7 @@ export type viewMode = 'ladder' | 'cinematic' | 'visual novel' | 'card' | 'video
 
 export interface SessionData {
     selectedCharacterId?: string | null;
-    selectedDpplicationProgrammingInterfaceKeyContainerId?: string | null;
+    selectedApplicationProgrammingInterfaceKeyContainerId?: string | null;
     selectedLanguageModelId?: string | null;
     selectedTextToSpeechModelId?: string | null;
     selectedSpeechToTextModelId?: string | null;
@@ -1855,13 +1851,13 @@ export type Entity =
   | Transport
   | Event
   | World 
-  | PromptBlock 
   | LanguageModel
   | TextToSpeechModel
   | SpeechToTextModel
   | ImageGenerationModel
   | VideoGenerationModel
   | DecisionModel
+  | PromptBlock 
   | TokenSampler
   | StopPattern
   | Summarizer

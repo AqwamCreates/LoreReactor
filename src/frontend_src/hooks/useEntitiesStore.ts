@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import type {
-    Character, Context, Location, TokenSampler, StopPattern, Summarizer, RetrievalConfiguration,
+    Character, Context, Location, TokenSampler, StopPattern, Summarizer, RetrievalConfiguration, ApplicationProgrammingInterfaceKeyContainer,
     LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
     LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
     Profile, Extension, World, AudioTrack, Transport, Event, PromptBlock,
@@ -47,6 +47,7 @@ export interface EntityCollectionsState {
     allStopPatterns: StopPattern[];
     allSummarizers: Summarizer[];
     allRetrievalConfigurations: RetrievalConfiguration[];
+    allApplicationProgrammingInterfaceKeyContainers: ApplicationProgrammingInterfaceKeyContainer[];
     allLanguageModelStrategies: LanguageModelStrategy[];
     allTextToSpeechModelStrategies: TextToSpeechModelStrategy[];
     allSpeechToTextModelStrategies: SpeechToTextModelStrategy[];
@@ -185,6 +186,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
     allStopPatterns: [],
     allSummarizers: [],
     allRetrievalConfigurations: [],
+    allApplicationProgrammingInterfaceKeyContainers: [],
     allLanguageModelStrategies: [],
     allTextToSpeechModelStrategies: [],
     allSpeechToTextModelStrategies: [],
@@ -295,6 +297,7 @@ export const useEntitiesStore = create<EntitiesStoreState>((set, get) => ({
             case 'stopPattern': return s.allStopPatterns;
             case 'summarizer': return s.allSummarizers;
             case 'retrievalConfiguration': return s.allRetrievalConfigurations;
+            case 'applicationProgrammingInterfaceKeyContainer': return s.allApplicationProgrammingInterfaceKeyContainers;
             case 'languageModelStrategy': return s.allLanguageModelStrategies;
             case 'textToSpeechModelStrategy': return s.allTextToSpeechModelStrategies;
             case 'speechToTextModelStrategy': return s.allSpeechToTextModelStrategies;
