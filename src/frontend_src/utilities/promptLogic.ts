@@ -1176,7 +1176,7 @@ function getDisplayName(
     return getResolvedDisplayName(participant, ctx, limit, participantTimelineId);
 }
 
-function getFullDisplayName(
+export function getFullDisplayName(
     targetChar: Character,
     participants: Character[],
     knownNames: Record<string, Record<string, boolean>>,

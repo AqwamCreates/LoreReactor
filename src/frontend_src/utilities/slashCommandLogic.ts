@@ -147,6 +147,22 @@ export const COMMAND_TREE: SlashCmd[] = [
             { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
         ]},
     ]},
+    { name: 'knowledge_suppression', desc: 'Set probability of failing to recall world knowledge/lore (0.0 to 1.0)', args: [
+        { name: 'probability', type: 'text', desc: 'Probability (0.0 to 1.0)', example: '0.8' },
+        { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+    ]},
+    { name: 'memory_suppression', desc: 'Set probability of failing to recall long-term memories (0.0 to 1.0)', args: [
+        { name: 'probability', type: 'text', desc: 'Probability (0.0 to 1.0)', example: '0.5' },
+        { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+    ]},
+    { name: 'history_suppression', desc: "Set probability of forgetting recent conversation history (Ribot's Law) (0.0 to 1.0)", args: [
+        { name: 'probability', type: 'text', desc: 'Probability (0.0 to 1.0)', example: '0.7' },
+        { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+    ]},
+    { name: 'identity_suppression', desc: 'Set probability of losing core identity/personality (0.0 to 1.0)', args: [
+        { name: 'probability', type: 'text', desc: 'Probability (0.0 to 1.0)', example: '0.9' },
+        { name: 'target', type: 'colocated_or_self_character', desc: 'Target character (self if omitted)', optional: true },
+    ]},
     { name: 'past_time_travel', desc: 'Rewind & branch to a past message checkpoint', subs: [
         { name: 'list', desc: 'List past message checkpoints in local history' },
         { name: 'travel', desc: 'Travel back in time to a past message checkpoint', args: [
