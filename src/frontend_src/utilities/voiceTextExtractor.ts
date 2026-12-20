@@ -22,6 +22,8 @@ import {
     invisibleEndString,
     imperceptibleStartString,
     imperceptibleEndString,
+    scratchStartString,
+    scratchEndString,
 } from '../dictionaries/stringList';
 import { getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 
@@ -33,8 +35,35 @@ export interface NarratableSegment {
 const isSpace = (ch: string | undefined): boolean => ch === undefined || /\s/.test(ch);
 const isWordChar = (ch: string | undefined): boolean => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 
+// Scratch content (private reasoning) is never narrated and must be removed before anything else is parsed,
+// because marker-like text inside it (an opening quote, an unclosed tool call...) could otherwise swallow the real reply.
+// Closed blocks are removed from the inside out (so nesting is safe), then an unclosed tail (the stream is still
+// inside the block), then any stray closing marker.
+const escapeScratchToken = (token: string): string => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SCRATCH_START_ESCAPED = escapeScratchToken(scratchStartString);
+const SCRATCH_END_ESCAPED = escapeScratchToken(scratchEndString);
+// A closed block with no scratch marker inside it, so nested blocks are removed from the inside out.
+const SCRATCH_INNER_BLOCK_REGEX = new RegExp(
+    `${SCRATCH_START_ESCAPED}(?:(?!${SCRATCH_START_ESCAPED}|${SCRATCH_END_ESCAPED})[\\s\\S])*${SCRATCH_END_ESCAPED}`,
+    'g'
+);
+const SCRATCH_UNCLOSED_TAIL_REGEX = new RegExp(`${SCRATCH_START_ESCAPED}[\\s\\S]*$`);
+const SCRATCH_STRAY_END_REGEX = new RegExp(SCRATCH_END_ESCAPED, 'g');
+
+function stripScratchContent(text: string): string {
+    if (!text.includes(scratchStartString) && !text.includes(scratchEndString)) return text;
+    let stripped = text;
+    let previous: string;
+    do {
+        previous = stripped;
+        stripped = stripped.replace(SCRATCH_INNER_BLOCK_REGEX, '');
+    } while (stripped !== previous);
+    return stripped.replace(SCRATCH_UNCLOSED_TAIL_REGEX, '').replace(SCRATCH_STRAY_END_REGEX, '');
+}
+
 /**
  * STREAMING NOTE: this function is always called with partial text that grows token by token.
+ *  - Scratch (private reasoning) is removed first, even while its closer has not arrived yet, so it is never narrated.
  *  - Markers that have no closer yet in the LAST paragraph are treated optimistically (they open),
  *    because the closer may still be on its way.
  *  - Once a blank line follows a paragraph, that paragraph is final: an opener with no valid closer
@@ -85,6 +114,7 @@ export function extractNarratableText(
         : '';
 
     // Silent (⦇...⦈) and Imperceptible (⦋...⦌) can NEVER be narrated and are always stripped upfront.
+    // Scratch (⦍...⦐) is never narrated either, but it is stripped even earlier (see stripScratchContent).
     const stripRegex = new RegExp(
         `(${codeDifferencePattern}` +
         `${hidePattern}` +
@@ -99,7 +129,7 @@ export function extractNarratableText(
         'gi'
     );
 
-    let cleanText = text.replace(stripRegex, '');
+    let cleanText = stripScratchContent(text).replace(stripRegex, '');
 
     // Streaming: drop a trailing PARTIAL multi-character start marker (e.g. "<thi", half a tool-call
     // tag) so it is never narrated before the rest of the marker has arrived.
