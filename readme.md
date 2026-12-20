@@ -451,6 +451,8 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 	* Models
 
+	* Prompt blocks
+
 	* Many others
 
 ### Character Realism
