@@ -139,9 +139,9 @@ export function useActionMenu(options: UseActionMenuOptions) {
 
         // Find the most recent protagonist message that has > 1 detected format categories
         // Uses perspective history so the format engine only learns from messages the protagonist actually perceived
-        const localMessageHistory = getPerspectiveMessageHistory(interactionData, protagonist);
+        const perspectiveMessageHistory = getPerspectiveMessageHistory(interactionData, protagonist);
         const { text: previousUserMessageText, wrap: prevUserWrap } = findProtagonistReferenceMessage(
-            localMessageHistory,
+            perspectiveMessageHistory,
             [protagonist.id, currentCharacter.id],
         );
 

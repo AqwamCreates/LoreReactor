@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { formatDisplayMessageText } from '../utilities/textDisplayFormatter';
 import { compileMessageDisplayText } from '../utilities/textDisplayCompiler';
-import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { getPerspectiveMessageHistory } from '../utilities/timelineLogic';
 import { useDisplayNameCache, resolveDelayedDisplayNameFromCache } from '../utilities/immersionLogic';
 import { useSlashAutocomplete } from '../hooks/useSlashAutocomplete';
 import { SlashAutocompleteMenu } from './SlashAutocompleteMenu';
@@ -284,7 +284,8 @@ export function CompanionOverlay() {
         if (!state.interactionData) return [];
         const targetChar = state.localProtagonist || state.interactionData.participants?.[0];
         if (!targetChar) return [];
-        return getLocalMessageHistory(state.interactionData, targetChar, characterExternalTextMessageTypes) as TextMessage[];
+        // Uses perspective history so the overlay only shows messages the protagonist actually perceived
+        return getPerspectiveMessageHistory(state.interactionData, targetChar, characterExternalTextMessageTypes) as TextMessage[];
     }, [state.interactionData, state.localProtagonist]);
 
     const displayedMessage = chatMessages.length > 0 ? chatMessages[chatMessages.length - 1] : null;

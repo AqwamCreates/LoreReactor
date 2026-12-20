@@ -3,7 +3,7 @@
 import type { Character, InteractionData, HistoryMessage, Profile, tool, ChatMessage } from "../types";
 import { defaultCharacterTools } from "../dictionaries/defaults";
 import { findLatestMessage } from "./messageLogic";
-import { getLocalMessageHistory, normalizeTimelineId, getMaxCharacterTimelineId } from "./timelineLogic";
+import { getPerspectiveMessageHistory, normalizeTimelineId, getMaxCharacterTimelineId } from "./timelineLogic";
 import { traverseStochasticGraph, type StochasticGraphNode } from "./graphLogic";
 import { weightedSample } from "./characterRealismLogic";
 
@@ -154,7 +154,8 @@ export function getNameMentionCount(
         ? normalizeTimelineId(timelineId)
         : getMaxCharacterTimelineId(interactionData, character.id);
 
-    const localHistory = getLocalMessageHistory(interactionData, character, ['chat'], undefined, resolvedTimelineId);
+    // Use perspective history so the character only counts name mentions from messages they actually perceived
+    const localHistory = getPerspectiveMessageHistory(interactionData, character, ['chat'], undefined, resolvedTimelineId);
     if (localHistory.length === 0) return 0;
 
     const latestMessage = localHistory[localHistory.length - 1] as ChatMessage;
