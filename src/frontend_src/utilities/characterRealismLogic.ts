@@ -1440,6 +1440,110 @@ export function computeEffectiveSkip(
     );
 }
 
+// ─── Sleep / Unconsciousness Wake Mechanics ─────────────────────────────────
+
+const SLEEP_DEPTH_HALF_SATURATION = 4;
+export const SLEEP_PERCEPTION_SALIENCE_THRESHOLD = 2.0;
+
+export function computeUnconsciousDepth(remainingTurns: number): number {
+    if (remainingTurns <= 0) return 0;
+    return remainingTurns / (remainingTurns + SLEEP_DEPTH_HALF_SATURATION);
+}
+
+/** Live combined stamina ratio (saved + elapsed regen), read-only. */
+export function getLiveTotalStaminaRatio(
+    character: Character,
+    data: InteractionData,
+    timelineId?: number,
+): number {
+    const profile = data.profile;
+    const maxChat = getEffectiveMaximumChatStamina(character, profile);
+    const maxAction = getEffectiveMaximumActionStamina(character, profile);
+    const maxTotal = maxChat + maxAction;
+    if (maxTotal <= 0 || maxTotal === Number.POSITIVE_INFINITY) return 1;
+    const latest = findLatestMessage(data, character, undefined, timelineId)?.message;
+    const savedChat = latest?.remainingChatStamina ?? maxChat;
+    const savedAction = latest?.remainingActionStamina ?? maxAction;
+    const { chatRegen, actionRegen } = computeModulatedStaminaRegenationAmounts(character, data, timelineId);
+    const liveChat = Math.min(maxChat, Math.max(0, savedChat + chatRegen));
+    const liveAction = Math.min(maxAction, Math.max(0, savedAction + actionRegen));
+    return Math.max(0, Math.min(1, (liveChat + liveAction) / maxTotal));
+}
+
+/** Probability of STAYING asleep this turn (natural channel). 0 at full pools. */
+export function computeEffectiveWakeSkip(
+    character: Character,
+    data: InteractionData,
+    remainingTurns: number,
+    timelineId?: number,
+): number {
+    const r = getLiveTotalStaminaRatio(character, data, timelineId);
+    if (r >= 1) return 0;
+    const depth = computeUnconsciousDepth(remainingTurns);
+    const baseSkip = Math.max(0, getEffectiveSkipProbability(character, data.profile));
+    return Math.max(0, Math.min(1, (1 - r) * (1 + depth + baseSkip)));
+}
+
+interface SleepStimulusCategory { weight: number; pattern: RegExp }
+const SLEEP_STIMULUS_CATEGORIES: readonly SleepStimulusCategory[] = [
+    { weight: 3.0, pattern: /\b(?:wake(?:s|d|n)?(?:\s+up)?|waking(?:\s+up)?|awake(?:n(?:s|ed|ing)?)?|rise\s+and\s+shine|get\s+up|bangun(?:kan)?|kejut(?:kan)?|jaga)\b/i },
+    { weight: 2.5, pattern: /\b(?:shake[sd]?|shaking|slap(?:s|ped)?|kick(?:s|ed)?|punch(?:es|ed)?|poke[sd]?|prod(?:s|ded)?|hurt(?:s|ing)?|pain(?:ful)?|sting(?:s|ing)?|sakit|tampar|sepak|tumbuk|cubit)\b/i },
+    { weight: 2.0, pattern: /\b(?:loud(?:ly|er)?|nois(?:y|e)|shout(?:s|ed|ing)?|scream(?:s|ed|ing)?|bang(?:s|ed)?|crash(?:es|ed)?|slam(?:s|med)?|boom|thunder|explosion|alarm|siren|roar(?:s|ed)?|blar(?:e|ing)|deafening|bising|jerit|menjerit|dentuman|letupan|loceng)\b/i },
+    { weight: 1.6, pattern: /\b(?:smoke|smok(?:y|ing)|burning|stench|stink(?:s|ing)?|reek(?:s|ing)?|pungent|rotten|acrid|gas(?:oline)?|bau|busuk|hangus|asap)\b/i },
+    { weight: 1.2, pattern: /\b(?:hot|heat|scorching|freezing|cold|icy|itch(?:y|es)?|uncomfortable|wet|damp|soaked|numb|panas|sejuk|gatal|basah|lembap)\b/i },
+    // Compact high-impact CJK / ES set (wake-intent + loud/pain only)
+    { weight: 3.0, pattern: /醒来|醒醒|起床|叫醒|起きて|目覚め|despierta|despiértate|levántate/ },
+    { weight: 2.0, pattern: /大声|吵|尖叫|爆炸|警报|うるさい|爆発|サイレン|grito|ruido|explosión|sirena/ },
+];
+
+/** Pure, deterministic keyword salience (perception exemption + stimulus gate). */
+export function computeSleepStimulusSalience(text: string): number {
+    if (!text) return 0;
+    const normalized = text.replace(/[\u2018\u2019\u02BC`\u00B4]/g, "'").replace(/\s+/g, ' ');
+    let best = 0;
+    for (const { weight, pattern } of SLEEP_STIMULUS_CATEGORIES) {
+        if (pattern.test(normalized)) best = Math.max(best, weight);
+    }
+    return best;
+}
+
+/** Stimulus-channel wake probability, optionally modulated by a DM posterior. */
+export function computeStimulusWakeProbability(
+    character: Character,
+    data: InteractionData,
+    remainingTurns: number,
+    stimulusScore: number,
+    dmWakeProb?: number,
+    timelineId?: number,
+): number {
+    if (stimulusScore <= 0) return 0;
+    const lightness = 1 - computeUnconsciousDepth(remainingTurns);
+    const audioSens = Math.max(0, getEffectiveAudioSensitivity(character, data.profile));
+    const nameSens = Math.max(0, getEffectiveNameSensitivity(character, data.profile));
+    const nameDrive = getNameMentionCount(character, data, timelineId) * nameSens;
+    const statWake = (stimulusScore * (0.5 + 0.5 * audioSens) + nameDrive) * lightness;
+    let prob = statWake / (statWake + 2);
+    if (dmWakeProb !== undefined) {
+        const dm = Math.max(0.01, Math.min(0.99, dmWakeProb));
+        const odds = (prob / Math.max(1e-6, 1 - prob)) * (dm / (1 - dm));
+        prob = odds / (1 + odds);
+    }
+    return Math.max(0, Math.min(1, prob));
+}
+
+/** Heuristic resistance to an explicit `sedative wake` from another character. */
+export function computeWakeResistanceProbability(
+    character: Character,
+    data: InteractionData,
+    remainingTurns: number,
+    timelineId?: number,
+): number {
+    const depth = computeUnconsciousDepth(remainingTurns);
+    const baseSkip = Math.max(0, getEffectiveSkipProbability(character, data.profile));
+    const r = getLiveTotalStaminaRatio(character, data, timelineId);
+    return Math.max(0, Math.min(0.9, depth * (0.5 + 0.5 * baseSkip) * (1.25 - 0.5 * r)));
+}
+
 /**
  * Law 18c: Zajonc (1965) Social Drive Audience Scaling
  */

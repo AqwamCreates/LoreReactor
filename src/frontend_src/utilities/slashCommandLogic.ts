@@ -106,6 +106,13 @@ export const COMMAND_TREE: SlashCmd[] = [
             { name: 'location', type: 'reachable_location', desc: 'Destination adjacent location' },
         ]},
     ]},
+    { name: 'sleep_surface', desc: 'Sleep on a surface, force yourself awake, or list consciousness status', subs: [
+        { name: 'list', desc: 'List co-located characters and their consciousness status' },
+        { name: 'sleep', desc: 'Lie down and sleep for a number of turns (self only)', args: [
+            { name: 'turns', type: 'text', desc: 'Intended number of turns to sleep', example: '8' },
+        ]},
+        { name: 'wake', desc: 'Force yourself awake' },
+    ]},
     { name: 'sedative', desc: 'Sedate or wake up yourself or a co-located character', subs: [
         { name: 'list', desc: 'List co-located characters and their consciousness status' },
         { name: 'sedate', desc: 'Sedate yourself or a co-located character', args: [
@@ -973,7 +980,7 @@ export function computeSlashAutocomplete(
         if (arg.type === 'text') {
             const filteredByQuery = !queryOverride || arg.example?.toLowerCase().includes(queryOverride);
             const exampleOpts: AutocompleteOption[] = filteredByQuery && arg.example
-                ? [{ type: 'example', value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example}- ${arg.desc}` }]
+                ? [{ type: 'example', value: arg.example, label: arg.example, id: 'example', desc: `e.g. ${arg.example} - ${arg.desc}` }]
                 : [];
             return build([...crumbTrail, { label: arg.name, meta: `text${optionalFlag}` }], exampleOpts, false, indexOverride, queryOverride, arg);
         }

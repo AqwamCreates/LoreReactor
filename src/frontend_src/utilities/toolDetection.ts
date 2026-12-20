@@ -265,6 +265,7 @@ export const TOOL_SECURITY_RULES: ToolRule[] = [
     { tool: 'unsummon', label: 'Unsummon Participant', keywords: ['unsummon', 'despawn', 'dispel', 'dismiss', 'banish', 'send away'], tier: 'in_world_mutating', riskDescription: 'Removes a participant character from the active session.' },
     { tool: 'invite', label: 'Invite Participant to Room', keywords: ['invite', 'welcome', 'bring over', 'gather', 'call'], tier: 'in_world_mutating', riskDescription: 'Brings an existing session participant to your current location.' },
     { tool: 'kick', label: 'Eject Participant from Room', keywords: ['kick', 'eject', 'banish', 'dismiss', 'expel', 'bouncer'], tier: 'in_world_mutating', riskDescription: 'Ejects a participant out of your current location.' },
+    { tool: 'sleep_surface', label: 'Sleep & Wake on Surface', keywords: ['sleep', 'nap', 'rest', 'bed', 'unconscious', 'pass out', 'slumber', 'wake up', 'cot', 'mattress', 'sleep_surface'], tier: 'in_world_mutating', riskDescription: 'Allows the character to sleep on a surface, altering their consciousness state and turn counter.' },
 
     // ═════════════════════════════════════════════════════════════════
     // TIER 5: IN-WORLD READ-ONLY NARRATIVE (Pure Cognitive & Dice)

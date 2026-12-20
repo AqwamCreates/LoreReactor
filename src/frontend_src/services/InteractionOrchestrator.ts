@@ -3,12 +3,13 @@
 import type {
     Character, InteractionData, HistoryMessage, InteractionMessage,
     ChatMessage, Location, PromptBlock, RawInteractionData, promptBlockType, Profile,
-    HandleServerResponseResult,
+    HandleServerResponseResult, wakeReason,
 } from '../types';
 import {
     getEffectiveChatProbability, consumeChatStaminaForMessage,
     consumeActionStaminaForMessage, generateActionStaminaForInteractionData,
     generateChatStaminaForInteractionData, getEffectiveChatImpatienceSensitivity,
+    getEffectiveMaximumChatStamina, getEffectiveMaximumActionStamina,
 } from '../utilities/characterLogic';
 import {
     getCurrentLocationId, findReachableLocationByRegularExpression,
@@ -24,7 +25,7 @@ import {
     getCharacterTimelineInstances,
     type CharacterTimelineInstance,
 } from '../utilities/messageLogic';
-import { getCharacterTimelineKey, getMaxCharacterTimelineId } from '../utilities/timelineLogic';
+import { getCharacterTimelineKey, getMaxCharacterTimelineId, normalizeTimelineId, parseCharacterTimelineKey } from '../utilities/timelineLogic';
 import { v4 as uuidv4 } from 'uuid';
 import {
     countParagraphs,
@@ -36,6 +37,10 @@ import {
     computeEffectiveSkip,
     computeChatStaminaConsumptionCost,
     computeMovementCost,
+    computeEffectiveWakeSkip,
+    computeStimulusWakeProbability,
+    computeSleepStimulusSalience,
+    getLiveTotalStaminaRatio,
 } from '../utilities/characterRealismLogic';
 import {
     buildDecisionMultimodalContext,
@@ -354,12 +359,69 @@ function isInstanceUnconscious(
     return latest?.unconsciousDuration !== undefined && latest.unconsciousDuration > 0;
 }
 
-function decrementUnconsciousDurations(data: InteractionData): InteractionData {
+async function computeSleepWakeDmProbability(
+    data: InteractionData,
+    inst: CharacterTimelineInstance,
+    stimulusText: string,
+    signal: AbortSignal,
+    options?: TurnSequenceOptions,
+): Promise<number | undefined> {
+    const dmEngine = getDecisionModelEngine();
+    if (!dmEngine.isReady() || signal.aborted) return undefined;
+    const { envStateText, images } = await buildDecisionMultimodalContext({
+        data,
+        character: inst.character,
+        timelineId: inst.timelineId,
+        modelId: dmEngine.getSelectedModelId() || 'decision',
+        allPromptBlocks: options?.allPromptBlocks ?? [],
+        allRawInteractionDataShells: options?.allRawInteractionDataShells ?? [],
+        excludedBlockTypes: DECISION_EXCLUDED_BLOCKS,
+        signal,
+        includeActiveWorkspaceImages: false,
+    });
+    if (signal.aborted) return undefined;
+    const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId)?.message;
+    const remaining = latest?.unconsciousDuration ?? 0;
+    const r = getLiveTotalStaminaRatio(inst.character, data, inst.timelineId);
+    const stateText = [
+        envStateText,
+        `Sleeper Status: ${inst.character.name} is asleep with ${remaining} turn(s) remaining and ${Math.round(r * 100)}% stamina.`,
+        `Recent Disturbance:\n${stimulusText}`,
+    ].filter(Boolean).join('\n\n');
+    const instructions = `Based on ${inst.character.name}'s character prompt, sleep depth, stamina, and the disturbance, should ${inst.character.name} wake up now or stay asleep?`;
+    const timeoutCtrl = new AbortController();
+    const onAbort = () => timeoutCtrl.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timeoutId = setTimeout(() => timeoutCtrl.abort(), DECISION_MODEL_TIMEOUT_MS);
+    try {
+        const probs = await dmEngine.askChoiceProbabilities(
+            stateText, instructions,
+            {
+                wake: `${inst.character.name} wakes up from the disturbance`,
+                stay_asleep: `${inst.character.name} stays asleep despite the disturbance`,
+            },
+            { ...(images.length > 0 ? { images } : {}), signal: timeoutCtrl.signal },
+        );
+        return probs?.wake;
+    } catch {
+        return undefined;
+    } finally {
+        clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
+async function decrementUnconsciousDurations(
+    data: InteractionData,
+    signal: AbortSignal,
+    options?: TurnSequenceOptions,
+): Promise<InteractionData> {
     const instances = getCharacterTimelineInstances(data);
     let updatedHistories: Record<string, HistoryMessage[]> | null = null;
     let sequenceTime = Date.now();
 
     for (const inst of instances) {
+        if (signal.aborted) break;
         const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId);
         const currentDuration = latest?.message.unconsciousDuration;
         if (!latest || currentDuration === undefined || currentDuration <= 0) continue;
@@ -371,31 +433,72 @@ function decrementUnconsciousDurations(data: InteractionData): InteractionData {
             }
         }
 
-        const nextDuration = Math.max(0, currentDuration - 1);
+        // Bank elapsed regen into the tick (tick resets the elapsed-time anchor).
+        const profile = data.profile;
+        const maxChat = getEffectiveMaximumChatStamina(inst.character, profile);
+        const maxAction = getEffectiveMaximumActionStamina(inst.character, profile);
+        const { chatRegen, actionRegen } = computeModulatedStaminaRegenationAmounts(inst.character, data, inst.timelineId);
+        const bankedChat = Math.min(maxChat, (latest.message.remainingChatStamina ?? maxChat) + chatRegen);
+        const bankedAction = Math.min(maxAction, (latest.message.remainingActionStamina ?? maxAction) + actionRegen);
+
+        // Gather co-located stimulus since the sleeper's last message.
+        const locId = latest.locationId || 'global';
+        const since = latest.message.firstCreatedTimestamp;
+        const stimulusTexts: string[] = [];
+        let stimulusScore = 0;
+        for (const m of (data.interactionHistories?.[locId] || [])) {
+            if (m.firstCreatedTimestamp <= since) continue;
+            if (m.messageType !== 'chat' && m.messageType !== 'whisper' && m.messageType !== 'narration') continue;
+            if (m.character?.id === inst.character.id && normalizeTimelineId(m.timelineId) === normalizeTimelineId(inst.timelineId)) continue;
+            if (m.messageType === 'whisper') {
+                const targeted = (m.targetCharacterIds || []).some(tid => parseCharacterTimelineKey(tid).characterId === inst.character.id);
+                if (!targeted) continue;
+            }
+            const clean = sanitizeToolSyntax(sanitizeThinkingSyntax(m.text), (m as ChatMessage).toolExecutionResults, true);
+            stimulusScore = Math.max(stimulusScore, computeSleepStimulusSalience(clean));
+            if (clean.trim()) stimulusTexts.push(clean.trim());
+        }
+
+        let nextDuration = Math.max(0, currentDuration - 1);
+        let wakeReasonValue: wakeReason | undefined;
+
+        if (stimulusScore > 0) {
+            const dmProb = await computeSleepWakeDmProbability(data, inst, stimulusTexts.slice(-6).join('\n'), signal, options);
+            const wakeProb = computeStimulusWakeProbability(inst.character, data, currentDuration, stimulusScore, dmProb, inst.timelineId);
+            if (Math.random() < wakeProb) {
+                nextDuration = 0;
+                wakeReasonValue = 'disturbed';
+            }
+        }
+        if (nextDuration > 0) {
+            const wakeSkip = computeEffectiveWakeSkip(inst.character, data, currentDuration, inst.timelineId);
+            if (Math.random() >= wakeSkip) {
+                nextDuration = 0;
+                wakeReasonValue = 'rested';
+            }
+        }
+        if (nextDuration === 0 && wakeReasonValue === undefined) wakeReasonValue = 'natural';
+
         sequenceTime++;
         const tickMsg = createMessage(inst.character, {
             messageType: 'interaction',
             unconsciousDuration: nextDuration,
+            ...(nextDuration === 0 && wakeReasonValue !== undefined ? { wakeReason: wakeReasonValue } : {}),
+            remainingChatStamina: bankedChat,
+            remainingActionStamina: bankedAction,
             timelineId: inst.timelineId,
             timestamp: sequenceTime,
             previousMessage: latest.message,
             interactionData: { ...data, interactionHistories: updatedHistories },
         });
 
-        const locId = latest.locationId || 'global';
         if (!updatedHistories[locId]) updatedHistories[locId] = [];
         updatedHistories[locId].push(tickMsg);
     }
 
     if (!updatedHistories) return data;
-
     const totalMessages = Object.values(updatedHistories).reduce((sum, msgs) => sum + msgs.length, 0);
-    return {
-        ...data,
-        interactionHistories: updatedHistories,
-        numberOfMessages: totalMessages,
-        lastUpdatedTimestamp: sequenceTime,
-    };
+    return { ...data, interactionHistories: updatedHistories, numberOfMessages: totalMessages, lastUpdatedTimestamp: sequenceTime };
 }
 
 export async function runTurnSequence(
@@ -868,7 +971,7 @@ export async function runTurnSequence(
     }
 
     if (!abortController.signal.aborted) {
-        workingData = decrementUnconsciousDurations(workingData);
+        workingData = await decrementUnconsciousDurations(workingData, abortController.signal, options);
         emitIntermediateData(workingData);
     }
 

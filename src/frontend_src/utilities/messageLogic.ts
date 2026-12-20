@@ -4,7 +4,8 @@ import { deleteRawMessage, saveRawInteractionData, loadAllRawInteractionDataShel
 import type {
     InteractionData, HistoryMessage, ChatMessage, Character, Profile, messageType,
     ActiveToolActions, BaseMessage, InteractionMessage, Inventory,
-    NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage
+    NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage,
+    wakeReason
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -501,6 +502,7 @@ export interface CreateMessageOptions {
     mindControlPrompts?: Record<string, string[]>;
     characterSuppressions?: Record<string, number | undefined>;
     unconsciousDuration?: number;
+    wakeReason?: wakeReason;
     clothingWearingStatuses?: Record<string, boolean>;
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
@@ -627,6 +629,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ...(mindControlPrompts ? { mindControlPrompts } : {}),
         ...(characterSuppressions && Object.keys(characterSuppressions).length > 0 ? { characterSuppressions: characterSuppressions as any } : {}),
         ...(unconsciousDuration !== undefined ? { unconsciousDuration } : {}),
+        ...(options?.wakeReason !== undefined ? { wakeReason: options.wakeReason } : {}),
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
         remainingChatStamina,
         remainingActionStamina,
