@@ -1,35 +1,20 @@
 // src/frontend_src/utilities/dataConverters.ts
 
 import type {
-    Character, Context, Location, AudioTrack, Transport, Event, TokenSampler, Profile, PromptBlock,
-    Clothing, TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StopPattern,
-    EntityFolder, entityType, Voice,
-    tool, toolUsageDisplayMode, RegularExpressionTrigger, regularExpressionContext,
-    regularExpressionTarget, tristateInteger, cacheConfigurationType,
+    Character, Context, Location, AudioTrack, Transport, Event,
+    LanguageModel, TextToSpeechModel, SpeechToTextModel, ImageGenerationModel, VideoGenerationModel, DecisionModel,
+    PromptBlock, TokenSampler, StopPattern, Summarizer, SummarizationStrategyType,
+    RetrievalConfiguration, ApplicationProgrammingInterfaceKeyContainer, ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterface, ApplicationProgrammingInterfaceKey,
+    Profile, LanguageModelStrategy, TextToSpeechModelStrategy, SpeechToTextModelStrategy, ImageGenerationModelStrategy, VideoGenerationModelStrategy, DecisionModelStrategy,
+    EntityFolder, entityType,
+    Clothing, TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StarterPrompt, Voice,
+    tool, toolUsageDisplayMode, toolUsageDisplayPlacementMode,
+    RegularExpressionTrigger, regularExpressionContext, regularExpressionTarget,
+    tristateInteger, cacheConfigurationType,
     AutoResumeSignal, deviceType,
-    toolUsageDisplayPlacementMode,
-    textType,
-    StarterPrompt,
-    entityImageType,
-    Summarizer,
-    SummarizationStrategyType,
-    RetrievalConfiguration,
-    textGenerationBehaviourOnNarration,
-    promptFormatMode,
-    participantScopeMode,
-    participantInsertionMode,
-    LanguageModel,
-    TextToSpeechModel,
-    SpeechToTextModel,
-    ImageGenerationModel,
-    VideoGenerationModel,
-    DecisionModel,
-    LanguageModelStrategy,
-    TextToSpeechModelStrategy,
-    SpeechToTextModelStrategy,
-    ImageGenerationModelStrategy,
-    VideoGenerationModelStrategy,
-    DecisionModelStrategy,
+    textType, entityImageType,
+    textGenerationBehaviourOnNarration, promptFormatMode,
+    participantScopeMode, participantInsertionMode,
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import { UUID_REGEX } from './dataTypes';
@@ -60,6 +45,7 @@ function parseRegexTriggers(
     fallbackTarget: regularExpressionTarget = 'everyone',
 ): RegularExpressionTrigger[] | undefined {
     if (!raw) return undefined;
+
     if (Array.isArray(raw)) {
         const triggers: RegularExpressionTrigger[] = [];
         for (const item of raw) {
@@ -75,6 +61,7 @@ function parseRegexTriggers(
         }
         return triggers.length > 0 ? triggers : undefined;
     }
+
     return undefined;
 }
 
@@ -202,6 +189,7 @@ function parseVoices(raw: unknown): Voice[] | undefined {
 }
 
 const VALID_TOOL_USAGE_DISPLAY_MODES: toolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
+
 function parseToolUsageDisplayMode(raw: unknown, fallback: toolUsageDisplayMode): toolUsageDisplayMode {
     if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as toolUsageDisplayMode)) {
         return raw as toolUsageDisplayMode;
@@ -218,6 +206,7 @@ const VALID_TOOL_USAGE_DISPLAY_PLACEMENT_MODES: toolUsageDisplayPlacementMode[] 
     'after paragraph',
     'bottom',
 ];
+
 function parseToolUsageDisplayPlacementMode(
     raw: unknown,
     fallback: toolUsageDisplayPlacementMode = 'before sentence'
@@ -229,6 +218,7 @@ function parseToolUsageDisplayPlacementMode(
 }
 
 const VALID_PROMPT_FORMAT_MODES: promptFormatMode[] = ['none', 'instruction', 'chat', 'chat-instruction'];
+
 function parsePromptFormatMode(raw: unknown): promptFormatMode {
     if (typeof raw === 'string' && VALID_PROMPT_FORMAT_MODES.includes(raw as promptFormatMode)) {
         return raw as promptFormatMode;
@@ -237,14 +227,14 @@ function parsePromptFormatMode(raw: unknown): promptFormatMode {
 }
 
 const VALID_ENTITY_TYPES: entityType[] = [
-    'character', 'context', 'location', 'audioTrack', 'transport', 'event',
-    'world', 'promptBlock', 'interactionData', 'languageModel',
-    'textToSpeechModel', 'speechToTextModel',
+    'character', 'context', 'location', 'audioTrack', 'transport', 'event', 'world',
+    'languageModel', 'textToSpeechModel', 'speechToTextModel',
     'imageGenerationModel', 'videoGenerationModel', 'decisionModel',
-    'tokenSampler', 'stopPattern', 'summarizer', 'retrievalConfiguration',
+    'promptBlock', 'tokenSampler', 'stopPattern', 'summarizer', 'retrievalConfiguration', 'applicationProgrammingInterfaceKeyContainer',
+    'profile',
     'languageModelStrategy', 'textToSpeechModelStrategy', 'speechToTextModelStrategy',
     'imageGenerationModelStrategy', 'videoGenerationModelStrategy', 'decisionModelStrategy',
-    'profile', 'account', 'multiplayerData', 'entityFolder'
+    'account', 'multiplayerData', 'entityFolder', 'interactionData',
 ];
 
 function parseEntityType(raw: unknown): entityType {
@@ -260,6 +250,7 @@ function parseEntityType(raw: unknown): entityType {
 }
 
 const VALID_DEVICE_TYPES: deviceType[] = ['auto', 'cpu', 'gpu'];
+
 function parseDeviceType(raw: unknown): deviceType {
     if (typeof raw === 'string' && VALID_DEVICE_TYPES.includes(raw as deviceType)) {
         return raw as deviceType;
@@ -662,6 +653,7 @@ function fillRetrievalConfigurationDefaults(raw: unknown): RetrievalConfiguratio
     const sortOrder = (typeof r.sortOrderFromTop === 'string' && validSortOrders.includes(r.sortOrderFromTop))
         ? r.sortOrderFromTop as RetrievalConfiguration['sortOrderFromTop']
         : 'highest';
+
     return {
         id: ensureId(r),
         name: (r.name as string) || 'Unnamed Retrieval Config',
@@ -673,6 +665,74 @@ function fillRetrievalConfigurationDefaults(raw: unknown): RetrievalConfiguratio
         sortOrderFromTop: sortOrder,
         firstCreatedTimestamp: (r.firstCreatedTimestamp as number) || now,
         lastUpdatedTimestamp: (r.lastUpdatedTimestamp as number) || now,
+    };
+}
+
+const VALID_API_ORGANIZATIONS: ApplicationProgrammingInterfaceOrganization[] = [
+    'OpenWeather',
+    'OpenWeb Ninja',
+    'SerpApi',
+];
+
+const VALID_APIS: ApplicationProgrammingInterface[] = [
+    'OpenWeather',
+    'JSearch',
+    'Google Jobs API',
+];
+
+function parseApiKeyList(
+    raw: unknown,
+    defaultApi: ApplicationProgrammingInterface,
+): ApplicationProgrammingInterfaceKey[] {
+    if (!Array.isArray(raw)) return [];
+    const result: ApplicationProgrammingInterfaceKey[] = [];
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue;
+        const entry = item as Record<string, unknown>;
+        const key = typeof entry.key === 'string' ? entry.key : '';
+        const apiRaw = entry.applicationProgrammingInterface;
+        const applicationProgrammingInterface: ApplicationProgrammingInterface =
+            typeof apiRaw === 'string' && VALID_APIS.includes(apiRaw as ApplicationProgrammingInterface)
+                ? (apiRaw as ApplicationProgrammingInterface)
+                : defaultApi;
+        result.push({ applicationProgrammingInterface, key });
+    }
+    return result;
+}
+
+export function fillApplicationProgrammingInterfaceKeyContainerDefaults(
+    kc: Record<string, unknown>,
+): ApplicationProgrammingInterfaceKeyContainer {
+    const now = Date.now();
+    const rawKeys =
+        kc.applicationProgrammingInterfaceKeys &&
+        typeof kc.applicationProgrammingInterfaceKeys === 'object' &&
+        !Array.isArray(kc.applicationProgrammingInterfaceKeys)
+            ? (kc.applicationProgrammingInterfaceKeys as Record<string, unknown>)
+            : {};
+
+    const defaultApiByOrg: Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterface> = {
+        OpenWeather: 'OpenWeather',
+        'OpenWeb Ninja': 'JSearch',
+        SerpApi: 'Google Jobs API',
+    };
+
+    const applicationProgrammingInterfaceKeys = {} as Record<
+        ApplicationProgrammingInterfaceOrganization,
+        ApplicationProgrammingInterfaceKey[]
+    >;
+
+    for (const org of VALID_API_ORGANIZATIONS) {
+        applicationProgrammingInterfaceKeys[org] = parseApiKeyList(rawKeys[org], defaultApiByOrg[org]);
+    }
+
+    return {
+        id: ensureId(kc),
+        name: (kc.name as string) || 'Unnamed API Key Container',
+        description: (kc.description as string) || undefined,
+        applicationProgrammingInterfaceKeys,
+        firstCreatedTimestamp: (kc.firstCreatedTimestamp as number) || now,
+        lastUpdatedTimestamp: (kc.lastUpdatedTimestamp as number) || now,
     };
 }
 
@@ -1034,7 +1094,6 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         randomizeTextCharacterInjection: (p.randomizeTextCharacterInjection as boolean) ?? false,
         randomizeTextCharacterInjectionOnRetry: (p.randomizeTextCharacterInjectionOnRetry as boolean) ?? true,
         maximumNumberOfTextCharacterRandomizationPerModel: (p.maximumNumberOfTextCharacterRandomizationPerModel as number) ?? 1,
-        weatherApiKey: (p.weatherApiKey as string) || undefined,
         useFrontCameraImage: (p.useFrontCameraImage as tristateInteger) ?? 0,
         numberOfMessagesToDisableThinkPrompt: (p.numberOfMessagesToDisableThinkPrompt as number) ?? 0,
         numberOfMessagesToDisableMetaThinkInstructions: (p.numberOfMessagesToDisableMetaThinkInstructions as number) ?? 0,
@@ -1127,9 +1186,11 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
     let jsonStr = text;
     const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*)```/);
     if (codeBlockMatch) jsonStr = codeBlockMatch[1];
+
     try {
         const parsed = JSON.parse(jsonStr);
         if (!parsed || typeof parsed !== 'object') return null;
+
         const result: GeneratedOutput = {};
 
         if (Array.isArray(parsed.characters)) {
@@ -1150,9 +1211,6 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.events)) {
             result.events = parsed.events.map((ev: Record<string, unknown>) => fillEventDefaults(ev));
         }
-        if (Array.isArray(parsed.promptBlocks)) {
-            result.promptBlocks = parsed.promptBlocks.map((b: Record<string, unknown>) => fillPromptBlockDefaults(b));
-        }
         if (Array.isArray(parsed.languageModels)) {
             result.languageModels = parsed.languageModels.map((m: Record<string, unknown>) => fillLanguageModelDefaults(m));
         }
@@ -1171,8 +1229,24 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.decisionModels)) {
             result.decisionModels = parsed.decisionModels.map((d: Record<string, unknown>) => fillDecisionModelDefaults(d));
         }
+        if (Array.isArray(parsed.promptBlocks)) {
+            result.promptBlocks = parsed.promptBlocks.map((b: Record<string, unknown>) => fillPromptBlockDefaults(b));
+        }
         if (Array.isArray(parsed.summarizers)) {
             result.summarizers = parsed.summarizers.map((s: Record<string, unknown>) => fillSummarizerDefaults(s));
+        }
+        if (Array.isArray(parsed.retrievalConfigurations)) {
+            (result as any).retrievalConfigurations = parsed.retrievalConfigurations
+                .map((r: unknown) => fillRetrievalConfigurationDefaults(r))
+                .filter((r: RetrievalConfiguration | undefined): r is RetrievalConfiguration => !!r);
+        }
+        if (Array.isArray(parsed.applicationProgrammingInterfaceKeyContainers)) {
+            (result as any).applicationProgrammingInterfaceKeyContainers = parsed.applicationProgrammingInterfaceKeyContainers.map(
+                (kc: Record<string, unknown>) => fillApplicationProgrammingInterfaceKeyContainerDefaults(kc)
+            );
+        }
+        if (parsed.profile && typeof parsed.profile === 'object') {
+            result.profile = fillProfileDefaults(parsed.profile as Record<string, unknown>);
         }
         if (Array.isArray(parsed.languageModelStrategies)) {
             result.languageModelStrategies = parsed.languageModelStrategies.map((s: Record<string, unknown>) => fillLanguageModelStrategyDefaults(s));
@@ -1195,9 +1269,6 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.entityFolders)) {
             result.entityFolders = parsed.entityFolders.map((f: Record<string, unknown>) => fillEntityFolderDefaults(f));
         }
-        if (parsed.profile && typeof parsed.profile === 'object') {
-            result.profile = fillProfileDefaults(parsed.profile as Record<string, unknown>);
-        }
         if (parsed.world && typeof parsed.world === 'object') {
             const w = parsed.world as Record<string, unknown>;
             result.world = {
@@ -1213,16 +1284,19 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
                 profile: w.profile && typeof w.profile === 'object' ? fillProfileDefaults(w.profile as Record<string, unknown>) : undefined,
             };
         }
+
         if (
             !result.characters && !result.contexts && !result.locations &&
             !result.audioTracks && !result.transports && !result.events &&
-            !result.promptBlocks && !result.entityFolders &&
-            !result.profile && !result.world &&
+            !result.world &&
             !result.languageModels && !result.textToSpeechModels && !result.speechToTextModels &&
             !result.imageGenerationModels && !result.videoGenerationModels && !result.decisionModels &&
-            !result.summarizers &&
+            !result.promptBlocks && !result.summarizers &&
+            !(result as any).retrievalConfigurations && !(result as any).applicationProgrammingInterfaceKeyContainers &&
+            !result.profile &&
             !result.languageModelStrategies && !result.textToSpeechModelStrategies && !result.speechToTextModelStrategies &&
-            !result.imageGenerationModelStrategies && !result.videoGenerationModelStrategies && !result.decisionModelStrategies
+            !result.imageGenerationModelStrategies && !result.videoGenerationModelStrategies && !result.decisionModelStrategies &&
+            !result.entityFolders
         ) {
             return null;
         }
@@ -1240,13 +1314,17 @@ export function deriveHistoryLabel(output: GeneratedOutput): string {
     if (output.events?.length) return `📅 ${output.events[0].name}${output.events.length > 1 ? ` +${output.events.length - 1}` : ''}`;
     if (output.promptBlocks?.length) return `🧱 ${output.promptBlocks[0].name}${output.promptBlocks.length > 1 ? ` +${output.promptBlocks.length - 1}` : ''}`;
     if (output.summarizers?.length) return `📝 ${output.summarizers[0].name}${output.summarizers.length > 1 ? ` +${output.summarizers.length - 1}` : ''}`;
+    const rcs = (output as any).retrievalConfigurations as RetrievalConfiguration[] | undefined;
+    if (rcs?.length) return `🧭 ${rcs[0].name}${rcs.length > 1 ? ` +${rcs.length - 1}` : ''}`;
+    const kcs = (output as any).applicationProgrammingInterfaceKeyContainers as ApplicationProgrammingInterfaceKeyContainer[] | undefined;
+    if (kcs?.length) return `🗝️ ${kcs[0].name}${kcs.length > 1 ? ` +${kcs.length - 1}` : ''}`;
+    if (output.profile) return `👤 ${output.profile.name}`;
     if (output.languageModelStrategies?.length) return `🧠 ${output.languageModelStrategies[0].name}${output.languageModelStrategies.length > 1 ? ` +${output.languageModelStrategies.length - 1}` : ''}`;
     if (output.textToSpeechModelStrategies?.length) return `🗣️ ${output.textToSpeechModelStrategies[0].name}${output.textToSpeechModelStrategies.length > 1 ? ` +${output.textToSpeechModelStrategies.length - 1}` : ''}`;
     if (output.speechToTextModelStrategies?.length) return `🎙️ ${output.speechToTextModelStrategies[0].name}${output.speechToTextModelStrategies.length > 1 ? ` +${output.speechToTextModelStrategies.length - 1}` : ''}`;
     if (output.imageGenerationModelStrategies?.length) return `🎨 ${output.imageGenerationModelStrategies[0].name}${output.imageGenerationModelStrategies.length > 1 ? ` +${output.imageGenerationModelStrategies.length - 1}` : ''}`;
     if (output.videoGenerationModelStrategies?.length) return `🎬 ${output.videoGenerationModelStrategies[0].name}${output.videoGenerationModelStrategies.length > 1 ? ` +${output.videoGenerationModelStrategies.length - 1}` : ''}`;
     if (output.decisionModelStrategies?.length) return `⚖️ ${output.decisionModelStrategies[0].name}${output.decisionModelStrategies.length > 1 ? ` +${output.decisionModelStrategies.length - 1}` : ''}`;
-    if (output.profile) return `👤 ${output.profile.name}`;
     if (output.entityFolders?.length) return `📁 ${output.entityFolders[0].name}${output.entityFolders.length > 1 ? ` +${output.entityFolders.length - 1}` : ''}`;
     return 'Unknown';
 }

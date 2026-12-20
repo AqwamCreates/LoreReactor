@@ -86,6 +86,7 @@ const SUB_TABS: SubTabDefinition[] = [
     { id: 'stopPattern', label: 'Stop Patterns', icon: entityIcons.stopPattern, superset: 'components' },
     { id: 'summarizer', label: 'Summarizers', icon: entityIcons.summarizer, superset: 'components' },
     { id: 'retrievalConfiguration', label: 'Retrieval Configurations', icon: entityIcons.retrievalConfiguration, superset: 'components' },
+    { id: 'applicationProgrammingInterfaceKeyContainer', label: 'API Key Containers', icon: entityIcons.applicationProgrammingInterfaceKeyContainer, superset: 'components' },
 
     // Models (strict 1:1 with ContextBar 'models' entities)
     { id: 'languageModel', label: 'Language Models', icon: entityIcons.languageModel, superset: 'models' },
@@ -165,6 +166,7 @@ const IGNORED_FIELD_KEYS = new Set([
     'images',
     'base64',
     'apiKey',
+    'key',
     'password',
     'memories',
     'summarizers',
@@ -281,7 +283,6 @@ export function SuperSearchModal({
     const {
         modals,
         entityModals,
-        allRawInteractionDataShells,
         allCharacters,
         allContexts,
         allLocations,
@@ -289,27 +290,29 @@ export function SuperSearchModal({
         allTransports,
         allEvents,
         allWorlds,
-        allPromptBlocks,
         allLanguageModels,
         allTextToSpeechModels,
         allSpeechToTextModels,
         allImageGenerationModels,
         allVideoGenerationModels,
         allDecisionModels,
+        allPromptBlocks,
         allTokenSamplers,
         allStopPatterns,
         allSummarizers,
         allRetrievalConfigurations,
+        allApplicationProgrammingInterfaceKeyContainers,
+        allProfiles,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,
         allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies,
         allVideoGenerationModelStrategies,
         allDecisionModelStrategies,
-        allProfiles,
         allAccounts,
         allMultiplayerData,
         allEntityFolders,
+        allRawInteractionDataShells,
         addToast,
     } = useEntitiesStore();
 
@@ -487,14 +490,16 @@ export function SuperSearchModal({
 
     const categorizedResults = useMemo<Record<SearchTabId, SearchMatchResult[]>>(() => {
         const emptyMap: Record<SearchTabId, SearchMatchResult[]> = {
-            all: [], message: [], interactionData: [], entityFolder: [], character: [], context: [],
-            location: [], promptBlock: [], audioTrack: [], transport: [], event: [], world: [],
+            all: [],
+            character: [], context: [], location: [], audioTrack: [], transport: [], event: [], world: [],
             languageModel: [], textToSpeechModel: [], speechToTextModel: [],
             imageGenerationModel: [], videoGenerationModel: [], decisionModel: [],
-            tokenSampler: [], stopPattern: [], summarizer: [], retrievalConfiguration: [],
+            promptBlock: [], tokenSampler: [], stopPattern: [], summarizer: [], retrievalConfiguration: [], applicationProgrammingInterfaceKeyContainer: [],
+            profile: [],
             languageModelStrategy: [], textToSpeechModelStrategy: [], speechToTextModelStrategy: [],
             imageGenerationModelStrategy: [], videoGenerationModelStrategy: [], decisionModelStrategy: [],
-            profile: [], memory: [], account: [], multiplayerData: [],
+            account: [], multiplayerData: [], entityFolder: [],
+            interactionData: [], memory: [], message: [],
         };
 
         if (!lowerQuery) return emptyMap;
@@ -535,26 +540,40 @@ export function SuperSearchModal({
         emptyMap.audioTrack = scanEntities(searchableAudioTracks.items, 'audioTrack', a => `${entityIcons.audioTrack} ${a.filename || a.name}`, searchableAudioTracks);
         emptyMap.transport = scanEntities(searchableTransports.items, 'transport', t => `${entityIcons.transport} ${t.name}`, searchableTransports);
         emptyMap.event = scanEntities(searchableEvents.items, 'event', e => `${entityIcons.event} ${e.name}`, searchableEvents);
-
-        emptyMap.promptBlock = scanEntities(allPromptBlocks, 'promptBlock', p => `${entityIcons.promptBlock} ${p.name}`);
         emptyMap.world = scanEntities(allWorlds, 'world', w => `${entityIcons.world} ${w.name}`);
+
         emptyMap.languageModel = scanEntities(allLanguageModels, 'languageModel', m => `${entityIcons.languageModel} ${m.name}`);
         emptyMap.textToSpeechModel = scanEntities(allTextToSpeechModels, 'textToSpeechModel', m => `${entityIcons.textToSpeechModel} ${m.name}`);
         emptyMap.speechToTextModel = scanEntities(allSpeechToTextModels, 'speechToTextModel', m => `${entityIcons.speechToTextModel} ${m.name}`);
         emptyMap.imageGenerationModel = scanEntities(allImageGenerationModels, 'imageGenerationModel', m => `${entityIcons.imageGenerationModel} ${m.name}`);
         emptyMap.videoGenerationModel = scanEntities(allVideoGenerationModels, 'videoGenerationModel', m => `${entityIcons.videoGenerationModel} ${m.name}`);
         emptyMap.decisionModel = scanEntities(allDecisionModels, 'decisionModel', m => `${entityIcons.decisionModel} ${m.name}`);
+
+        emptyMap.promptBlock = scanEntities(allPromptBlocks, 'promptBlock', p => `${entityIcons.promptBlock} ${p.name}`);
         emptyMap.tokenSampler = scanEntities(allTokenSamplers, 'tokenSampler', s => `${entityIcons.tokenSampler} ${s.name}`);
         emptyMap.stopPattern = scanEntities(allStopPatterns, 'stopPattern', sp => `${entityIcons.stopPattern} ${sp.name}`);
         emptyMap.summarizer = scanEntities(allSummarizers, 'summarizer', s => `${entityIcons.summarizer} ${s.name}`);
         emptyMap.retrievalConfiguration = scanEntities(allRetrievalConfigurations, 'retrievalConfiguration', rc => `${entityIcons.retrievalConfiguration} ${rc.name}`);
+        emptyMap.applicationProgrammingInterfaceKeyContainer = scanEntities(
+            allApplicationProgrammingInterfaceKeyContainers,
+            'applicationProgrammingInterfaceKeyContainer',
+            kc => `${entityIcons.applicationProgrammingInterfaceKeyContainer} ${kc.name}`
+        );
+
+        emptyMap.profile = scanEntities(allProfiles, 'profile', p => `${entityIcons.profile} ${p.name}`);
+
         emptyMap.languageModelStrategy = scanEntities(allLanguageModelStrategies, 'languageModelStrategy', s => `${entityIcons.languageModelStrategy} ${s.name}`);
         emptyMap.textToSpeechModelStrategy = scanEntities(allTextToSpeechModelStrategies, 'textToSpeechModelStrategy', s => `${entityIcons.textToSpeechModelStrategy} ${s.name}`);
         emptyMap.speechToTextModelStrategy = scanEntities(allSpeechToTextModelStrategies, 'speechToTextModelStrategy', s => `${entityIcons.speechToTextModelStrategy} ${s.name}`);
         emptyMap.imageGenerationModelStrategy = scanEntities(allImageGenerationModelStrategies, 'imageGenerationModelStrategy', s => `${entityIcons.imageGenerationModelStrategy} ${s.name}`);
         emptyMap.videoGenerationModelStrategy = scanEntities(allVideoGenerationModelStrategies, 'videoGenerationModelStrategy', s => `${entityIcons.videoGenerationModelStrategy} ${s.name}`);
         emptyMap.decisionModelStrategy = scanEntities(allDecisionModelStrategies, 'decisionModelStrategy', s => `${entityIcons.decisionModelStrategy} ${s.name}`);
-        emptyMap.profile = scanEntities(allProfiles, 'profile', p => `${entityIcons.profile} ${p.name}`);
+
+        emptyMap.account = scanEntities(allAccounts, 'account', a => `${entityIcons.account} ${a.name || a.username}`);
+        emptyMap.multiplayerData = scanEntities(allMultiplayerData, 'multiplayerData', m => `${entityIcons.multiplayerData} ${m.name}`);
+        emptyMap.entityFolder = scanEntities(allEntityFolders, 'entityFolder', f => `${entityIcons.entityFolder} ${f.name} (${f.entityType})`);
+
+        emptyMap.interactionData = scanEntities(allRawInteractionDataShells, 'interactionData', s => `${entityIcons.interactionData} ${s.name || 'Untitled Session'}`);
         emptyMap.memory = scanEntities(allMemories, 'memory', m => `🧠 ${typeof m.name === 'string' ? m.name : 'Untitled Memory'}`);
 
         for (const res of emptyMap.memory) {
@@ -569,12 +588,6 @@ export function SuperSearchModal({
                 }
             }
         }
-
-        emptyMap.account = scanEntities(allAccounts, 'account', a => `${entityIcons.account} ${a.name || a.username}`);
-        emptyMap.multiplayerData = scanEntities(allMultiplayerData, 'multiplayerData', m => `${entityIcons.multiplayerData} ${m.name}`);
-
-        emptyMap.entityFolder = scanEntities(allEntityFolders, 'entityFolder', f => `${entityIcons.entityFolder} ${f.name} (${f.entityType})`);
-        emptyMap.interactionData = scanEntities(allRawInteractionDataShells, 'interactionData', s => `${entityIcons.interactionData} ${s.name || 'Untitled Session'}`);
 
         const seenMessageIds = new Set<string>();
         const messageResults: SearchMatchResult[] = [];
@@ -633,13 +646,12 @@ export function SuperSearchModal({
         emptyMap.all = [
             ...emptyMap.message.slice(0, 10),
             ...emptyMap.interactionData.slice(0, 5),
-            ...emptyMap.entityFolder.slice(0, 5),
             ...emptyMap.character.slice(0, 5),
             ...emptyMap.context.slice(0, 5),
             ...emptyMap.location.slice(0, 5),
+            ...emptyMap.audioTrack.slice(0, 5),
             ...emptyMap.transport.slice(0, 5),
             ...emptyMap.event.slice(0, 5),
-            ...emptyMap.promptBlock.slice(0, 5),
             ...emptyMap.world.slice(0, 5),
             ...emptyMap.languageModel.slice(0, 5),
             ...emptyMap.textToSpeechModel.slice(0, 5),
@@ -647,21 +659,23 @@ export function SuperSearchModal({
             ...emptyMap.imageGenerationModel.slice(0, 5),
             ...emptyMap.videoGenerationModel.slice(0, 5),
             ...emptyMap.decisionModel.slice(0, 5),
+            ...emptyMap.promptBlock.slice(0, 5),
             ...emptyMap.tokenSampler.slice(0, 5),
             ...emptyMap.stopPattern.slice(0, 5),
             ...emptyMap.summarizer.slice(0, 5),
             ...emptyMap.retrievalConfiguration.slice(0, 5),
+            ...emptyMap.applicationProgrammingInterfaceKeyContainer.slice(0, 5),
+            ...emptyMap.profile.slice(0, 5),
             ...emptyMap.languageModelStrategy.slice(0, 5),
             ...emptyMap.textToSpeechModelStrategy.slice(0, 5),
             ...emptyMap.speechToTextModelStrategy.slice(0, 5),
             ...emptyMap.imageGenerationModelStrategy.slice(0, 5),
             ...emptyMap.videoGenerationModelStrategy.slice(0, 5),
             ...emptyMap.decisionModelStrategy.slice(0, 5),
-            ...emptyMap.profile.slice(0, 5),
-            ...emptyMap.memory.slice(0, 5),
             ...emptyMap.account.slice(0, 5),
             ...emptyMap.multiplayerData.slice(0, 5),
-            ...emptyMap.audioTrack.slice(0, 5),
+            ...emptyMap.entityFolder.slice(0, 5),
+            ...emptyMap.memory.slice(0, 5),
         ];
 
         return emptyMap;
@@ -673,7 +687,6 @@ export function SuperSearchModal({
         searchableAudioTracks,
         searchableTransports,
         searchableEvents,
-        allPromptBlocks,
         allWorlds,
         allLanguageModels,
         allTextToSpeechModels,
@@ -681,22 +694,24 @@ export function SuperSearchModal({
         allImageGenerationModels,
         allVideoGenerationModels,
         allDecisionModels,
+        allPromptBlocks,
         allTokenSamplers,
         allStopPatterns,
         allSummarizers,
         allRetrievalConfigurations,
+        allApplicationProgrammingInterfaceKeyContainers,
+        allProfiles,
         allLanguageModelStrategies,
         allTextToSpeechModelStrategies,
         allSpeechToTextModelStrategies,
         allImageGenerationModelStrategies,
         allVideoGenerationModelStrategies,
         allDecisionModelStrategies,
-        allProfiles,
-        allMemories,
         allAccounts,
         allMultiplayerData,
         allEntityFolders,
         allRawInteractionDataShells,
+        allMemories,
         currentInteractionData,
         messageToChatsMap,
         serverMessages,

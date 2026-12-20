@@ -8,7 +8,6 @@ const REGEX_TRIGGER_SCHEMA = `[{"trigger": "string (regex without delimiters)", 
 
 export function buildJsonSchema(selectedEntities: entityType[]): string {
     const parts: string[] = [];
-    const hasWorld = selectedEntities.includes('world');
 
     const includeCharacter = selectedEntities.includes('character');
     const includeContext = selectedEntities.includes('context');
@@ -16,9 +15,7 @@ export function buildJsonSchema(selectedEntities: entityType[]): string {
     const includeAudioTrack = selectedEntities.includes('audioTrack');
     const includeTransport = selectedEntities.includes('transport');
     const includeEvent = selectedEntities.includes('event');
-    const includePromptBlock = selectedEntities.includes('promptBlock');
-    const includeProfile = selectedEntities.includes('profile');
-    const includeEntityFolder = selectedEntities.includes('entityFolder');
+    const hasWorld = selectedEntities.includes('world');
 
     const includeLanguageModel = selectedEntities.includes('languageModel');
     const includeTextToSpeechModel = selectedEntities.includes('textToSpeechModel');
@@ -27,7 +24,14 @@ export function buildJsonSchema(selectedEntities: entityType[]): string {
     const includeVideoGenerationModel = selectedEntities.includes('videoGenerationModel');
     const includeDecisionModel = selectedEntities.includes('decisionModel');
 
+    const includePromptBlock = selectedEntities.includes('promptBlock');
+    const includeTokenSampler = selectedEntities.includes('tokenSampler');
+    const includeStopPattern = selectedEntities.includes('stopPattern');
     const includeSummarizer = selectedEntities.includes('summarizer');
+    const includeRetrievalConfiguration = selectedEntities.includes('retrievalConfiguration');
+    const includeApplicationProgrammingInterfaceKeyContainer = selectedEntities.includes('applicationProgrammingInterfaceKeyContainer');
+
+    const includeProfile = selectedEntities.includes('profile');
 
     const includeLanguageModelStrategy = selectedEntities.includes('languageModelStrategy');
     const includeTextToSpeechModelStrategy = selectedEntities.includes('textToSpeechModelStrategy');
@@ -35,6 +39,8 @@ export function buildJsonSchema(selectedEntities: entityType[]): string {
     const includeImageGenerationModelStrategy = selectedEntities.includes('imageGenerationModelStrategy');
     const includeVideoGenerationModelStrategy = selectedEntities.includes('videoGenerationModelStrategy');
     const includeDecisionModelStrategy = selectedEntities.includes('decisionModelStrategy');
+
+    const includeEntityFolder = selectedEntities.includes('entityFolder');
 
     // Automatically generate tool schemas from defaults dictionaries
     const characterToolsSchema = Object.entries(defaultCharacterTools)
@@ -304,162 +310,22 @@ ${characterToolsSchema}
   }]`);
     }
 
-    if (includePromptBlock) {
-        parts.push(`  "promptBlocks": [{
-    "id": "string (UUID)",
-    "name": "string (required)",
-    "description": "string (display only, NOT used as AI input)",
-    "text": "string (required)",
-    "images": ["string array (image filenames)"],
-    "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "regularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "regularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "messageFilterRegularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "messageFilterRegularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "messageFilterRegularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "messageFilterRegularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
-    "characterIdBindings": ["string array of character UUIDs"],
-    "contextIdBindings": ["string array of context UUIDs"],
-    "locationIdBindings": ["string array of location UUIDs"],
-    "transportIdBindings": ["string array of transport UUIDs"],
-    "eventIdBindings": ["string array of event UUIDs"],
-    "useBase64Encoding": "boolean (default false)"
-  }]`);
-    }
+    if (hasWorld) {
+        const worldParts: string[] = [];
+        if (includeCharacter) worldParts.push('"characters": [/* same character schema */]');
+        if (includeContext) worldParts.push('"contexts": [/* same context schema */]');
+        if (includeLocation) worldParts.push('"locations": [/* same location schema */]');
+        if (includeAudioTrack) worldParts.push('"audioTracks": [/* same audioTrack schema */]');
+        if (includeTransport) worldParts.push('"transports": [/* same transport schema */]');
+        if (includeEvent) worldParts.push('"events": [/* same event schema */]');
+        if (includePromptBlock) worldParts.push('"promptBlocks": [/* same promptBlock schema */]');
+        if (includeProfile) worldParts.push('"profile": {/* same profile schema */}');
+        if (includeLanguageModelStrategy) worldParts.push('"languageModelStrategies": [/* same languageModelStrategy schema */]');
 
-    if (includeProfile) {
-        parts.push(`  "profile": {
-    "id": "string (UUID)",
+        parts.push(`  "world": {
     "name": "string (required)",
     "description": "string (display only, NOT used as AI input)",
-    "autonomousMode": "boolean (default false)",
-    "autonomousInteractionIntervalMs": "number (100-60000, default 10000)",
-    "realTimeMode": "boolean (default false)",
-    "realTimeInteractionIntervalMs": "number (100-60000, default 1000)",
-    "enableVisualPerception": "boolean (default false). Enables real-time front-camera visual perception (face presence, gaze, head/hand gestures) when realTimeMode is true.",
-    "enableScreenPerception": "boolean (default false). Enables real-time desktop screen perception (cortical delta & activity settle shutters) when realTimeMode is true.",
-    "enableAudioPerception": "boolean (default false). Enables real-time non-verbal acoustic perception (sighs, gasps, laughter, coughing via YAMNet) when realTimeMode is true.",
-    "enableAutoSpeechDetection": "boolean (default false)",
-    "speechVolumeActivationThreshold": "number (1-100, default 18)",
-    "speechSilenceVolumeActivationThreshold": "number (1-100, default 8)",
-    "speechSilenceThresholdMs": "number (default 2000)",
-    "voiceActivityProbabilityThreshold": "number (0.1-0.9, default 0.5)",
-    "volume": "number (-1 to 1, default -1 means per-track default)",
-    "forceNameReveal": "boolean (default false)",
-    "enableAmbientNarration": "boolean (default false). When true and no character responds, generates environmental/atmospheric narration to fill silence.",
-    "nonProtagonistToolUsageDisplayMode": "'none' | 'icon' | 'simple' | 'detailed' | 'full' | 'raw' (default 'icon'). Controls how non-protagonist NPC tool invocations appear in chat output.",
-    "nonProtagonistToolUsageDisplayPlacementMode": "'top' | 'before paragraph' | 'before sentence' | 'inline' | 'after sentence' | 'after paragraph' | 'bottom' (default 'before sentence')",
-    "nonSelfProtagonistToolUsageDisplayMode": "'none' | 'icon' | 'simple' | 'detailed' | 'full' | 'raw' (default 'icon'). Controls how non-self protagonist tool invocations appear in chat output.",
-    "nonSelfProtagonistToolUsageDisplayPlacementMode": "'top' | 'before paragraph' | 'before sentence' | 'inline' | 'after sentence' | 'after paragraph' | 'bottom' (default 'before sentence')",
-    "selfProtagonistToolUsageDisplayMode": "'none' | 'icon' | 'simple' | 'detailed' | 'full' | 'raw' (default 'detailed'). Controls how the active self protagonist's tool invocations appear in chat output.",
-    "selfProtagonistToolUsageDisplayPlacementMode": "'top' | 'before paragraph' | 'before sentence' | 'inline' | 'after sentence' | 'after paragraph' | 'bottom' (default 'before sentence')",
-    "enableCharacterExpression": "boolean (default false)",
-    "randomizeTextCharacterInjection": "boolean (default false, master toggle for text character injection across all characters)",
-    "randomizeTextCharacterInjectionOnRetry": "boolean (default true, only randomize if the initial generation fails. Only relevant when randomizeTextCharacterInjection is true)",
-    "maximumNumberOfTextCharacterRandomizationPerModel": "number (≥1, default 1, number of retry attempts per model for text character randomization. Only relevant when randomizeTextCharacterInjection is true)",
-    "entityImageTypes": ["array of 'promptBlock' | 'context' | 'location' | 'character' | 'transport' | 'event' | 'screenshot' (default all enabled). If an entity type is omitted from this array, its images will be strictly blocked from injection into the prompt."],
-    "weatherApiKey": "string (OpenWeather API key, optional)",
-    "useFrontCameraImage": "number (-1, 0, or 1, default 0). -1 = force off for all characters. 0 = per-character setting. 1 = force on for all characters. Replaces protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.",
-    "numberOfMessagesToDisableThinkPrompt": "number (-1 or ≥0, default -1 defers to character)",
-    "numberOfMessagesToDisableMetaThinkInstructions": "number (-1 or ≥0, default -1 defers to character)",
-    "numberOfMessagesToDisableDialoguePrompt": "number (-1 or ≥0, default -1 defers to character)",
-    "numberOfMessagesToDisableStarterPrompt": "number (-1 or ≥0, default -1 defers to character)",
-    "forceEqualInitiative": "boolean (default false)",
-    "chatProbability": "number (-1 or 0-1, default -1 defers to character)",
-    "maximumChatStamina": "number (-1 or ≥0, default -1 defers to character)",
-    "chatStaminaRegenerationRate": "number (-1 or ≥0, default -1 defers to character). Stamina regenerated per second.",
-    "maximumActionStamina": "number (-1 or ≥0, default -1 defers to character)",
-    "actionStaminaRegenerationRate": "number (-1 or ≥0, default -1 defers to character). Stamina regenerated per second.",
-    "nameSensitivity": "number (-1 or ≥0, default -1 defers to character)",
-    "chatImpatienceSensitivity": "number (-1 or ≥0, default -1 defers to character)",
-    "visualSensitivity": "number (-1 or ≥0, default -1 defers to character). Sensitivity multiplier for head movement and camera visual awareness.",
-    "audioSensitivity": "number (-1 or ≥0, default -1 defers to character). Sensitivity multiplier for non-verbal acoustic events.",
-    "skipProbability": "number (-1 or 0-1, default -1 defers to character)",
-    "memoryRetentionWeight": "number (-1 or ≥0, default -1 defers to character)",
-    "contextSensitivity": "number (-1 or ≥0, default -1 defers to character)",
-    "participantScopeModes": {
-      "Character Name": "'current' | 'coLocated' | 'all' (default 'coLocated'). Controls which characters are included in the prefix.",
-      "System Prompt": "'current' | 'coLocated' | 'all' (default 'coLocated').",
-      "Think Prompt": "'current' | 'coLocated' | 'all' (default 'coLocated')."
-    },
-    "participantInsertionModes": {
-      "Character Name": "'dynamic' | 'static' (default 'dynamic'). Dynamic = include only after they speak since arrival. Static = always include based on scope. Override in templates with ^ (dynamic) or * (static).",
-      "System Prompt": "'dynamic' | 'static' (default 'dynamic').",
-      "Think Prompt": "'dynamic' | 'static' (default 'dynamic')."
-    },
-    "participantsKnownNamesLimits": {
-      "Character Name": "number (≥-1, default -1). Limit name reveals to N oldest known characters. -1 = reveal all, 0 = reveal none. Override in templates with ?N (e.g., {{characters?3}}).",
-      "System Prompt": "number (≥-1, default -1).",
-      "Think Prompt": "number (≥-1, default -1)."
-    },
-    "minimalVolatileCacheMode": "boolean (default false). When true, volatile sections (date/time, weather, fatigue, inventory, tools, location) are forced to end of prompt regardless of input strategy ordering to maximize cache stability.",
-    "doNotInjectDefaultStopTokens": "boolean (default false)",
-    "enableSpeculativeMarkov": "boolean (default false). Uses a local Markov chain to predict and append highly confident tokens during streaming, reducing API output costs.",
-    "visualPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
-    "audioPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
-    "sentimentalAnalysisDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
-    "voiceActivityDetectionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
-    "embeddingDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
-    "textGenerationBehaviourOnNarration": "'wait' | 'continue' | 'interrupt' (default 'wait')",
-    "narrateTexts": {
-${narrateTextsSchema}
-    },
-    "narrateTextCharacterIds": {
-${narrateTextCharacterIdsSchema}
-    },
-    "tools": {
-${profileToolsSchema}
-    },
-    "inputStrategy": ["array of promptBlockType strings and/or custom prompt block UUIDs. Built-in types: ${defaultInputStrategy.join(', ')}. Custom prompt blocks are referenced by their UUID string."],
-    "promptFormatMode": "'none' | 'instruction' | 'chat' | 'chat-instruction' (default 'none'). Controls how the assembled prompt blocks are structurally wrapped before being sent to the language model API.",
-    "summarizers": [{
-      "id": "string (UUID)",
-      "name": "string (required)",
-      "description": "string (display only, optional)",
-      "strategyType": "'Sliding Window Replace' | 'Periodic Compression' | 'Recursive Summary' | 'Observation Masking' | 'Entropy Pruning'",
-      "slidingWindowSize": "number (optional)",
-      "periodicCompressionInterval": "number (optional)",
-      "periodicCompressionChunkSize": "number (optional)",
-      "recursiveSummaryChunkSize": "number (optional)",
-      "recursiveSummaryMaximumDepth": "number (optional)",
-      "maskingRelevanceThreshold": "number (optional)",
-      "maskingKeywordWeight": "number (optional)",
-      "summaryTokenBudget": "number (optional)",
-      "summaryModelId": "string (optional UUID)",
-      "triggerTokenThreshold": "number (optional)",
-      "entropyPruningChunkSize": "number (optional, default 3). Messages per chunk.",
-      "entropyPruningThreshold": "number (optional, default 0.35). Below this = fluff.",
-      "entropyPruningTokenBudget": "number (optional, default 2000). Max tokens to keep raw."
-    }],
-    "scenePositivePrompt": "string (optional, positive prompt aesthetic baseline for scene image and video generation)",
-    "sceneNegativePrompt": "string (optional, negative prompt for scene image and video generation)",
-    "sceneImageWidth": "number (optional, default 1280)",
-    "sceneImageHeight": "number (optional, default 720)",
-    "sceneImageInstructions": "string (optional, instructions to convert chat history into a static scene image prompt)",
-    "sceneVideoWidth": "number (optional, default 854)",
-    "sceneVideoHeight": "number (optional, default 480)",
-    "sceneVideoMaximumDurationMs": "number (optional, default 10000)",
-    "sceneVideoMinimumDurationMs": "number (optional, default 1000)",
-    "sceneVideoInstructions": "string (optional, instructions to convert chat history into an animated video scene script)",
-    "autoResumeSignals": [{
-      "regularExpressionActivationTrigger": "string (optional regex, activates auto-resume if matched)",
-      "regularExpressionDeactivationTrigger": "string (optional regex, deactivates auto-resume if matched)",
-      "stopPattern": "string (appended to tokenSampler stop patterns when activated)",
-      "minimumLength": "string (default '0', min characters after activation before deactivation can trigger)",
-      "maximumNumberOfAutoResumes": "number (default 10, max times to auto-resume, 0 = disabled)"
-    }],
-    "characterLanguageModelTokenSampler": "object (TokenSampler, optional). Controls text generation parameters for characters.",
-    "characterTextToSpeechModelTokenSampler": "object (TokenSampler, optional). Controls voice generation parameters for characters.",
-    "webpageSummarizationTokenSampler": "object (TokenSampler, optional)",
-    "interactionDataSummarizationTokenSampler": "object (TokenSampler, optional)",
-    "characterStopPattern": "object (StopPattern, optional)",
-    "webpageSummarizationStopPattern": "object (StopPattern, optional)",
-    "interactionDataSummarizationStopPattern": "object (StopPattern, optional)",
-    "characterDialogueRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character dialogue prompts.",
-    "characterStarterPromptRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character starter prompts.",
-    "characterKnowledgeRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character knowledge prompts.",
-    "characterMemoryRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character memories."
+    ${worldParts.join(',\n    ')}
   }`);
     }
 
@@ -571,6 +437,54 @@ ${profileToolsSchema}
   }]`);
     }
 
+    if (includePromptBlock) {
+        parts.push(`  "promptBlocks": [{
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, NOT used as AI input)",
+    "text": "string (required)",
+    "images": ["string array (image filenames)"],
+    "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "regularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "regularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "messageFilterRegularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "messageFilterRegularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "messageFilterRegularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "messageFilterRegularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "characterIdBindings": ["string array of character UUIDs"],
+    "contextIdBindings": ["string array of context UUIDs"],
+    "locationIdBindings": ["string array of location UUIDs"],
+    "transportIdBindings": ["string array of transport UUIDs"],
+    "eventIdBindings": ["string array of event UUIDs"],
+    "useBase64Encoding": "boolean (default false)"
+  }]`);
+    }
+
+    if (includeTokenSampler) {
+        parts.push(`  "tokenSamplers": [{
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, optional)",
+    "parameters": "object (optional sampling parameters such as temperature, top_p, top_k, min_p, repeat_penalty)",
+    "stopPatterns": [{"id": "string (UUID)", "name": "string", "pattern": "string", "description": "string (optional)"}],
+    "maximumNumberOfTokens": "number (optional)"
+  }]`);
+    }
+
+    if (includeStopPattern) {
+        parts.push(`  "stopPatterns": [{
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, optional)",
+    "pattern": "string (required)",
+    "regularExpressionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "regularExpressionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "regularExpressionExclusionActivationTriggers": ${REGEX_TRIGGER_SCHEMA},
+    "regularExpressionExclusionDeactivationTriggers": ${REGEX_TRIGGER_SCHEMA}
+  }]`);
+    }
+
     if (includeSummarizer) {
         parts.push(`  "summarizers": [{
     "id": "string (UUID)",
@@ -591,6 +505,166 @@ ${profileToolsSchema}
     "entropyPruningThreshold": "number (optional, default 0.35). Below this = fluff.",
     "entropyPruningTokenBudget": "number (optional, default 2000). Max tokens to keep raw."
   }]`);
+    }
+
+    if (includeRetrievalConfiguration) {
+        parts.push(`  "retrievalConfigurations": [{
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, optional)",
+    "retrievalStrategy": "'dense' | 'sparse' | 'hybrid' | 'maximal marginal relevance' (default 'dense')",
+    "topK": "number (default 3)",
+    "similarityThreshold": "number (0-1, default 0.5)",
+    "tokenBudget": "number (default 512)",
+    "sortOrderFromTop": "'highest' | 'lowest' | 'chronological' | 'reverse_chronological' (default 'highest')"
+  }]`);
+    }
+
+    if (includeApplicationProgrammingInterfaceKeyContainer) {
+        parts.push(`  "applicationProgrammingInterfaceKeyContainers": [{
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, optional)",
+    "applicationProgrammingInterfaceKeys": {
+      "OpenWeather": [{"applicationProgrammingInterface": "'OpenWeather'", "key": "string"}],
+      "OpenWeb Ninja": [{"applicationProgrammingInterface": "'JSearch'", "key": "string"}],
+      "SerpApi": [{"applicationProgrammingInterface": "'Google Jobs API'", "key": "string"}]
+    }
+  }]`);
+    }
+
+    if (includeProfile) {
+        parts.push(`  "profile": {
+    "id": "string (UUID)",
+    "name": "string (required)",
+    "description": "string (display only, NOT used as AI input)",
+    "autonomousMode": "boolean (default false)",
+    "autonomousInteractionIntervalMs": "number (100-60000, default 10000)",
+    "realTimeMode": "boolean (default false)",
+    "realTimeInteractionIntervalMs": "number (100-60000, default 1000)",
+    "enableVisualPerception": "boolean (default false). Enables real-time front-camera visual perception (face presence, gaze, head/hand gestures) when realTimeMode is true.",
+    "enableScreenPerception": "boolean (default false). Enables real-time desktop screen perception (cortical delta & activity settle shutters) when realTimeMode is true.",
+    "enableAudioPerception": "boolean (default false). Enables real-time non-verbal acoustic perception (sighs, gasps, laughter, coughing via YAMNet) when realTimeMode is true.",
+    "enableAutoSpeechDetection": "boolean (default false)",
+    "speechVolumeActivationThreshold": "number (1-100, default 18)",
+    "speechSilenceVolumeActivationThreshold": "number (1-100, default 8)",
+    "speechSilenceThresholdMs": "number (default 2000)",
+    "voiceActivityProbabilityThreshold": "number (0.1-0.9, default 0.5)",
+    "volume": "number (-1 to 1, default -1 means per-track default)",
+    "forceNameReveal": "boolean (default false)",
+    "enableAmbientNarration": "boolean (default false). When true and no character responds, generates environmental/atmospheric narration to fill silence.",
+    "nonProtagonistToolUsageDisplayMode": "'none' | 'icon' | 'simple' | 'detailed' | 'full' | 'raw' (default 'icon'). Controls how non-protagonist NPC tool invocations appear in chat output.",
+    "nonProtagonistToolUsageDisplayPlacementMode": "'top' | 'before paragraph' | 'before sentence' | 'inline' | 'after sentence' | 'after paragraph' | 'bottom' (default 'before sentence')",
+    "nonSelfProtagonistToolUsageDisplayMode": "'none' | 'icon' | 'simple' | 'detailed' | 'full' | 'raw' (default 'icon'). Controls how non-self protagonist tool invocations appear in chat output.",
+    "nonSelfProtagonistToolUsageDisplayPlacementMode": "'top' | 'before paragraph' | 'before sentence' | 'inline' | 'after sentence' | 'after paragraph' | 'bottom' (default 'before sentence')",
+    "selfProtagonistToolUsageDisplayMode": "'none' | 'icon' | 'simple' | 'detailed' | 'full' | 'raw' (default 'detailed'). Controls how the active self protagonist's tool invocations appear in chat output.",
+    "selfProtagonistToolUsageDisplayPlacementMode": "'top' | 'before paragraph' | 'before sentence' | 'inline' | 'after sentence' | 'after paragraph' | 'bottom' (default 'before sentence')",
+    "enableCharacterExpression": "boolean (default false)",
+    "randomizeTextCharacterInjection": "boolean (default false, master toggle for text character injection across all characters)",
+    "randomizeTextCharacterInjectionOnRetry": "boolean (default true, only randomize if the initial generation fails. Only relevant when randomizeTextCharacterInjection is true)",
+    "maximumNumberOfTextCharacterRandomizationPerModel": "number (≥1, default 1, number of retry attempts per model for text character randomization. Only relevant when randomizeTextCharacterInjection is true)",
+    "entityImageTypes": ["array of 'promptBlock' | 'context' | 'location' | 'character' | 'transport' | 'event' | 'screenshot' (default all enabled). If an entity type is omitted from this array, its images will be strictly blocked from injection into the prompt."],
+    "useFrontCameraImage": "number (-1, 0, or 1, default 0). -1 = force off for all characters. 0 = per-character setting. 1 = force on for all characters. Replaces protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.",
+    "numberOfMessagesToDisableThinkPrompt": "number (-1 or ≥0, default -1 defers to character)",
+    "numberOfMessagesToDisableMetaThinkInstructions": "number (-1 or ≥0, default -1 defers to character)",
+    "numberOfMessagesToDisableDialoguePrompt": "number (-1 or ≥0, default -1 defers to character)",
+    "numberOfMessagesToDisableStarterPrompt": "number (-1 or ≥0, default -1 defers to character)",
+    "forceEqualInitiative": "boolean (default false)",
+    "chatProbability": "number (-1 or 0-1, default -1 defers to character)",
+    "maximumChatStamina": "number (-1 or ≥0, default -1 defers to character)",
+    "chatStaminaRegenerationRate": "number (-1 or ≥0, default -1 defers to character). Stamina regenerated per second.",
+    "maximumActionStamina": "number (-1 or ≥0, default -1 defers to character)",
+    "actionStaminaRegenerationRate": "number (-1 or ≥0, default -1 defers to character). Stamina regenerated per second.",
+    "nameSensitivity": "number (-1 or ≥0, default -1 defers to character)",
+    "chatImpatienceSensitivity": "number (-1 or ≥0, default -1 defers to character)",
+    "visualSensitivity": "number (-1 or ≥0, default -1 defers to character). Sensitivity multiplier for head movement and camera visual awareness.",
+    "audioSensitivity": "number (-1 or ≥0, default -1 defers to character). Sensitivity multiplier for non-verbal acoustic events.",
+    "skipProbability": "number (-1 or 0-1, default -1 defers to character)",
+    "memoryRetentionWeight": "number (-1 or ≥0, default -1 defers to character)",
+    "contextSensitivity": "number (-1 or ≥0, default -1 defers to character)",
+    "participantScopeModes": {
+      "Character Name": "'current' | 'coLocated' | 'all' (default 'coLocated'). Controls which characters are included in the prefix.",
+      "System Prompt": "'current' | 'coLocated' | 'all' (default 'coLocated').",
+      "Think Prompt": "'current' | 'coLocated' | 'all' (default 'coLocated')."
+    },
+    "participantInsertionModes": {
+      "Character Name": "'dynamic' | 'static' (default 'dynamic'). Dynamic = include only after they speak since arrival. Static = always include based on scope. Override in templates with ^ (dynamic) or * (static).",
+      "System Prompt": "'dynamic' | 'static' (default 'dynamic').",
+      "Think Prompt": "'dynamic' | 'static' (default 'dynamic')."
+    },
+    "participantsKnownNamesLimits": {
+      "Character Name": "number (≥-1, default -1). Limit name reveals to N oldest known characters. -1 = reveal all, 0 = reveal none. Override in templates with ?N (e.g., {{characters?3}}).",
+      "System Prompt": "number (≥-1, default -1).",
+      "Think Prompt": "number (≥-1, default -1)."
+    },
+    "minimalVolatileCacheMode": "boolean (default false). When true, volatile sections (date/time, weather, fatigue, inventory, tools, location) are forced to end of prompt regardless of input strategy ordering to maximize cache stability.",
+    "doNotInjectDefaultStopTokens": "boolean (default false)",
+    "enableSpeculativeMarkov": "boolean (default false). Uses a local Markov chain to predict and append highly confident tokens during streaming, reducing API output costs.",
+    "visualPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
+    "audioPerceptionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
+    "sentimentalAnalysisDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
+    "voiceActivityDetectionDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
+    "embeddingDeviceType": "'auto' | 'cpu' | 'gpu' (default 'auto')",
+    "textGenerationBehaviourOnNarration": "'wait' | 'continue' | 'interrupt' (default 'wait')",
+    "narrateTexts": {
+${narrateTextsSchema}
+    },
+    "narrateTextCharacterIds": {
+${narrateTextCharacterIdsSchema}
+    },
+    "tools": {
+${profileToolsSchema}
+    },
+    "inputStrategy": ["array of promptBlockType strings and/or custom prompt block UUIDs. Built-in types: ${defaultInputStrategy.join(', ')}. Custom prompt blocks are referenced by their UUID string."],
+    "promptFormatMode": "'none' | 'instruction' | 'chat' | 'chat-instruction' (default 'none'). Controls how the assembled prompt blocks are structurally wrapped before being sent to the language model API.",
+    "summarizers": [{
+      "id": "string (UUID)",
+      "name": "string (required)",
+      "description": "string (display only, optional)",
+      "strategyType": "'Sliding Window Replace' | 'Periodic Compression' | 'Recursive Summary' | 'Observation Masking' | 'Entropy Pruning'",
+      "slidingWindowSize": "number (optional)",
+      "periodicCompressionInterval": "number (optional)",
+      "periodicCompressionChunkSize": "number (optional)",
+      "recursiveSummaryChunkSize": "number (optional)",
+      "recursiveSummaryMaximumDepth": "number (optional)",
+      "maskingRelevanceThreshold": "number (optional)",
+      "maskingKeywordWeight": "number (optional)",
+      "summaryTokenBudget": "number (optional)",
+      "summaryModelId": "string (optional UUID)",
+      "triggerTokenThreshold": "number (optional)",
+      "entropyPruningChunkSize": "number (optional, default 3). Messages per chunk.",
+      "entropyPruningThreshold": "number (optional, default 0.35). Below this = fluff.",
+      "entropyPruningTokenBudget": "number (optional, default 2000). Max tokens to keep raw."
+    }],
+    "scenePositivePrompt": "string (optional, positive prompt aesthetic baseline for scene image and video generation)",
+    "sceneNegativePrompt": "string (optional, negative prompt for scene image and video generation)",
+    "sceneImageWidth": "number (optional, default 1280)",
+    "sceneImageHeight": "number (optional, default 720)",
+    "sceneImageInstructions": "string (optional, instructions to convert chat history into a static scene image prompt)",
+    "sceneVideoWidth": "number (optional, default 854)",
+    "sceneVideoHeight": "number (optional, default 480)",
+    "sceneVideoMaximumDurationMs": "number (optional, default 10000)",
+    "sceneVideoMinimumDurationMs": "number (optional, default 1000)",
+    "sceneVideoInstructions": "string (optional, instructions to convert chat history into an animated video scene script)",
+    "autoResumeSignals": [{
+      "regularExpressionActivationTrigger": "string (optional regex, activates auto-resume if matched)",
+      "regularExpressionDeactivationTrigger": "string (optional regex, deactivates auto-resume if matched)",
+      "stopPattern": "string (appended to tokenSampler stop patterns when activated)",
+      "minimumLength": "string (default '0', min characters after activation before deactivation can trigger)",
+      "maximumNumberOfAutoResumes": "number (default 10, max times to auto-resume, 0 = disabled)"
+    }],
+    "characterLanguageModelTokenSampler": "object (TokenSampler, optional). Controls text generation parameters for characters.",
+    "characterTextToSpeechModelTokenSampler": "object (TokenSampler, optional). Controls voice generation parameters for characters.",
+    "webpageSummarizationTokenSampler": "object (TokenSampler, optional)",
+    "interactionDataSummarizationTokenSampler": "object (TokenSampler, optional)",
+    "characterStopPattern": "object (StopPattern, optional)",
+    "webpageSummarizationStopPattern": "object (StopPattern, optional)",
+    "interactionDataSummarizationStopPattern": "object (StopPattern, optional)",
+    "characterDialogueRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character dialogue prompts.",
+    "characterStarterPromptRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character starter prompts.",
+    "characterKnowledgeRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character knowledge prompts.",
+    "characterMemoryRetrievalConfiguration": "object (RetrievalConfiguration, optional). Default semantic search settings for character memories."
+  }`);
     }
 
     if (includeLanguageModelStrategy) {
@@ -682,28 +756,9 @@ ${profileToolsSchema}
     "id": "string (UUID)",
     "name": "string (required, entity folder name)",
     "description": "string (display only, optional)",
-    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'promptBlock' | 'interactionData' | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' | 'tokenSampler' | 'stopPattern' | 'summarizer' | 'retrievalConfiguration' | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy' | 'profile' | 'account' | 'multiplayerData' | 'entityFolder' (required, entity category for this entity folder)",
+    "entityType": "'character' | 'context' | 'location' | 'audioTrack' | 'transport' | 'event' | 'world' | 'languageModel' | 'textToSpeechModel' | 'speechToTextModel' | 'imageGenerationModel' | 'videoGenerationModel' | 'decisionModel' | 'promptBlock' | 'tokenSampler' | 'stopPattern' | 'summarizer' | 'retrievalConfiguration' | 'applicationProgrammingInterfaceKeyContainer' | 'profile' | 'languageModelStrategy' | 'textToSpeechModelStrategy' | 'speechToTextModelStrategy' | 'imageGenerationModelStrategy' | 'videoGenerationModelStrategy' | 'decisionModelStrategy' | 'account' | 'multiplayerData' | 'entityFolder' | 'interactionData' (required, entity category for this entity folder)",
     "itemIds": ["string array of entity UUIDs belonging to this entity folder"]
   }]`);
-    }
-
-    if (hasWorld) {
-        const worldParts: string[] = [];
-        if (includeCharacter) worldParts.push('"characters": [/* same character schema */]');
-        if (includeContext) worldParts.push('"contexts": [/* same context schema */]');
-        if (includeLocation) worldParts.push('"locations": [/* same location schema */]');
-        if (includeAudioTrack) worldParts.push('"audioTracks": [/* same audioTrack schema */]');
-        if (includeTransport) worldParts.push('"transports": [/* same transport schema */]');
-        if (includeEvent) worldParts.push('"events": [/* same event schema */]');
-        if (includePromptBlock) worldParts.push('"promptBlocks": [/* same promptBlock schema */]');
-        if (includeProfile) worldParts.push('"profile": {/* same profile schema */}');
-        if (includeLanguageModelStrategy) worldParts.push('"languageModelStrategies": [/* same languageModelStrategy schema */]');
-
-        parts.push(`  "world": {
-    "name": "string (required)",
-    "description": "string (display only, NOT used as AI input)",
-    ${worldParts.join(',\n    ')}
-  }`);
     }
 
     return `{\n${parts.join(',\n')}\n}`;
