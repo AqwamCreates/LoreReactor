@@ -902,7 +902,7 @@ export function getEntityOptions(
             if (!pullingTransport) return [];
             const latestMsg = getLatestTransportMessage(data, pullingTransport.id);
             const attachedIds = latestMsg?.attachedTransportIds || [];
-            return attachedIds.map(id => {
+            return attachedIds.map((id): EntityOption | null => {
                 const tr = data.transports?.find(t => t.id === id);
                 if (!tr) return null;
                 const energy = Math.round(getLiveTransportEnergy(data, tr) * 100) / 100;
