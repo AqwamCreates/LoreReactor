@@ -18,7 +18,7 @@ import {
 import { getAudioTrackUrl } from '../storages/serverStorage';
 import { mediaCache } from './MediaCache';
 import { MultiplayerEvents } from './MultiplayerEvents';
-import { getLocalMessageHistory } from '../utilities/timelineLogic';
+import { getPerspectiveMessageHistory } from '../utilities/timelineLogic';
 import { findLatestMessage } from '../utilities/messageLogic';
 import { getCoLocatedParticipants } from '../utilities/locationLogic';
 import { getTransportCurrentLocationId } from '../utilities/transportLogic';
@@ -449,7 +449,8 @@ export class AudioEngine {
             };
         }
 
-        const localHistory = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
+        // Use perspective history so unconscious periods are excluded from audio trigger evaluation
+        const localHistory = getPerspectiveMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
         if (localHistory.length === 0) {
             return {
                 characterIdArray: [],
@@ -560,7 +561,8 @@ export class AudioEngine {
         character: Character,
         allPromptBlocks: PromptBlock[],
     ): string {
-        const localHistory = getLocalMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
+        // Uses perspective history so the audio engine only reacts to messages the character actually perceived
+        const localHistory = getPerspectiveMessageHistory(interactionData, character, characterExternalTextMessageTypes) as TextMessage[];
         if (localHistory.length === 0) return '';
 
         const filterFlags = getUniversalMessageFilterFlags(
