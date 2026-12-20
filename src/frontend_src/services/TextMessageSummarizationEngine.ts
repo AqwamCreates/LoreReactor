@@ -9,13 +9,14 @@ import { v4 as uuidv4 } from 'uuid';
 import { createChatHistoryArray, getParticipantTag, getResolvedDisplayName, resolveInnerText, getUniversalMessageFilterFlags, getFilteredTextMessages, deriveDelimiters, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { detectName } from '../utilities/nameDetection';
 import { buildGenericCompletionBody } from '../utilities/genericRequestBuilderLogic';
-import { getCoLocatedProtagonists, getCoLocatedParticipants } from '../utilities/locationLogic';
+import { getCoLocatedProtagonists, getCoLocatedParticipants, getCurrentLocationId } from '../utilities/locationLogic';
 import {
     getPerspectiveMessageHistory,
     getGlobalMessageHistory,
     normalizeTimelineId,
     getMaxCharacterTimelineId,
 } from '../utilities/timelineLogic';
+import { findLatestMessage } from '../utilities/messageLogic';
 import { getModelTemplate, getModelThinkTokenPairs } from '../dictionaries/modelTemplates';
 import { tokenizeMemoryContent } from '../utilities/memoryLogic';
 import { getEnabledTools } from '../utilities/characterLogic';
@@ -141,8 +142,14 @@ export async function generateCharacterMemory(
         ? normalizeTimelineId(timelineId)
         : getMaxCharacterTimelineId(interactionData, character.id);
 
-    const perspectiveHistory = getPerspectiveMessageHistory(interactionData, character, undefined, undefined, resolvedTimelineId);
-    if (perspectiveHistory.length === 0) return null;
+    const localHistory = getPerspectiveMessageHistory(
+        interactionData,
+        character,
+        ['chat', 'whisper', 'tool'],
+        undefined,
+        resolvedTimelineId,
+    );
+    if (localHistory.length === 0) return null;
 
     const participants = interactionData.participants;
     const languageModelTokenSampler = interactionData.profile?.characterLanguageModelTokenSampler || character.languageModelTokenSampler;
@@ -158,6 +165,12 @@ export async function generateCharacterMemory(
     const resolvedChatTemplate = effectiveChatTemplateKey ? getModelTemplate(effectiveChatTemplateKey) : undefined;
     const delimiters = deriveDelimiters(resolvedChatTemplate);
 
+    const currentLocationId = getCurrentLocationId(interactionData, character, resolvedTimelineId);
+    const currentLocation = currentLocationId && interactionData.locations
+        ? interactionData.locations.find(l => l.id === currentLocationId)
+        : undefined;
+    const latestMsg = findLatestMessage(interactionData, character, undefined, resolvedTimelineId)?.message;
+
     const profile = interactionData.profile;
     const ctx = {
         interactionData,
@@ -167,7 +180,7 @@ export async function generateCharacterMemory(
         existingCharacterText: '',
         modelId,
         allPromptBlocks: promptBlocks,
-        perspectiveHistory,
+        localHistory,
         participants,
         coLocatedProtagonists,
         coLocatedParticipants,
@@ -178,7 +191,7 @@ export async function generateCharacterMemory(
         characterName: character.name,
         characterHandle: getResolvedDisplayName(
             character,
-            { participants, knownNames: knownCharacterNames, characterId: character.id, timelineId: resolvedTimelineId },
+            { participants, knownNames: knownCharacterNames, characterId: character.id, timelineId: resolvedTimelineId, interactionData },
             undefined,
             resolvedTimelineId,
         ),
@@ -188,20 +201,21 @@ export async function generateCharacterMemory(
         participantInsertionModes: profile?.participantInsertionModes ?? { 'Character Name': 'dynamic', 'System Prompt': 'dynamic', 'Think Prompt': 'dynamic' },
         participantsKnownNamesLimits: profile?.participantsKnownNamesLimits ?? { 'Character Name': -1, 'System Prompt': -1, 'Think Prompt': -1 },
         minimalVolatileCacheMode: profile?.minimalVolatileCacheMode ?? false,
-        currentLocation: undefined,
-        currentLocationId: undefined,
+        currentLocation,
+        currentLocationId,
         characterIdArray: [] as string[],
         textArray: [] as string[],
         locationIdArray: [] as (string | undefined)[],
         transportIdArray: [] as (string[] | undefined)[],
         combinationCache: {},
-        numberOfMessagesByParticipant: perspectiveHistory.filter(
+        numberOfMessagesByParticipant: localHistory.filter(
             msg =>
                 msg.character.id === character.id &&
                 normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
-                msg.messageType === 'chat'
+                (msg.messageType === 'chat' || msg.messageType === 'whisper' || msg.messageType === 'tool')
         ).length,
         delimiters,
+        characterSuppressions: latestMsg?.characterSuppressions,
     };
 
     const { chatHistoryArray } = await createChatHistoryArray(ctx);
@@ -210,8 +224,8 @@ export async function generateCharacterMemory(
     const participantTag = ctx.characterParticipantTag;
 
     let recentExpression = 'neutral';
-    for (let i = perspectiveHistory.length - 1; i >= 0; i--) {
-        const msg = perspectiveHistory[i];
+    for (let i = localHistory.length - 1; i >= 0; i--) {
+        const msg = localHistory[i];
         if (
             msg.character.id === character.id &&
             normalizeTimelineId(msg.timelineId) === resolvedTimelineId &&
@@ -256,7 +270,13 @@ export async function generateMissingSummaries(
     const results = new Map<string, string>();
     if (signal?.aborted || !isSessionStillActive(interactionData.id)) return results;
 
-    const history = getPerspectiveMessageHistory(interactionData, character, undefined, undefined, timelineId);
+    const history = getPerspectiveMessageHistory(
+        interactionData,
+        character,
+        characterExternalTextMessageTypes,
+        undefined,
+        timelineId,
+    );
     const chatMessages = history.filter((m): m is ChatMessage => m.messageType === 'chat');
 
     const filterFlags = getUniversalMessageFilterFlags(chatMessages, promptBlocks, interactionData.contexts || [], interactionData.locations || []);
@@ -364,10 +384,13 @@ export async function generateLocationVisitSummary(
     const coLocatedProtagonists = getCoLocatedProtagonists(interactionData, character, resolvedTimelineId);
 
     const dummyCtx = {
+        interactionData,
+        character,
+        characterId: character.id,
         characterParticipantTag: participantTag,
         characterHandle: getResolvedDisplayName(
             character,
-            { participants, knownNames: knownCharacterNames, characterId: character.id, timelineId: resolvedTimelineId },
+            { participants, knownNames: knownCharacterNames, characterId: character.id, timelineId: resolvedTimelineId, interactionData },
             undefined,
             resolvedTimelineId,
         ),
@@ -425,7 +448,13 @@ export async function generatePeriodicCompression(
 ): Promise<Context[]> {
     if (signal?.aborted || !isSessionStillActive(interactionData.id)) return [];
 
-    const history = getPerspectiveMessageHistory(interactionData, character, undefined, undefined, timelineId);
+    const history = getPerspectiveMessageHistory(
+        interactionData,
+        character,
+        characterExternalTextMessageTypes,
+        undefined,
+        timelineId,
+    );
     const existingContexts = interactionData.contexts || [];
     const profile = interactionData.profile;
 

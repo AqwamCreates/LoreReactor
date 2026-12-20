@@ -72,6 +72,7 @@ import {
     uploadSceneFile,
     urlToFile,
     saveRawModelUsageData,
+    loadRawFileContent,
 } from '../storages/serverStorage';
 
 // ─── Public Turn Cluster Types ───────────────────────────────────────
@@ -247,6 +248,7 @@ function buildObservableTurnData(
             const line = `[${speakerLabel}${expr}]: ${cleanText}`;
             lines.push(line);
             sceneLines.push(line);
+
             if (speaker.appearancePrompt) {
                 appearances.add(`${speakerLabel} appearance: ${speaker.appearancePrompt}`);
             }
@@ -302,7 +304,7 @@ function getTurnTriggerHistoryArrays(turn: TurnCluster, data: InteractionData): 
     const sourceMessages = turn.rawHistorySlice?.length ? turn.rawHistorySlice : turn.messages;
     const characterIdArray: string[] = [];
     const textArray: string[] = [];
-    const locationIdArray: (string | undefined)[] = [];
+    const locArr: (string | undefined)[] = [];
 
     for (const msg of sourceMessages) {
         if (msg.messageType === 'chat' || msg.messageType === 'whisper' || msg.messageType === 'narration') {
@@ -310,14 +312,14 @@ function getTurnTriggerHistoryArrays(turn: TurnCluster, data: InteractionData): 
             if (!cleanText) continue;
             characterIdArray.push(msg.character?.id || '');
             textArray.push(cleanText);
-            locationIdArray.push(msgLocationMap.get(msg.id));
+            locArr.push(msgLocationMap.get(msg.id));
         }
     }
 
     return {
         characterIdArray,
         textArray,
-        locationIdArray,
+        locationIdArray: locArr,
         searchSpace: textArray.join('\n'),
     };
 }
@@ -474,6 +476,7 @@ async function resolveMediaAsDataUrl(
         const mimeType = contentType.startsWith('image/')
             ? contentType.split(';')[0].trim()
             : inferMimeTypeFromDataOrUrl(urlOrData);
+
         return {
             dataUrl: `data:${mimeType};base64,${base64Data}`,
             base64Data,
@@ -649,14 +652,13 @@ async function extractLastVideoFrameAsDataUrl(
 
         timer = setTimeout(() => finish(null), 15000);
         signal?.addEventListener('abort', onAbort, { once: true });
-        video.onerror = () => finish(null);
 
+        video.onerror = () => finish(null);
         video.onloadedmetadata = () => {
             const duration = Number.isFinite(video.duration) ? video.duration : 0;
             // Seeking to the exact end can return a blank frame, so stop slightly short of it.
             video.currentTime = Math.max(0.01, duration - 0.1);
         };
-
         video.onseeked = () => {
             try {
                 const width = video.videoWidth;
@@ -835,6 +837,7 @@ export async function collectTurnReferenceImages(
     const allowedEntityTypes = new Set(
         profile?.entityImageTypes ?? ['promptBlock', 'context', 'location', 'character', 'transport', 'event'],
     );
+
     const references: SceneReferenceImage[] = [];
     const seenBase64 = new Set<string>();
 
@@ -925,10 +928,12 @@ export async function collectTurnReferenceImages(
             let resolvedCharImage: { dataUrl: string; base64Data: string; mimeType: string } | null = null;
             const expr = latestExpressionByInstanceKey.get(instanceKey) || 'neutral';
             const candidateUrls = resolveCharacterPortraitCandidateUrls(appearanceChar, expr);
+
             for (const url of candidateUrls) {
                 resolvedCharImage = await resolveMediaAsDataUrl(url, signal);
                 if (resolvedCharImage) break;
             }
+
             if (resolvedCharImage) {
                 const exprUsed = latestExpressionByInstanceKey.get(instanceKey);
                 const charLabel = formatSceneCharacterName(baseChar.name, timelineId);
@@ -1005,8 +1010,10 @@ export async function collectTurnReferenceImages(
 
     for (const activeFile of getActiveFiles(scopedData)) {
         if (signal?.aborted) break;
-        if (isTextFileEntry(activeFile.path, activeFile.content)) continue;
-        const parsed = parseAttachmentDataUrl(activeFile.content, activeFile.path || `file_${activeFile.fileIndex}`);
+        if (isTextFileEntry(activeFile.path, activeFile.mimeType)) continue;
+        const rawContent = await loadRawFileContent(activeFile.id);
+        if (!rawContent || signal?.aborted) continue;
+        const parsed = parseAttachmentDataUrl(rawContent, activeFile.path || `file_${activeFile.fileIndex}`);
         if (parsed && parsed.isImage && parsed.base64Data) {
             pushUniqueReference(
                 `Attached Image #${activeFile.fileIndex} '${activeFile.path}'`,
@@ -1030,6 +1037,7 @@ function trOrEvLabel(name: string, total: number, idx: number): string {
 function base64ToFile(base64OrDataUrl: string, filename: string, defaultMime: string): File {
     let base64 = base64OrDataUrl;
     let mime = defaultMime;
+
     if (base64OrDataUrl.startsWith('data:')) {
         const commaIdx = base64OrDataUrl.indexOf(',');
         if (commaIdx !== -1) {
@@ -1037,11 +1045,13 @@ function base64ToFile(base64OrDataUrl: string, filename: string, defaultMime: st
             base64 = base64OrDataUrl.slice(commaIdx + 1);
         }
     }
+
     const byteString = atob(base64);
     const bytes = new Uint8Array(byteString.length);
     for (let i = 0; i < byteString.length; i++) {
         bytes[i] = byteString.charCodeAt(i);
     }
+
     return new File([bytes], filename, { type: mime });
 }
 
@@ -1070,6 +1080,7 @@ async function persistMediaToSceneFile(
     const fileObj = isRemoteHttp
         ? await urlToFile(rawMediaUrlOrBase64, targetName)
         : base64ToFile(rawMediaUrlOrBase64, targetName, defaultMime);
+
     return fileObj ? await uploadSceneFile(fileObj) : rawMediaUrlOrBase64;
 }
 
@@ -1087,6 +1098,7 @@ export function groupMessagesIntoTurns(
     allHistoryMessages?: HistoryMessage[],
 ): TurnCluster[] {
     if (!displayMessages?.length) return [];
+
     const protagonistSet = new Set(protagonistIds || []);
     const maxTimelineByCharId = buildMaxTimelineMap(
         allHistoryMessages && allHistoryMessages.length > 0 ? allHistoryMessages : displayMessages,
@@ -1173,6 +1185,7 @@ function computeImageCostMetrics(
         (model?.costPerImage ?? 0) +
         (model?.costPerMegapixel ?? 0) * megapixels +
         (model?.costPerOperation ?? 0);
+
     return {
         modelName: model?.name || 'Image Model',
         costTier: (model && strategy?.imageGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -1180,7 +1193,6 @@ function computeImageCostMetrics(
         totalBudgetSpent: usageData?.totalImageGenerationModelBudgetSpent ?? 0,
         maximumBudget: strategy?.maximumBudget ?? 0,
     };
-
 }
 
 function computeVideoCostMetrics(
@@ -1193,6 +1205,7 @@ function computeVideoCostMetrics(
 ) {
     const costPerSecondRate =
         (model?.costPerSecond ?? 0) + (model?.costPerMegapixelSecond ?? 0) * megapixels;
+
     return {
         modelName: model?.name || 'Video Model',
         costTier: (model && strategy?.videoGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -1257,6 +1270,7 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
         );
 
         let entityActiveInCurrentStep = false;
+
         for (const seg of sentenceSegments) {
             const inner = seg.innerText.trim();
             const analysis = analyzeSegmentStems(inner);
@@ -1269,6 +1283,7 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
             if (analysis.isParallel && entityActiveInCurrentStep) {
                 continue;
             }
+
             sequentialChangesByEntity[entityKey] = (sequentialChangesByEntity[entityKey] || 0) + 1;
             entityActiveInCurrentStep = true;
         }
@@ -1353,7 +1368,6 @@ class SceneEngine {
         } catch (e) {
             console.warn('[SceneEngine] Decision model duration query failed, using stem pacing:', e);
         }
-
         return fallbackFactor;
     }
 
@@ -1459,7 +1473,6 @@ class SceneEngine {
             ? getMaxCharacterTimelineId(data, localProtagonistId)
             : undefined;
         const visibleCharacters = silentVisibleCharacters ?? resolveVisibleSceneCharacters(turn, data);
-
         const {
             lines,
             transcript,
@@ -1475,7 +1488,6 @@ class SceneEngine {
             localProtagonistMaxTimelineId,
             visibleCharacters,
         );
-
         if (!sceneTranscript) return '';
 
         const firstSpeaker = turn.messages[0]?.character || data.participants?.[0];
@@ -1568,6 +1580,7 @@ class SceneEngine {
                 : undefined;
 
         let synthesized = '';
+
         try {
             const state = useChatStore.getState();
             const entitiesState = useEntitiesStore.getState();
@@ -1613,6 +1626,7 @@ class SceneEngine {
 
         const cleanedSummary = sanitizeThinkingSyntax(synthesized || '').trim() || fallbackPrompt;
         const positivePrefix = profile?.scenePositivePrompt?.trim();
+
         return positivePrefix ? `${positivePrefix}, ${cleanedSummary}` : cleanedSummary;
     }
 
@@ -1626,9 +1640,11 @@ class SceneEngine {
         const profile = data.profile;
         const minSec = (profile?.sceneVideoMinimumDurationMs ?? 1000) / 1000;
         const maxSec = (profile?.sceneVideoMaximumDurationMs ?? 10000) / 1000;
+
         const imgWidth = profile?.sceneImageWidth ?? 1280;
         const imgHeight = profile?.sceneImageHeight ?? 720;
         const imgMegapixels = (imgWidth * imgHeight) / 1_000_000;
+
         const vidWidth = profile?.sceneVideoWidth ?? 854;
         const vidHeight = profile?.sceneVideoHeight ?? 480;
         const vidMegapixels = (vidWidth * vidHeight) / 1_000_000;
@@ -1718,6 +1734,7 @@ class SceneEngine {
                 state.modelUsageData,
                 imgMegapixels,
             );
+
             const vidCosts = computeVideoCostMetrics(
                 candidateVideoModel,
                 state.activeVideoGenerationModelStrategy,
@@ -1853,6 +1870,7 @@ class SceneEngine {
         const allMessages = Object.values(data.interactionHistories || {})
             .flat()
             .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+
         const displayMessages = allMessages.filter(
             (m): m is TextMessage | NarrationMessage =>
                 m.messageType === 'chat' || m.messageType === 'whisper' || m.messageType === 'narration',
@@ -1893,11 +1911,11 @@ class SceneEngine {
             const protagMaxTimeline = getMaxCharacterTimelineId(data, msg.character.id);
             return normalizeTimelineId(msg.timelineId) !== protagMaxTimeline;
         });
-
         if (aiOrNarrationMessages.length === 0) return null;
         // ─────────────────────────────────────────────────────────────────────────────
 
         this.setStatus(true, 'Collecting character & location references...');
+
         try {
             const previousFrame = continuing
                 ? await resolveSceneLastFrame(continuing.scene, signal)
@@ -1917,6 +1935,7 @@ class SceneEngine {
                 signal,
             );
             if (isSuperseded()) return null;
+
             const inFrameKeys = new Set(silentInFrame.map(c => c.instanceKey));
             const excludedInstanceKeys = new Set(
                 silentCandidates.filter(c => !inFrameKeys.has(c.instanceKey)).map(c => c.instanceKey),
@@ -2087,6 +2106,7 @@ class SceneEngine {
             ) {
                 continue;
             }
+
             const isActiveProtagonist =
                 protagonistSet.has(msg.character.id) &&
                 normalizeTimelineId(msg.timelineId) === getMaxCharacterTimelineId(data, msg.character.id);
@@ -2098,6 +2118,7 @@ class SceneEngine {
             if (!cleanText) continue;
 
             const speaker = participantById.get(msg.character.id) || msg.character;
+
             if (msg.characterExpression) {
                 useGenerationStore.setState({ currentCharacterExpression: msg.characterExpression });
             }

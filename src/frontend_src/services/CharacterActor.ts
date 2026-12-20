@@ -38,6 +38,7 @@ import type { StreamingVoiceTracker } from './StreamingVoiceTracker';
 import { compileMessageDisplayText, resolveToolUsageDisplay } from '../utilities/textDisplayCompiler';
 import {
     applyAllDifferenceCommandsToHistories,
+    buildActiveTextFilesPromptLines,
     sliceFileHistoriesUpToTimestamp,
 } from '../utilities/fileHistoryLogic';
 import { writeFile } from '../utilities/serverTools';
@@ -469,6 +470,8 @@ export class CharacterActor {
         };
 
         const executeToolsAndSyncState = async (pendingInvs: ToolInvocation[]): Promise<ProcessedReplacements | null> => {
+            const prevFileHistoriesRef = dataForPrompt.fileHistories;
+
             const dummyTargetMsg = createMessage(character, {
                 text: '',
                 clothingWearingStatuses: { ...workingState.clothingWearingStatuses },
@@ -513,6 +516,13 @@ export class CharacterActor {
 
             if (dummyTargetMsg._ephemeralVisuals && dummyTargetMsg._ephemeralVisuals.length > 0) {
                 workingState.ephemeralImages.push(...dummyTargetMsg._ephemeralVisuals);
+            }
+
+            if (dataForPrompt.fileHistories !== prevFileHistoriesRef && snapshotCache.size > 0 && !signal.aborted) {
+                const updatedBlocks = await buildActiveTextFilesPromptLines(dataForPrompt);
+                for (const snap of snapshotCache.values()) {
+                    snap.activeTextFilesBlocks = updatedBlocks;
+                }
             }
 
             return toolResult;
@@ -868,7 +878,7 @@ export class CharacterActor {
 
             // ─── FILE HISTORY INTERCEPTION & STATE UPDATE ──────────────────────
             // Intercept Style B Difference command outputs, parse them, and apply modifications cleanly
-            const diffApplication = applyAllDifferenceCommandsToHistories(dataForPrompt, rawText);
+            const diffApplication = await applyAllDifferenceCommandsToHistories(dataForPrompt, rawText);
             if (diffApplication.modifiedFiles.length > 0) {
                 dataForPrompt = diffApplication.updatedData;
                 for (const mod of diffApplication.modifiedFiles) {

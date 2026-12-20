@@ -21,14 +21,16 @@ import {
     getCharacterTimelineInstances,
     type CharacterTimelineInstance,
 } from './messageLogic';
+import { getActiveFiles } from './fileHistoryLogic';
 import { getEffectiveTools, isToolEnabled } from './characterLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 import { timelineIdSeparator } from '../dictionaries/stringList';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 // ─── Tree Data Structures ─────────────────────────────────────────
+
 export type ArgType =
-    | 'text' | 'session_location' | 'global_location' | 'reachable_location'
+    | 'text' | 'workspace_file' | 'session_location' | 'global_location' | 'reachable_location'
     | 'session_character' | 'global_character' | 'all_character' | 'colocated_character' | 'colocated_or_self_character'
     | 'session_transport' | 'colocated_transport' | 'attached_transport'
     | 'past_checkpoint' | 'past_time_travel_passenger' | 'future_time_travel_passenger'
@@ -45,7 +47,6 @@ export interface SlashArg { name: string; type: ArgType; desc: string; optional?
 export interface SlashSub { name: string; desc: string; args?: SlashArg[]; }
 export interface SlashCmd { name: string; desc: string; subs?: SlashSub[]; args?: SlashArg[]; }
 export interface EntityOption { value: string; label: string; id: string; extra?: string; }
-
 export interface AutocompleteOption {
     type: 'cmd' | 'sub' | 'arg' | 'example';
     value: string;
@@ -65,7 +66,7 @@ export const VALID_ENTITY_TYPES = [
 export const COMMAND_TREE: SlashCmd[] = [
     { name: 'file_search', desc: 'List, read, or search attached files', subs: [
         { name: 'list', desc: 'List visible attached files' },
-        { name: 'read', desc: 'Read or inspect an attached file', args: [{ name: 'query', type: 'text', desc: 'Filename, index, or message UUID', example: 'notes.txt' }] },
+        { name: 'read', desc: 'Read or inspect an attached file', args: [{ name: 'query', type: 'workspace_file', desc: 'Filename or 1-based file index', example: '1' }] },
         { name: 'search', desc: 'Search across attached files', args: [{ name: 'query', type: 'text', desc: 'Search query', example: 'secret_key' }] },
     ]},
     { name: 'whisper', desc: 'Send a private message', args: [
@@ -339,7 +340,9 @@ export const COMMAND_TREE: SlashCmd[] = [
     { name: 'summon', desc: 'Add character to session', args: [{ name: 'character', type: 'global_character', desc: 'Character' }] },
     { name: 'unsummon', desc: 'Remove character from session', args: [{ name: 'character', type: 'session_character', desc: 'Participant character to remove' }] },
     { name: 'narrate', desc: 'Inject narration', args: [{ name: 'text', type: 'text', desc: 'Narration text', example: 'The wind howls through the trees.' }] },
-    { name: 'substrate', desc: 'Invoke substrate' },
+    { name: 'substrate', desc: 'Generate an image and attach to workspace', args: [
+        { name: 'prompt', type: 'text', desc: 'Visual description of the image to generate', example: 'A glowing arcane magic circle etched into ancient stone floor' },
+    ]},
     { name: 'inspect', desc: 'Examine character', args: [{ name: 'character', type: 'session_character', desc: 'Target character' }] },
     { name: 'administrator', desc: 'Admin controls', subs: [
         { name: 'list_chats', desc: 'List all sessions' },
@@ -559,6 +562,16 @@ export function getEntityOptions(
     const activeTimelineId = data && activeChar ? getMaxCharacterTimelineId(data, activeChar.id) : undefined;
 
     switch (type) {
+        case 'workspace_file': {
+            if (!data) return [];
+            return getActiveFiles(data).map(f => ({
+                value: f.fileIndex,
+                label: f.path,
+                id: `#${f.fileIndex}`,
+                extra: `${f.mimeType} | ${f.byteSize} B`,
+            }));
+        }
+
         case 'colocated_character':
             if (!data || !activeChar) return [];
             return mapCharacterTimelineInstances(getCoLocatedTimelineInstances(data, activeChar, activeTimelineId));
@@ -657,7 +670,6 @@ export function getEntityOptions(
             const candidates = currentSessionMessages.length > 1
                 ? currentSessionMessages.slice(0, -1)
                 : currentSessionMessages;
-
             return [...candidates].reverse().map(m => {
                 const found = getMessageById(data, m.id);
                 const locObj = found ? (data.locations || []).find(l => l.id === found.locationId) : undefined;
@@ -679,7 +691,6 @@ export function getEntityOptions(
             const remKeys = latest?.remoteKeyIds ?? getCharacterRemoteKeyIds(data, activeChar) ?? [];
             const options: EntityOption[] = [];
             const seen = new Set<string>();
-
             const resolveKeyLabel = (keyId: string): string => {
                 const loc = (data.locations || []).find(l => l.id === keyId);
                 if (loc) return loc.name;
@@ -687,7 +698,6 @@ export function getEntityOptions(
                 if (tr) return tr.name;
                 return keyId;
             };
-
             for (const k of physKeys) {
                 if (seen.has(`phys:${k}`)) continue;
                 seen.add(`phys:${k}`);
@@ -839,10 +849,10 @@ export function getEntityOptions(
 
         case 'rng_table':
             if (!data) return [];
-            return store.allContexts
+            return (data.contexts || store.allContexts)
                 .filter(c => c.text && /^\d+[-:]/.test(c.text || ''))
                 .map(c => ({
-                    value: c.name || c.id,
+                    value: c.id,
                     label: c.name || 'Unnamed RNG',
                     id: c.id.substring(0, 8),
                     extra: getEntityDescription(c),
@@ -856,24 +866,20 @@ export function getEntityOptions(
 
         // ─── Context-Aware State Lists (no duplicated text) ───
         // label = the identifying thing, id = short badge, extra = DIFFERENT metadata only.
-
         case 'mind_control_command': {
             if (!data || !localCharacter) return [];
             const targetQuery = previousArgs['target'];
             if (!targetQuery) return [];
-
             const parsed = parseCharacterTimelineKey(targetQuery);
             const targetChar =
                 data.participants?.find(p => p.id === parsed.characterId) ||
                 store.allCharacters.find(c => c.id === parsed.characterId);
             if (!targetChar) return [];
-
             const targetTimelineId = parsed.explicitBaseTimeline
                 ? undefined
                 : (parsed.timelineId ?? findLatestMessage(data, targetChar)?.message?.timelineId);
             const latestMsg = findLatestMessage(data, targetChar, undefined, targetTimelineId)?.message;
             if (!latestMsg?.mindControlPrompts) return [];
-
             // Commands implanted BY the local protagonist on the target.
             const commands = latestMsg.mindControlPrompts[localCharacter.id] || [];
             return commands.map((cmd, i) => ({
@@ -890,15 +896,12 @@ export function getEntityOptions(
             if (!pullingTransportQuery) {
                 return localCharacter ? mapStandardEntities(getCoLocatedTransports(data, localCharacter)) : [];
             }
-
             const pullingTransport = data.transports?.find(
                 t => t.id === pullingTransportQuery || t.id.startsWith(pullingTransportQuery)
             );
             if (!pullingTransport) return [];
-
             const latestMsg = getLatestTransportMessage(data, pullingTransport.id);
             const attachedIds = latestMsg?.attachedTransportIds || [];
-
             return attachedIds.map(id => {
                 const tr = data.transports?.find(t => t.id === id);
                 if (!tr) return null;
@@ -974,7 +977,6 @@ export function getEntityOptions(
             const latestMsg = findLatestMessage(data, localCharacter, undefined, activeTimelineId)?.message;
             const offers = latestMsg?.activeToolActions?.tradeOffers || [];
             const myKey = getCharacterTimelineKey(localCharacter.id, activeTimelineId);
-
             const relevantOffers = offers.filter(o => o.toCharacterId === myKey || o.fromCharacterId === myKey);
             return relevantOffers.map(o => {
                 const give = Object.entries(o.giveItems).map(([k, v]) => `${k}×${v}`).join(', ') || 'nothing';
@@ -1065,6 +1067,7 @@ export function computeSlashAutocomplete(
 ): SlashAutocompleteComputeResult {
     const raw = inputText.trimStart();
     const isSlash = raw.startsWith('/');
+
     if (!isSlash) {
         return { breadcrumbs: [], crumbs: [], options: [], isComplete: false, isSlash: false, activeIndex: 0, currentQuery: '', effectiveQuery: '' };
     }
@@ -1107,7 +1110,6 @@ export function computeSlashAutocomplete(
     }
 
     const cmd = availableCommands.find(c => c.name === parts[0]);
-
     if (!cmd) {
         const filtered = rankByQuery(availableCommands, parts[0], c => c.name, c => [c.desc], 3);
         return build(
@@ -1120,7 +1122,6 @@ export function computeSlashAutocomplete(
     const pastCommand = isTypingNewToken || activeIndex > 0;
     const effectiveIndex = pastCommand ? activeIndex : 1;
     const effectiveQuery = pastCommand ? currentQuery : '';
-
     const trail = (sub?: SlashSub): SlashCrumb[] => [{ label: cmd.name }, ...(sub ? [{ label: sub.name }] : [])];
     const complete = (sub?: SlashSub) => build([...trail(sub), { label: 'Complete ✓' }], [], true, effectiveIndex, effectiveQuery);
 
@@ -1132,7 +1133,6 @@ export function computeSlashAutocomplete(
         indexOverride = effectiveIndex,
     ): SlashAutocompleteComputeResult => {
         const optionalFlag = arg.optional ? ', optional' : '';
-
         if (arg.type === 'text') {
             const filteredByQuery = !queryOverride || arg.example?.toLowerCase().includes(queryOverride);
             const exampleOpts: AutocompleteOption[] = filteredByQuery && arg.example
@@ -1154,7 +1154,6 @@ export function computeSlashAutocomplete(
         const entities = getEntityOptions(arg.type, interactionData, localProtagonist, previousArgs)
             .filter(e => !alreadyPicked?.has(e.value.toLowerCase()));
         const filtered = rankByQuery(entities, queryForFilter, e => e.label, e => [e.id, e.value, e.extra]);
-
         return build(
             [...crumbTrail, { label: arg.name, meta: `${filtered.length}/${entities.length}${optionalFlag}` }],
             filtered.map(e => ({ type: 'arg' as const, value: e.value, label: e.label, id: e.id, desc: e.extra || '' })),
@@ -1171,11 +1170,9 @@ export function computeSlashAutocomplete(
                 false, effectiveIndex, effectiveQuery,
             );
         }
-
         if (cmd.args && cmd.args.length > 0) {
             return resolveArgAutocomplete(cmd.args[0], trail(), {});
         }
-
         return complete();
     }
 

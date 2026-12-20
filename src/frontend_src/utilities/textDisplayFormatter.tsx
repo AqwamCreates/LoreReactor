@@ -2,7 +2,7 @@
 
 import type React from 'react';
 import { useState, useEffect } from 'react';
-import type { textType } from '../types';
+import type { InteractionData, textType } from '../types';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { chatSessionCoordinator } from '../services/ChatSessionCoordinator';
@@ -25,6 +25,7 @@ import {
 } from '../dictionaries/stringList';
 import { inferMimeTypeFromPath } from './fileTypeHelper';
 import { getActiveFiles, getFileBaseName, getLatestFileMessage } from './fileHistoryLogic';
+import { loadRawFileContent } from '../storages/serverStorage';
 
 const LEFT_DOUBLE_QUOTE = '\u201C';
 const RIGHT_DOUBLE_QUOTE = '\u201D';
@@ -190,7 +191,18 @@ function toDownloadableHref(content: string, mimeType: string): string {
     return `data:${mimeType};charset=utf-8,${encodeURIComponent(content)}`;
 }
 
-function resolveFileDisplayMeta(fileRef: string): {
+function getFileDisplayKind(mimeType: string): 'image' | 'video' | 'audio' | 'file' {
+    if (mimeType.startsWith('image/')) return 'image';
+    if (mimeType.startsWith('video/')) return 'video';
+    if (mimeType.startsWith('audio/')) return 'audio';
+    return 'file';
+}
+
+function resolveFileDisplayMeta(
+    fileRef: string,
+    interactionData?: InteractionData | null,
+): {
+    fileId?: string;
     url: string;
     filename: string;
     mimeType: string;
@@ -218,14 +230,7 @@ function resolveFileDisplayMeta(fileRef: string): {
             const ext = mimeType.split('/')[1]?.split('+')[0] || 'bin';
             filename = `generated.${ext}`;
         }
-        const kind = mimeType.startsWith('image/')
-            ? 'image'
-            : mimeType.startsWith('video/')
-            ? 'video'
-            : mimeType.startsWith('audio/')
-            ? 'audio'
-            : 'file';
-        return { url: trimmed, filename, mimeType, kind };
+        return { url: trimmed, filename, mimeType, kind: getFileDisplayKind(mimeType) };
     }
 
     if (
@@ -236,78 +241,106 @@ function resolveFileDisplayMeta(fileRef: string): {
         const cleanName = trimmed.split('?')[0].split('#')[0].split('/').pop() || trimmed;
         const filename = cleanName.replace(/^[0-9a-f]{8}_/i, '');
         const mimeType = inferMimeTypeFromPath(cleanName);
-        const kind = mimeType.startsWith('image/')
-            ? 'image'
-            : mimeType.startsWith('video/')
-            ? 'video'
-            : mimeType.startsWith('audio/')
-            ? 'audio'
-            : 'file';
-        return { url: trimmed, filename, mimeType, kind };
+        return { url: trimmed, filename, mimeType, kind: getFileDisplayKind(mimeType) };
     }
 
-    const interactionData = useChatStore.getState().interactionData;
+    const activeInteractionData = interactionData ?? useChatStore.getState().interactionData;
     const cleanRef = trimmed.replace(/^#/, '');
     const lowerRef = cleanRef.toLowerCase();
     const strippedRef = lowerRef.replace(/^[0-9a-f]{8}_/i, '');
 
+    let matchedId = '';
     let matchedPath = '';
-    let matchedContent = '';
+    let matchedMimeType = '';
+    let matchedInlineContent = '';
 
     if (/^\d+$/.test(cleanRef)) {
-        const byIndex = getLatestFileMessage(interactionData, cleanRef);
+        const byIndex = getLatestFileMessage(activeInteractionData, cleanRef);
         if (byIndex && byIndex.path) {
+            matchedId = byIndex.id;
             matchedPath = byIndex.path;
-            matchedContent = byIndex.content;
+            matchedMimeType = byIndex.mimeType || '';
+            matchedInlineContent = byIndex.content || '';
         }
     }
 
-    if (!matchedPath && interactionData) {
-        const activeFiles = getActiveFiles(interactionData);
+    if (!matchedPath && activeInteractionData) {
+        const activeFiles = getActiveFiles(activeInteractionData);
         const match =
             activeFiles.find(f => f.path.toLowerCase() === lowerRef) ||
             activeFiles.find(f => getFileBaseName(f.path).toLowerCase() === lowerRef) ||
             activeFiles.find(f => getFileBaseName(f.path).toLowerCase().replace(/^[0-9a-f]{8}_/i, '') === strippedRef);
         if (match) {
+            matchedId = match.id;
             matchedPath = match.path;
-            matchedContent = match.content;
+            matchedMimeType = match.mimeType || '';
+            const latestMsg = getLatestFileMessage(activeInteractionData, match.fileIndex);
+            matchedInlineContent = latestMsg?.content || '';
         }
     }
 
     if (matchedPath) {
         const baseName = getFileBaseName(matchedPath);
         const filename = baseName.replace(/^[0-9a-f]{8}_/i, '');
-        const mimeType = matchedContent.startsWith('data:')
-            ? (matchedContent.slice(5, matchedContent.indexOf(',')).split(';')[0] || inferMimeTypeFromPath(baseName)).toLowerCase()
-            : inferMimeTypeFromPath(baseName);
-        const url = toDownloadableHref(matchedContent, mimeType);
-        const kind = mimeType.startsWith('image/')
-            ? 'image'
-            : mimeType.startsWith('video/')
-            ? 'video'
-            : mimeType.startsWith('audio/')
-            ? 'audio'
-            : 'file';
-        return { url, filename, mimeType, kind };
+        const mimeType = (
+            matchedInlineContent.startsWith('data:')
+                ? (matchedInlineContent.slice(5, matchedInlineContent.indexOf(',')).split(';')[0] || matchedMimeType || inferMimeTypeFromPath(baseName))
+                : (matchedMimeType || inferMimeTypeFromPath(baseName))
+        ).toLowerCase();
+        const url = matchedInlineContent ? toDownloadableHref(matchedInlineContent, mimeType) : '';
+        return {
+            fileId: matchedId || undefined,
+            url,
+            filename,
+            mimeType,
+            kind: getFileDisplayKind(mimeType),
+        };
     }
 
     const cleanName = trimmed.split('?')[0].split('#')[0].split('/').pop() || trimmed;
     const filename = cleanName.replace(/^[0-9a-f]{8}_/i, '');
     const mimeType = inferMimeTypeFromPath(cleanName);
-    const kind = mimeType.startsWith('image/')
-        ? 'image'
-        : mimeType.startsWith('video/')
-        ? 'video'
-        : mimeType.startsWith('audio/')
-        ? 'audio'
-        : 'file';
 
-    return { url: '', filename, mimeType, kind };
+    return { url: '', filename, mimeType, kind: getFileDisplayKind(mimeType) };
 }
 
 function InlineOutputFile({ fileRef }: { fileRef: string }) {
     const [imgError, setImgError] = useState(false);
-    const { url, filename, kind } = resolveFileDisplayMeta(fileRef);
+    const [lazyContent, setLazyContent] = useState<string | null>(null);
+    const interactionData = useChatStore(s => s.interactionData);
+
+    const { fileId, url: initialUrl, filename, mimeType, kind: initialKind } = resolveFileDisplayMeta(fileRef, interactionData);
+
+    useEffect(() => {
+        setImgError(false);
+    }, [fileRef, fileId]);
+
+    useEffect(() => {
+        if (initialUrl || !fileId) {
+            setLazyContent(null);
+            return;
+        }
+        let cancelled = false;
+        loadRawFileContent(fileId)
+            .then(raw => {
+                if (!cancelled && raw !== null && raw !== undefined) {
+                    setLazyContent(raw);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [fileId, initialUrl]);
+
+    const effectiveMimeType =
+        lazyContent && lazyContent.startsWith('data:')
+            ? (lazyContent.slice(5, lazyContent.indexOf(',')).split(';')[0] || mimeType).toLowerCase()
+            : mimeType;
+    const url = initialUrl || (lazyContent ? toDownloadableHref(lazyContent, effectiveMimeType) : '');
+    const kind = lazyContent && lazyContent.startsWith('data:')
+        ? getFileDisplayKind(effectiveMimeType)
+        : initialKind;
 
     if (!url) return null;
 
