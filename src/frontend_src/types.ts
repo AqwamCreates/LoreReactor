@@ -648,6 +648,7 @@ export interface Character extends ObjectData {
   contextSensitivity: number;
   maximumActionStamina: number;
   actionStaminaRegenerationRate: number // Stamina per second. Default is 0.03 stamina per second.
+  mindControlPrompts?: Record<string, string[]>; // Character Id -> An array of commands created by that character.
   characterSuppressions?: Partial<Record<characterSuppressionType, number>>;
   languageModelTokenSampler?: TokenSampler | undefined;
   textToSpeechModelTokenSampler?: TokenSampler | undefined;
@@ -698,6 +699,7 @@ export interface RawCharacter extends RawData {
   memoryRetentionWeight: number;
   contextSensitivity: number;
   maximumActionStamina: number;
+  mindControlPrompts?: Record<string, string[]>; // Character Id -> An array of commands created by that character.
   characterSuppressions?: Partial<Record<characterSuppressionType, number>>;
   actionStaminaRegenerationRate: number // Stamina per second. Default is 0.03 stamina per second.
   languageModelTokenSamplerId?: string | undefined;
