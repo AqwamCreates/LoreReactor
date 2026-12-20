@@ -5,7 +5,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import type {
     Character, Clothing, Memory,
     TextCharacterInjection, DialoguePrompt, KnowledgePrompt, StarterPrompt,
-    tool, StopPattern, Voice, memorySearchSpace
+    tool, StopPattern, Voice, memorySearchSpace, characterSuppressionType
 } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
@@ -55,6 +55,7 @@ import { characterToolDescriptions, toolLabels } from '../dictionaries/texts';
 import { emotions } from '../dictionaries/characterPresets';
 
 // ─── Defaults ───────────────────────────────────────────────────────
+
 const DEFAULT_INITIATIVE_WEIGHT = 1.2;
 const DEFAULT_CHAT_PROBABILITY = 0.5;
 const DEFAULT_MAXIMUM_CHAT_STAMINA = 4;
@@ -68,7 +69,15 @@ const DEFAULT_MEMORY_RETENTION_WEIGHT = 1;
 const DEFAULT_CONTEXT_SENSITIVITY = 1;
 const DEFAULT_MAXIMUM_ACTION_STAMINA = 5;
 const DEFAULT_ACTION_STAMINA_REGENERATION_RATE = 0.03;
+
 const MAX_VOICE_FILE_SIZE = 5 * 1024 * 1024;
+
+const SUPPRESSION_TYPES: { key: characterSuppressionType; label: string; description: string }[] = [
+    { key: 'knowledge', label: 'Knowledge Suppression', description: 'Probability of suppressing knowledge base entries (0 - 1).' },
+    { key: 'memory', label: 'Memory Suppression', description: 'Probability of suppressing long-term recalled memories (0 - 1).' },
+    { key: 'history', label: 'History Suppression', description: "Ribot's Law amnesia strength on recent conversation history (0 - 1)." },
+    { key: 'identity', label: 'Identity Suppression', description: 'Probability of suppressing system, think, and dialogue identity prompts (0 - 1).' },
+];
 
 const tokenEngine = getLanguageModelEngine();
 
@@ -79,7 +88,7 @@ interface TokenCounts {
     voicePrompt: number | null;
 }
 
-type EditorTabId = 'general' | 'behaviour' | 'stats' | 'tools' | 'languageModel' | 'quick-config';
+type EditorTabId = 'general' | 'startup' | 'behaviour' | 'stats' | 'tools' | 'languageModel' | 'quick-config';
 
 export interface CharacterEditorModalProps {
     onCustomClose?: () => void;
@@ -112,6 +121,7 @@ export function CharacterEditorModal({
         runningLanguageModels,
         allRawInteractionDataShells,
     } = useEntitiesStore();
+
     const {
         isReadOnly,
         onClose,
@@ -202,7 +212,6 @@ export function CharacterEditorModal({
 
     const [useFrontCameraImage, setUseFrontCameraImage] = useState<boolean>(selectedItem?.useFrontCameraImage ?? false);
     const [doNotInjectCharacterImage, setDoNotInjectCharacterImage] = useState<boolean>(selectedItem?.doNotInjectCharacterImage ?? false);
-
     const [numberOfMessagesToDisableThinkPromptStr, setNumberOfMessagesToDisableThinkPromptStr] = useState<string>(String(selectedItem?.numberOfMessagesToDisableThinkPrompt ?? 0));
     const [numberOfMessagesToDisableMetaThinkInstructionsStr, setNumberOfMessagesToDisableMetaThinkInstructionsStr] = useState<string>(String(selectedItem?.numberOfMessagesToDisableMetaThinkInstructions ?? 0));
     const [numberOfMessagesToDisableDialoguePromptStr, setNumberOfMessagesToDisableDialoguePromptStr] = useState<string>(String(selectedItem?.numberOfMessagesToDisableDialoguePrompt ?? 0));
@@ -229,6 +238,27 @@ export function CharacterEditorModal({
     const [starterPrompts, setStarterPrompts] = useState<StarterPrompt[]>(selectedItem?.starterPrompts ?? []);
     const [showStarterPromptEditor, setShowStarterPromptEditor] = useState(false);
 
+    // Initial Mind Control Prompts State (Start-Up)
+    const [mindControlPrompts, setMindControlPrompts] = useState<Record<string, string[]>>(() => {
+        if (!selectedItem?.mindControlPrompts) return {};
+        return Object.fromEntries(
+            Object.entries(selectedItem.mindControlPrompts)
+                .filter(([, cmds]) => Array.isArray(cmds) && cmds.length > 0)
+                .map(([controllerId, cmds]) => [controllerId, [...cmds]])
+        );
+    });
+    const [selectedControllerForMindControl, setSelectedControllerForMindControl] = useState('');
+    const [mindControlControllerSearch, setMindControlControllerSearch] = useState('');
+    const [newMindControlCommandInput, setNewMindControlCommandInput] = useState('');
+
+    // Initial Character Suppressions State (Start-Up)
+    const [characterSuppressionsStr, setCharacterSuppressionsStr] = useState<Record<characterSuppressionType, string>>(() => ({
+        knowledge: String(selectedItem?.characterSuppressions?.knowledge ?? 0),
+        memory: String(selectedItem?.characterSuppressions?.memory ?? 0),
+        history: String(selectedItem?.characterSuppressions?.history ?? 0),
+        identity: String(selectedItem?.characterSuppressions?.identity ?? 0),
+    }));
+
     // Embedding Opt-in States
     const [useEmbeddingModelForDialoguePrompts, setUseEmbeddingModelForDialoguePrompts] = useState(selectedItem?.useEmbeddingModelForDialoguePrompts ?? false);
     const [useEmbeddingModelForStarterPrompts, setUseEmbeddingModelForStarterPrompts] = useState(selectedItem?.useEmbeddingModelForStarterPrompts ?? false);
@@ -252,20 +282,18 @@ export function CharacterEditorModal({
     const [showTextInjectionEditor, setShowTextInjectionEditor] = useState(false);
     const [showDialoguePromptEditor, setShowDialoguePromptEditor] = useState(false);
     const [showKnowledgePromptEditor, setShowKnowledgePromptEditor] = useState(false);
-
     const [emotionImages, setEmotionImages] = useState<Record<string, string>>(selectedItem?.images ?? {});
     const [pendingCharacterId] = useState<string | null>(selectedItem ? null : uuidv4());
     const [autoDetected, setAutoDetected] = useState<{ iw: number | null; cp: number | null; ms: number | null }>({
         iw: null, cp: null, ms: null,
     });
-
     const [tokenCounts, setTokenCounts] = useState<TokenCounts>({
         systemPrompt: null, thinkPrompt: null, appearancePrompt: null, voicePrompt: null,
     });
     const [countingField, setCountingField] = useState<keyof TokenCounts | null>(null);
+
     const fileInputRef = useRef<HTMLInputElement>(null);
     const tokenCountTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-
     const effectiveCharacterId = selectedItem?.id || pendingCharacterId || '';
 
     const handleToolToggle = (toolName: tool) => {
@@ -295,6 +323,7 @@ export function CharacterEditorModal({
         if (isReadOnly) return;
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const detected = detectToolsFromText(combinedText);
+
         setTools(prev => {
             const next = { ...prev };
             for (const r of detected.inWorldReadonly) {
@@ -305,6 +334,7 @@ export function CharacterEditorModal({
             }
             return next;
         });
+
         setDetectedToolsForModal(detected);
         setShowToolPermissionModal(true);
     };
@@ -322,29 +352,34 @@ export function CharacterEditorModal({
             const next = { ...prev };
             let changed = false;
             const feedbackList: { charName: string; names: string[] }[] = [];
+
             for (const target of targets) {
                 if (target.id === effectiveCharacterIdForConfig) continue;
                 const existing = next[target.id] || [];
                 const existingSet = new Set(existing);
                 const candidates = [target.name, ...(target.aliases ?? [])];
                 const toAdd: string[] = [];
+
                 for (const c of candidates) {
                     if (c && !existingSet.has(c)) {
                         toAdd.push(c);
                         existingSet.add(c);
                     }
                 }
+
                 if (toAdd.length > 0) {
                     next[target.id] = [...existing, ...toAdd];
                     changed = true;
                     feedbackList.push({ charName: target.name, names: toAdd });
                 }
             }
+
             if (changed) {
                 setQuickConfigFeedback({ label: 'Names Updated', addedNames: feedbackList });
             } else {
                 setQuickConfigFeedback({ label: 'No New Names', addedNames: [] });
             }
+
             return changed ? next : prev;
         });
     };
@@ -396,6 +431,7 @@ export function CharacterEditorModal({
         if (isReadOnly) return;
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const newDetected = { ...autoDetected };
+
         const iw = getInitiativeWeightValueFromText(combinedText);
         const cp = getChatProbabilityValue(combinedText);
         const ms = getMaximumChatStaminaValueFromText(combinedText);
@@ -409,6 +445,7 @@ export function CharacterEditorModal({
         const crs = getContextSensitivityValueFromText(combinedText);
         const mas = getMaximumActionStaminaValueFromText(combinedText);
         const asrr = getActionStaminaRegenerationRateValueFromText(combinedText);
+
         setInitiativeWeightStr(String(iw)); newDetected.iw = iw;
         setChatProbabilityStr(String(cp)); newDetected.cp = cp;
         setMaximumChatStaminaStr(String(ms)); newDetected.ms = ms;
@@ -422,6 +459,7 @@ export function CharacterEditorModal({
         setContextSensitivityStr(String(crs));
         setMaximumActionStaminaStr(String(mas));
         setActionStaminaRegenerationRateStr(String(asrr));
+
         setAutoDetected(newDetected);
     };
 
@@ -519,6 +557,7 @@ export function CharacterEditorModal({
         const currentCRS = Number.parseFloat(contextSensitivityStr);
         const currentMAS = Number.parseFloat(maximumActionStaminaStr);
         const currentASRR = Number.parseFloat(actionStaminaRegenerationRateStr);
+
         const iwIsAuto = currentIW === -1;
         const cpIsAuto = currentCP === -1;
         const msIsAuto = currentMS === -1;
@@ -537,6 +576,7 @@ export function CharacterEditorModal({
 
         const combinedText = `${name} ${description} ${systemPrompt}`;
         const newDetected = { ...autoDetected };
+
         if (iwIsAuto) { const v = getInitiativeWeightValueFromText(combinedText); setInitiativeWeightStr(String(v)); newDetected.iw = v; }
         if (cpIsAuto) { const v = getChatProbabilityValue(combinedText); setChatProbabilityStr(String(v)); newDetected.cp = v; }
         if (msIsAuto) { const v = getMaximumChatStaminaValueFromText(combinedText); setMaximumChatStaminaStr(String(Math.round(v))); newDetected.ms = Math.round(v); }
@@ -550,6 +590,7 @@ export function CharacterEditorModal({
         if (crsIsAuto) { const v = getContextSensitivityValueFromText(combinedText); setContextSensitivityStr(String(v)); }
         if (masIsAuto) { const v = getMaximumActionStaminaValueFromText(combinedText); setMaximumActionStaminaStr(String(Math.round(v))); }
         if (asrrIsAuto) { const v = getActionStaminaRegenerationRateValueFromText(combinedText); setActionStaminaRegenerationRateStr(String(v)); }
+
         setAutoDetected(newDetected);
     };
 
@@ -574,6 +615,7 @@ export function CharacterEditorModal({
 
     const handleDropFiles = async (files: File[]) => {
         const droppedAudioFiles: File[] = [];
+
         for (const file of files) {
             const isImage = file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].some(ext => file.name.toLowerCase().endsWith(ext));
             const isAudio = file.type.startsWith('audio/') || ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext => file.name.toLowerCase().endsWith(ext));
@@ -596,13 +638,11 @@ export function CharacterEditorModal({
             try {
                 const addedVoices: Voice[] = [];
                 const addedTranscriptions: PendingVoiceTranscription[] = [];
-
                 for (const audioFile of droppedAudioFiles) {
                     const storedVoiceId = await uploadCharacterVoice(effectiveCharacterId, audioFile, uuidv4());
                     addedVoices.push({ id: storedVoiceId });
                     addedTranscriptions.push({ voiceId: storedVoiceId, file: audioFile });
                 }
-
                 setVoices(prev => [...prev, ...addedVoices]);
                 setPendingVoiceTranscriptions(prev => [...prev, ...addedTranscriptions]);
                 setActiveTab('general');
@@ -685,6 +725,48 @@ export function CharacterEditorModal({
         }
     };
 
+    const handleAddMindControlPrompt = () => {
+        if (isReadOnly) return;
+        const controllerId = selectedControllerForMindControl;
+        const cmd = newMindControlCommandInput.trim();
+        if (!controllerId || !cmd) return;
+        setMindControlPrompts(prev => {
+            const existing = prev[controllerId] || [];
+            if (existing.includes(cmd)) return prev;
+            return { ...prev, [controllerId]: [...existing, cmd] };
+        });
+        setNewMindControlCommandInput('');
+    };
+
+    const handleRemoveMindControlPrompt = (controllerId: string, cmdIndex: number) => {
+        if (isReadOnly) return;
+        setMindControlPrompts(prev => {
+            const existing = prev[controllerId];
+            if (!existing) return prev;
+            const filtered = existing.filter((_, i) => i !== cmdIndex);
+            if (filtered.length === 0) {
+                const next = { ...prev };
+                delete next[controllerId];
+                return next;
+            }
+            return { ...prev, [controllerId]: filtered };
+        });
+    };
+
+    const handleRemoveAllMindControlPromptsForController = (controllerId: string) => {
+        if (isReadOnly) return;
+        setMindControlPrompts(prev => {
+            const next = { ...prev };
+            delete next[controllerId];
+            return next;
+        });
+    };
+
+    const handleSuppressionChange = (type: characterSuppressionType, val: string) => {
+        if (isReadOnly) return;
+        setCharacterSuppressionsStr(prev => ({ ...prev, [type]: val }));
+    };
+
     const getStopPatternById = (id: string) => {
         const fromAll = allStopPatterns.find(sp => sp.id === id);
         if (fromAll) return fromAll;
@@ -713,7 +795,6 @@ export function CharacterEditorModal({
                         finalImages[expr] = clonedFilename;
                     }
                 }
-
                 const clonedVoices: Voice[] = [];
                 for (const v of finalVoices) {
                     const clonedVoiceFilename = await cloneCharacterVoice(
@@ -868,6 +949,7 @@ export function CharacterEditorModal({
 
         const baseLanguageModelTokenSampler = allTokenSamplers.find(s => s.id === selectedLanguageModelTokenSamplerId);
         const finalLanguageModelTokenSampler = baseLanguageModelTokenSampler ? { ...baseLanguageModelTokenSampler } : undefined;
+
         const baseTextToSpeechModelTokenSampler = allTokenSamplers.find(s => s.id === selectedTextToSpeechModelTokenSamplerId);
         const finalTextToSpeechModelTokenSampler = baseTextToSpeechModelTokenSampler ? { ...baseTextToSpeechModelTokenSampler } : undefined;
 
@@ -879,6 +961,22 @@ export function CharacterEditorModal({
         const finalStopPatterns = selectedStopPatternIds
             .map(id => getStopPatternById(id))
             .filter((sp): sp is StopPattern => sp !== null);
+
+        const finalMindControlPrompts: Record<string, string[]> = {};
+        for (const [controllerId, cmds] of Object.entries(mindControlPrompts)) {
+            const validCmds = cmds.map(c => c.trim()).filter(Boolean);
+            if (validCmds.length > 0) {
+                finalMindControlPrompts[controllerId] = validCmds;
+            }
+        }
+
+        const finalCharacterSuppressions: Partial<Record<characterSuppressionType, number>> = {};
+        for (const { key } of SUPPRESSION_TYPES) {
+            const parsed = Number.parseFloat(characterSuppressionsStr[key]);
+            if (!Number.isNaN(parsed) && parsed > 0) {
+                finalCharacterSuppressions[key] = Math.min(1, parsed);
+            }
+        }
 
         const now = Date.now();
         return {
@@ -904,6 +1002,7 @@ export function CharacterEditorModal({
             starterPromptRetrievalConfiguration: finalStarterPromptRetrievalConfiguration,
             knowledgeRetrievalConfiguration: finalKnowledgeRetrievalConfiguration,
             memoryRetrievalConfiguration: finalMemoryRetrievalConfiguration,
+
             initiativeWeight: finalIW, chatProbability: finalCP, maximumChatStamina: finalMS,
             chatStaminaRegenerationRate: finalCSRR,
             nameSensitivity: finalNS, chatImpatienceSensitivity: finalCIS,
@@ -912,6 +1011,8 @@ export function CharacterEditorModal({
             memoryRetentionWeight: finalMRW, contextSensitivity: finalCRS,
             maximumActionStamina: finalMAS,
             actionStaminaRegenerationRate: finalASRR,
+            ...(Object.keys(finalMindControlPrompts).length > 0 ? { mindControlPrompts: finalMindControlPrompts } : {}),
+            ...(Object.keys(finalCharacterSuppressions).length > 0 ? { characterSuppressions: finalCharacterSuppressions } : {}),
             doNotInjectCharacterImage: doNotInjectCharacterImage || undefined,
             numberOfMessagesToDisableThinkPrompt: Number.isNaN(rawDisableThink) ? 0 : Math.max(0, rawDisableThink),
             numberOfMessagesToDisableMetaThinkInstructions: Number.isNaN(rawDisableMeta) ? 0 : Math.max(0, rawDisableMeta),
@@ -923,6 +1024,7 @@ export function CharacterEditorModal({
             useEmbeddingModelForKnowledgePrompts: useEmbeddingModelForKnowledgePrompts || undefined,
             useEmbeddingModelForMemories: useEmbeddingModelForMemories || undefined,
             memorySearchSpaces: memorySearchSpaces.length > 0 ? memorySearchSpaces : undefined,
+
             tools: { ...tools },
             clothings,
             knownCharacterNames,
@@ -1032,6 +1134,7 @@ export function CharacterEditorModal({
 
     const editorTabs: { id: EditorTabId; label: string; icon: string }[] = [
         { id: 'general', label: 'General', icon: '📝' },
+        { id: 'startup', label: 'Start-Up', icon: '🚀' },
         { id: 'behaviour', label: 'Behaviour', icon: '🧠' },
         { id: 'stats', label: 'Stats', icon: '📊' },
         { id: 'tools', label: 'Tools', icon: '🔧' },
@@ -1063,6 +1166,7 @@ export function CharacterEditorModal({
                                 {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit} disabled={isUploading}>{isUploading ? 'Uploading...' : 'Save'}</button>}
                             </div>
                         </div>
+
                         <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
                             {editorTabs.map(tab => (
                                 <button
@@ -1075,8 +1179,10 @@ export function CharacterEditorModal({
                                 </button>
                             ))}
                         </div>
+
                         <div className="modal-body editor-modal-body">
                             {submitError && <div className="editor-error-message editor-error-centered">{submitError}</div>}
+
                             {activeTab === 'general' && (
                                 <div className="editor-modal-columns">
                                     <div className="editor-left-column">
@@ -1091,6 +1197,7 @@ export function CharacterEditorModal({
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowImageEditor(true)} disabled={isUploading} style={{ width: '100%', marginTop: '6px', fontSize: '0.75rem' }}>
                                             More Images ({Object.keys(emotionImages).length})
                                         </button>
+
                                         <div className="editor-section" style={{ marginTop: '8px' }}>
                                             <label className="editor-checkbox-label">
                                                 <input type="checkbox" checked={useFrontCameraImage} onChange={(e) => setUseFrontCameraImage(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
@@ -1107,12 +1214,12 @@ export function CharacterEditorModal({
                                                 Prevent this character's image from being sent to the model.
                                             </div>
                                         </div>
+
                                         <div className="editor-section editor-voice-section">
                                             <span className="editor-section-title">Voice</span>
                                             <div className="editor-voice-hint">
                                                 Multiple voice lines supported for Decision Model voice cloning. Maximum 5MB per file.
                                             </div>
-
                                             <button
                                                 type="button"
                                                 className="editor-button editor-button-cancel"
@@ -1122,7 +1229,6 @@ export function CharacterEditorModal({
                                             >
                                                 🎙️ Voices ({voices.length})
                                             </button>
-
                                             <div className="editor-field-wrapper" style={{ marginTop: '8px' }}>
                                                 <textarea
                                                     value={voicePrompt}
@@ -1151,73 +1257,20 @@ export function CharacterEditorModal({
                                     </div>
                                 </div>
                             )}
-                            {activeTab === 'behaviour' && (
+
+                            {activeTab === 'startup' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Starter Prompts ({starterPrompts.length})</div>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Weighted starter messages. Higher weight = more likely to be selected.</div>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Weighted starter messages used when this character first enters the scene. Higher weight = more likely to be selected.</div>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowStarterPromptEditor(true)} disabled={isUploading || isReadOnly} style={{ width: '100%' }}>
                                             Edit Starter Prompts ({starterPrompts.length})
                                         </button>
                                     </div>
+
                                     <div className="editor-section" style={{ margin: 0 }}>
-                                        <div className="editor-section-title">Memory Prompts ({Object.keys(memoryPrompts).length})</div>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Expression to memory template mapping. If the expression is not found, falls back to neutral, then system default.</div>
-                                        {!isReadOnly && (
-                                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px', flexDirection: 'column' }}>
-                                                <div style={{ display: 'flex', gap: '4px' }}>
-                                                    <SelectDropdown
-                                                        value={availableEmotions.length === 0 ? '' : newMemoryPromptExpression}
-                                                        onChange={setNewMemoryPromptExpression}
-                                                        options={availableEmotionOptions}
-                                                        emptyMessage="All emotions assigned"
-                                                        disabled={isUploading || isReadOnly || availableEmotions.length === 0}
-                                                        style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }}
-                                                    />
-                                                </div>
-                                                <div style={{ display: 'flex', gap: '4px' }}>
-                                                    <input type="text" value={newMemoryPromptTemplate} readOnly={isReadOnly} onChange={e => setNewMemoryPromptTemplate(e.target.value)} className="editor-input" placeholder="Memory template string..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} />
-                                                    <button type="button" onClick={handleAddMemoryPrompt} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly || availableEmotions.length === 0}>+</button>
-                                                </div>
-                                            </div>
-                                        )}
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '150px', overflowY: 'auto' }}>
-                                            {Object.entries(memoryPrompts).map(([expression, template]) => (
-                                                <div key={expression} style={{ display: 'flex', gap: '4px', alignItems: 'center', background: 'rgba(255,255,255,0.03)', padding: '4px 6px', borderRadius: '4px' }}>
-                                                    <span style={{ fontWeight: 'bold', fontSize: '0.65rem', color: 'var(--accent)', minWidth: '80px', textTransform: 'capitalize' }}>{expression}</span>
-                                                    <span style={{ flex: 1, fontSize: '0.65rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, opacity: 0.8 }}>{template}</span>
-                                                    {!isReadOnly && <button type="button" onClick={() => handleRemoveMemoryPrompt(expression)} className="toolbar-button" title="Remove" style={{ width: '18px', height: '18px', fontSize: '0.6rem', color: '#ff4444', padding: 0 }}>×</button>}
-                                                </div>
-                                            ))}
-                                            {Object.keys(memoryPrompts).length === 0 && (
-                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', padding: '4px 0' }}>No memory prompts.{!isReadOnly && ' Add above.'}</div>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <div className="editor-section" style={{ margin: 0 }}>
-                                        <div className="editor-section-title">Aliases ({aliases.length})</div>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Alternative names this character is also known by.</div>
-                                        {!isReadOnly && (
-                                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px' }}>
-                                                <input type="text" value={newAliasInput} readOnly={isReadOnly} onChange={e => setNewAliasInput(e.target.value)} className="editor-input" placeholder="Add alias..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} onKeyDown={e => { if (e.key === 'Enter') handleAddAlias(); }} />
-                                                <button type="button" onClick={handleAddAlias} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly}>+</button>
-                                            </div>
-                                        )}
-                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                            {aliases.map(alias => (
-                                                <span key={alias} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '12px', background: 'var(--accent-bg)', color: 'var(--accent)', border: '1px solid var(--accent)', fontSize: '0.65rem', fontWeight: 'bold' }}>
-                                                    {alias}
-                                                    {!isReadOnly && <button type="button" onClick={() => handleRemoveAlias(alias)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: '0.7rem', padding: 0, lineHeight: 1, opacity: 0.6 }} onMouseEnter={e => (e.currentTarget.style.opacity = '1')} onMouseLeave={e => (e.currentTarget.style.opacity = '0.6')}>×</button>}
-                                                </span>
-                                            ))}
-                                            {aliases.length === 0 && (
-                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No aliases.</div>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <div className="editor-section" style={{ margin: 0 }}>
-                                        <div className="editor-section-title">Known Character Names ({Object.keys(knownCharacterNames).length})</div>
-                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Which other characters' names/aliases this character knows.{!isReadOnly && ' Select a character, then choose the name variant they know.'}</div>
+                                        <div className="editor-section-title">Initial Known Character Names ({Object.keys(knownCharacterNames).length})</div>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Which other characters' names/aliases this character already knows when first introduced.{!isReadOnly && ' Select a character, then choose the name variant they know.'}</div>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto', marginBottom: '8px' }}>
                                             {Object.entries(knownCharacterNames).map(([charId, nameVariants]) => {
                                                 const targetChar = allCharacters.find(c => c.id === charId);
@@ -1266,17 +1319,195 @@ export function CharacterEditorModal({
                                             <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginTop: '4px' }}>No other characters available.</div>
                                         )}
                                     </div>
+
+                                    <div className="editor-section" style={{ margin: 0 }}>
+                                        <div className="editor-section-title">Initial Mind Control Prompts ({Object.keys(mindControlPrompts).length})</div>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>
+                                            Starting mind control commands implanted in this character when first introduced, grouped by controller character.
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto', marginBottom: '8px' }}>
+                                            {Object.entries(mindControlPrompts).map(([controllerId, commands]) => {
+                                                const controllerChar = allCharacters.find(c => c.id === controllerId);
+                                                const controllerName = controllerChar?.name || controllerId.substring(0, 8);
+                                                return (
+                                                    <div key={controllerId} style={{ padding: '6px 8px', background: 'rgba(255,255,255,0.03)', borderRadius: '4px' }}>
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                                                            <span style={{ fontSize: '0.7rem', fontWeight: 'bold', color: 'var(--accent)' }}>Controller: {controllerName}</span>
+                                                            {!isReadOnly && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleRemoveAllMindControlPromptsForController(controllerId)}
+                                                                    className="toolbar-button"
+                                                                    style={{ fontSize: '0.55rem', padding: '1px 5px', color: '#ff4444' }}
+                                                                    title="Remove all commands from this controller"
+                                                                >
+                                                                    ×
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                                            {commands.map((cmd, idx) => (
+                                                                <div key={`${controllerId}-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '3px 6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', fontSize: '0.65rem' }}>
+                                                                    <span style={{ flex: 1, wordBreak: 'break-word' }}>{cmd}</span>
+                                                                    {!isReadOnly && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleRemoveMindControlPrompt(controllerId, idx)}
+                                                                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ff4444', fontSize: '0.7rem', padding: 0, lineHeight: 1 }}
+                                                                            title="Remove command"
+                                                                        >
+                                                                            ×
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                            {Object.keys(mindControlPrompts).length === 0 && (
+                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No initial mind control prompts configured.</div>
+                                            )}
+                                        </div>
+                                        {!isReadOnly && (
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                <EntitySelect
+                                                    label="Controller Character"
+                                                    items={otherCharacters}
+                                                    selectedId={selectedControllerForMindControl || null}
+                                                    onSelect={setSelectedControllerForMindControl}
+                                                    searchQuery={mindControlControllerSearch}
+                                                    onSearchChange={setMindControlControllerSearch}
+                                                    disabled={isUploading || isReadOnly || otherCharacters.length === 0}
+                                                />
+                                                <div style={{ display: 'flex', gap: '4px' }}>
+                                                    <input
+                                                        type="text"
+                                                        value={newMindControlCommandInput}
+                                                        readOnly={isReadOnly}
+                                                        onChange={e => setNewMindControlCommandInput(e.target.value)}
+                                                        onKeyDown={e => { if (e.key === 'Enter') handleAddMindControlPrompt(); }}
+                                                        className="editor-input"
+                                                        placeholder="Enter mind control command..."
+                                                        style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }}
+                                                        disabled={isUploading || isReadOnly || !selectedControllerForMindControl}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleAddMindControlPrompt}
+                                                        className="toolbar-button"
+                                                        title="Add Command"
+                                                        style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                                                        disabled={isUploading || isReadOnly || !selectedControllerForMindControl || !newMindControlCommandInput.trim()}
+                                                    >
+                                                        +
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="editor-section" style={{ margin: 0 }}>
+                                        <span className="editor-section-title">Initial Character Suppressions</span>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '10px' }}>
+                                            Starting amnesia / suppression probabilities (0 = none, 1 = full suppression) applied when the character is first introduced.
+                                        </div>
+                                        <div className="editor-stats-grid">
+                                            {SUPPRESSION_TYPES.map(({ key, label, description: desc }) => (
+                                                <div key={key}>
+                                                    <label className="editor-label editor-label-small">{label}</label>
+                                                    <input
+                                                        type="number"
+                                                        step="0.05"
+                                                        min="0"
+                                                        max="1"
+                                                        value={characterSuppressionsStr[key]}
+                                                        readOnly={isReadOnly}
+                                                        onChange={(e) => handleSuppressionChange(key, e.target.value)}
+                                                        className="editor-input editor-stat-input"
+                                                        disabled={isUploading || isReadOnly}
+                                                    />
+                                                    <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px' }}>{desc}</div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {activeTab === 'behaviour' && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                    <div className="editor-section" style={{ margin: 0 }}>
+                                        <div className="editor-section-title">Memory Prompts ({Object.keys(memoryPrompts).length})</div>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Expression to memory template mapping. If the expression is not found, falls back to neutral, then system default.</div>
+                                        {!isReadOnly && (
+                                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px', flexDirection: 'column' }}>
+                                                <div style={{ display: 'flex', gap: '4px' }}>
+                                                    <SelectDropdown
+                                                        value={availableEmotions.length === 0 ? '' : newMemoryPromptExpression}
+                                                        onChange={setNewMemoryPromptExpression}
+                                                        options={availableEmotionOptions}
+                                                        emptyMessage="All emotions assigned"
+                                                        disabled={isUploading || isReadOnly || availableEmotions.length === 0}
+                                                        style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }}
+                                                    />
+                                                </div>
+                                                <div style={{ display: 'flex', gap: '4px' }}>
+                                                    <input type="text" value={newMemoryPromptTemplate} readOnly={isReadOnly} onChange={e => setNewMemoryPromptTemplate(e.target.value)} className="editor-input" placeholder="Memory template string..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} />
+                                                    <button type="button" onClick={handleAddMemoryPrompt} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly || availableEmotions.length === 0}>+</button>
+                                                </div>
+                                            </div>
+                                        )}
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '150px', overflowY: 'auto' }}>
+                                            {Object.entries(memoryPrompts).map(([expression, template]) => (
+                                                <div key={expression} style={{ display: 'flex', gap: '4px', alignItems: 'center', background: 'rgba(255,255,255,0.03)', padding: '4px 6px', borderRadius: '4px' }}>
+                                                    <span style={{ fontWeight: 'bold', fontSize: '0.65rem', color: 'var(--accent)', minWidth: '80px', textTransform: 'capitalize' }}>{expression}</span>
+                                                    <span style={{ flex: 1, fontSize: '0.65rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, opacity: 0.8 }}>{template}</span>
+                                                    {!isReadOnly && <button type="button" onClick={() => handleRemoveMemoryPrompt(expression)} className="toolbar-button" title="Remove" style={{ width: '18px', height: '18px', fontSize: '0.6rem', color: '#ff4444', padding: 0 }}>×</button>}
+                                                </div>
+                                            ))}
+                                            {Object.keys(memoryPrompts).length === 0 && (
+                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', padding: '4px 0' }}>No memory prompts.{!isReadOnly && ' Add above.'}</div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="editor-section" style={{ margin: 0 }}>
+                                        <div className="editor-section-title">Aliases ({aliases.length})</div>
+                                        <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Alternative names this character is also known by.</div>
+                                        {!isReadOnly && (
+                                            <div style={{ display: 'flex', gap: '4px', marginBottom: '6px' }}>
+                                                <input type="text" value={newAliasInput} readOnly={isReadOnly} onChange={e => setNewAliasInput(e.target.value)} className="editor-input" placeholder="Add alias..." style={{ flex: 1, fontSize: '0.7rem', padding: '4px 6px' }} disabled={isUploading || isReadOnly} onKeyDown={e => { if (e.key === 'Enter') handleAddAlias(); }} />
+                                                <button type="button" onClick={handleAddAlias} className="toolbar-button" title="Add" style={{ fontSize: '0.7rem', padding: '2px 8px' }} disabled={isUploading || isReadOnly}>+</button>
+                                            </div>
+                                        )}
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                            {aliases.map(alias => (
+                                                <span key={alias} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '12px', background: 'var(--accent-bg)', color: 'var(--accent)', border: '1px solid var(--accent)', fontSize: '0.65rem', fontWeight: 'bold' }}>
+                                                    {alias}
+                                                    {!isReadOnly && <button type="button" onClick={() => handleRemoveAlias(alias)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: '0.7rem', padding: 0, lineHeight: 1, opacity: 0.6 }} onMouseEnter={e => (e.currentTarget.style.opacity = '1')} onMouseLeave={e => (e.currentTarget.style.opacity = '0.6')}>×</button>}
+                                                </span>
+                                            ))}
+                                            {aliases.length === 0 && (
+                                                <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No aliases.</div>
+                                            )}
+                                        </div>
+                                    </div>
+
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowDialoguePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Dialogue ({dialoguePrompts.length})</button>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowKnowledgePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Knowledge ({knowledgePrompts.length})</button>
                                     </div>
+
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowClothingEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Clothing ({clothings.length})</button>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowTextInjectionEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Text Injection ({textCharacterInjections.length})</button>
                                     </div>
+
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowMemoryManager(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Memory ({memoryCount})</button>
                                     </div>
+
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <span className="editor-section-title">Prompt Decay</span>
                                         <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>
@@ -1301,6 +1532,7 @@ export function CharacterEditorModal({
                                             </div>
                                         </div>
                                     </div>
+
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <span className="editor-section-title">Semantic Memory & Search (Embeddings)</span>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '8px' }}>
@@ -1322,6 +1554,7 @@ export function CharacterEditorModal({
                                             <input type="checkbox" checked={useEmbeddingModelForMemories} onChange={(e) => setUseEmbeddingModelForMemories(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
                                             <span>Use Embeddings for Memories</span>
                                         </label>
+
                                         <div style={{ marginTop: '12px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
                                             <span style={{ fontWeight: 'bold', fontSize: '0.7rem' }}>Memory Search Spaces</span>
                                             <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>
@@ -1358,6 +1591,7 @@ export function CharacterEditorModal({
                                     </div>
                                 </div>
                             )}
+
                             {activeTab === 'stats' && (
                                 <>
                                     <div className="editor-section">
@@ -1366,6 +1600,7 @@ export function CharacterEditorModal({
                                             <button type="button" className="editor-button editor-button-cancel" onClick={handleResetStatsToDefaults} disabled={isUploading || isReadOnly} title="Reset all stats to their default values" style={{ flex: 1, fontSize: '0.75rem', padding: '8px 12px', minHeight: '36px' }}>↩️ Reset Stats to Defaults</button>
                                         </div>
                                     </div>
+
                                     <div className="editor-section">
                                         <span className="editor-section-title">Turn Order & Output</span>
                                         <div className="editor-stats-grid">
@@ -1391,6 +1626,7 @@ export function CharacterEditorModal({
                                             </div>
                                         </div>
                                     </div>
+
                                     <div className="editor-section">
                                         <span className="editor-section-title">Responsiveness</span>
                                         <div className="editor-stats-grid">
@@ -1421,6 +1657,7 @@ export function CharacterEditorModal({
                                             </div>
                                         </div>
                                     </div>
+
                                     <div className="editor-section">
                                         <span className="editor-section-title">Awareness & Actions</span>
                                         <div className="editor-stats-grid">
@@ -1448,6 +1685,7 @@ export function CharacterEditorModal({
                                     </div>
                                 </>
                             )}
+
                             {activeTab === 'tools' && (
                                 <div className="editor-section">
                                     <span className="editor-section-title">Character Tools</span>
@@ -1484,6 +1722,7 @@ export function CharacterEditorModal({
                                     ))}
                                 </div>
                             )}
+
                             {activeTab === 'languageModel' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                     <div className="editor-section">
@@ -1510,6 +1749,7 @@ export function CharacterEditorModal({
                                             disabled={isLoadingTokenSamplers || isUploading || isReadOnly}
                                         />
                                     </div>
+
                                     <div className="editor-section">
                                         <EntitySelect
                                             label="Dialogue Retrieval Configuration"
@@ -1562,6 +1802,7 @@ export function CharacterEditorModal({
                                             allowNone
                                         />
                                     </div>
+
                                     <div className="editor-section">
                                         <EntitySelectList
                                             label="Character Stop Patterns"
@@ -1576,6 +1817,7 @@ export function CharacterEditorModal({
                                     </div>
                                 </div>
                             )}
+
                             {activeTab === 'quick-config' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                                     <div className="editor-section" style={{ margin: 0 }}>
@@ -1583,21 +1825,25 @@ export function CharacterEditorModal({
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '8px' }}>
                                             {isReadOnly ? 'Known names/aliases' : 'Batch-add known names/aliases'} for this character's knowledge.{!isReadOnly && ' Merges with existing entries; never overwrites.'}
                                         </div>
+
                                         {!hasSession && (
                                             <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,205,0.08)' }}>
                                                 ℹ️ Start a chat session to enable protagonist and participant shortcuts.
                                             </div>
                                         )}
+
                                         {hasSession && !hasParticipants && (
                                             <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
                                                 ℹ️ No other characters in the current session.{!isReadOnly && ' Add participants to the chat to enable those shortcuts.'}
                                             </div>
                                         )}
+
                                         {allCharacters.length === 0 && (
                                             <div style={{ fontSize: '0.65rem', opacity: 0.8, fontStyle: 'italic', padding: '8px 10px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '6px', marginBottom: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
                                                 ℹ️ No characters available in the global registry.
                                             </div>
                                         )}
+
                                         {quickConfigFeedback && (
                                             <div style={{ padding: '8px 10px', background: quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(255, 255, 255, 0.05)', border: `1px solid ${quickConfigFeedback.addedNames.length > 0 ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`, borderRadius: '6px', marginBottom: '8px' }}>
                                                 <div style={{ fontSize: '0.7rem', fontWeight: 'bold', marginBottom: '4px', color: quickConfigFeedback.addedNames.length > 0 ? '#22c55e' : 'var(--text-h)' }}>
@@ -1615,6 +1861,7 @@ export function CharacterEditorModal({
                                                 )}
                                             </div>
                                         )}
+
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                             {!isReadOnly && <button type="button" className="editor-button editor-button-cancel" onClick={handleRevertKnownNames} disabled={isUploading} title="Revert known names to their state before opening this editor" style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>↩️ Revert Known Names to Original</button>}
                                             <button type="button" className="editor-button editor-button-cancel" onClick={handleKnowCurrentProtagonist} disabled={isUploading || isReadOnly || !hasLocalProtagonist} title={!hasLocalProtagonist ? 'No active local protagonist' : 'Add current protagonist name + aliases'} style={{ fontSize: '0.7rem', textAlign: 'left', padding: '6px 10px' }}>🎯 Know Current Protagonist's Names</button>
@@ -1631,6 +1878,7 @@ export function CharacterEditorModal({
                     </FileDropArea>
                 </div>
             </div>
+
             {showToolPermissionModal && detectedToolsForModal && (
                 <ToolPermissionModal
                     characterName={name || 'This Character'}
@@ -1645,6 +1893,7 @@ export function CharacterEditorModal({
                     }}
                 />
             )}
+
             {showImageEditor && (
                 <CharacterImageEditorModal
                     onClose={() => setShowImageEditor(false)}
@@ -1663,6 +1912,7 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
+
             {showVoiceEditor && (
                 <CharacterVoiceEditorModal
                     onClose={() => setShowVoiceEditor(false)}
@@ -1683,6 +1933,7 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
+
             {showClothingEditor && (
                 <CharacterClothingEditorModal
                     onClose={() => setShowClothingEditor(false)}
@@ -1691,6 +1942,7 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
+
             {showDialoguePromptEditor && (
                 <CharacterDialoguePromptEditorModal
                     onClose={() => setShowDialoguePromptEditor(false)}
@@ -1699,6 +1951,7 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
+
             {showKnowledgePromptEditor && (
                 <CharacterKnowledgePromptEditorModal
                     onClose={() => setShowKnowledgePromptEditor(false)}
@@ -1707,6 +1960,7 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
+
             {showStarterPromptEditor && (
                 <CharacterStarterPromptEditorModal
                     onClose={() => setShowStarterPromptEditor(false)}
@@ -1715,6 +1969,7 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
+
             {showTextInjectionEditor && (
                 <CharacterTextCharacterInjectionEditorModal
                     onClose={() => setShowTextInjectionEditor(false)}
@@ -1723,6 +1978,7 @@ export function CharacterEditorModal({
                     isReadOnly={isReadOnly}
                 />
             )}
+
             {showMemoryManager && selectedItem && (
                 <CharacterMemoryEditorModal
                     onClose={() => setShowMemoryManager(false)}

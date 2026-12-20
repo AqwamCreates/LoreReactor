@@ -5,7 +5,7 @@ import type {
     InteractionData, HistoryMessage, ChatMessage, Character, Profile, messageType,
     ActiveToolActions, BaseMessage, InteractionMessage, Inventory,
     NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage,
-    wakeReason
+    characterSuppressionType, wakeReason
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -33,6 +33,19 @@ function cloneMindControlPrompts(
     for (const [controllerId, prompts] of Object.entries(source)) {
         if (Array.isArray(prompts) && prompts.length > 0) {
             out[controllerId] = [...prompts];
+        }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function cloneCharacterSuppressions(
+    source?: Partial<Record<characterSuppressionType, number>> | Record<string, number | undefined>,
+): Partial<Record<characterSuppressionType, number>> | undefined {
+    if (!source) return undefined;
+    const out: Partial<Record<characterSuppressionType, number>> = {};
+    for (const [type, value] of Object.entries(source)) {
+        if (typeof value === 'number' && value > 0) {
+            out[type as characterSuppressionType] = value;
         }
     }
     return Object.keys(out).length > 0 ? out : undefined;
@@ -385,13 +398,22 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
     for (const [locId, keptMsgs] of Object.entries(keptMessagesByLocation)) {
         clonedHistories[locId] = keptMsgs.map(msg => {
             const clonedMindControl = cloneMindControlPrompts(msg.mindControlPrompts);
-            return {
+            const clonedSuppressions = cloneCharacterSuppressions(msg.characterSuppressions);
+            const clonedMsg: HistoryMessage = {
                 ...msg,
                 id: idMapping[msg.id],
-                character: { ...msg.character },
+                character: {
+                    ...msg.character,
+                    ...(cloneMindControlPrompts(msg.character.mindControlPrompts)
+                        ? { mindControlPrompts: cloneMindControlPrompts(msg.character.mindControlPrompts) }
+                        : {}),
+                    ...(cloneCharacterSuppressions(msg.character.characterSuppressions)
+                        ? { characterSuppressions: cloneCharacterSuppressions(msg.character.characterSuppressions) }
+                        : {}),
+                },
                 ...(msg.characterAppearance ? { characterAppearance: { ...msg.characterAppearance } } : {}),
                 ...(clonedMindControl ? { mindControlPrompts: clonedMindControl } : {}),
-                ...(msg.characterSuppressions ? { characterSuppressions: { ...msg.characterSuppressions } } : {}),
+                ...(clonedSuppressions ? { characterSuppressions: clonedSuppressions } : {}),
                 ...(msg.unconsciousDuration !== undefined ? { unconsciousDuration: msg.unconsciousDuration } : {}),
                 ...(msg.physicalKeyIds ? { physicalKeyIds: [...msg.physicalKeyIds] } : {}),
                 ...(msg.remoteKeyIds ? { remoteKeyIds: [...msg.remoteKeyIds] } : {}),
@@ -403,6 +425,9 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
                 lastUpdatedTimestamp: now,
                 parentMessageId: msg.parentMessageId && idMapping[msg.parentMessageId] ? idMapping[msg.parentMessageId] : null,
             };
+            if (!clonedMindControl) delete clonedMsg.mindControlPrompts;
+            if (!clonedSuppressions) delete clonedMsg.characterSuppressions;
+            return clonedMsg;
         });
     }
 
@@ -460,7 +485,15 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         id: uuidv4(),
         name: `${interactionData.name} (Clone)`,
         protagonistIds: [...(interactionData.protagonistIds || [])],
-        participants: interactionData.participants.map(p => ({ ...p })),
+        participants: interactionData.participants.map(p => ({
+            ...p,
+            ...(cloneMindControlPrompts(p.mindControlPrompts)
+                ? { mindControlPrompts: cloneMindControlPrompts(p.mindControlPrompts) }
+                : {}),
+            ...(cloneCharacterSuppressions(p.characterSuppressions)
+                ? { characterSuppressions: cloneCharacterSuppressions(p.characterSuppressions) }
+                : {}),
+        })),
         contexts: (interactionData.contexts || []).map(c => ({ ...c })),
         locations: (interactionData.locations || []).map(l => ({ ...l })),
         audioTracks: (interactionData.audioTracks || []).map(a => ({ ...a })),
@@ -500,7 +533,7 @@ export interface CreateMessageOptions {
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     characterAppearance?: Character;
     mindControlPrompts?: Record<string, string[]>;
-    characterSuppressions?: Record<string, number | undefined>;
+    characterSuppressions?: Partial<Record<characterSuppressionType, number>> | Record<string, number | undefined>;
     unconsciousDuration?: number;
     wakeReason?: wakeReason;
     clothingWearingStatuses?: Record<string, boolean>;
@@ -570,18 +603,21 @@ export function createMessage(character: Character, options?: CreateMessageOptio
             ? options.characterAppearance
             : prev?.characterAppearance;
 
+    // ─── MIND CONTROL INHERITANCE (Fall back to character setup only when no prior message exists) ───
     const mindControlPrompts =
         options !== undefined && 'mindControlPrompts' in options
             ? cloneMindControlPrompts(options.mindControlPrompts)
-            : cloneMindControlPrompts(prev?.mindControlPrompts);
+            : (prev != null
+                ? cloneMindControlPrompts(prev.mindControlPrompts)
+                : cloneMindControlPrompts(character.mindControlPrompts));
 
-    // ─── STRICT SUPPRESSION INHERITANCE ─────────────────────────────────────
+    // ─── STRICT SUPPRESSION INHERITANCE (Fall back to character setup only when no prior message exists) ───
     const characterSuppressions =
         options !== undefined && 'characterSuppressions' in options
-            ? options.characterSuppressions
-            : (prev?.characterSuppressions
-                ? { ...prev.characterSuppressions }
-                : (character.characterSuppressions ? { ...character.characterSuppressions } : undefined));
+            ? cloneCharacterSuppressions(options.characterSuppressions)
+            : (prev != null
+                ? cloneCharacterSuppressions(prev.characterSuppressions)
+                : cloneCharacterSuppressions(character.characterSuppressions));
 
     const unconsciousDuration =
         options !== undefined && 'unconsciousDuration' in options
@@ -627,7 +663,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ...(timelineId !== undefined ? { timelineId } : {}),
         ...(characterAppearance ? { characterAppearance } : {}),
         ...(mindControlPrompts ? { mindControlPrompts } : {}),
-        ...(characterSuppressions && Object.keys(characterSuppressions).length > 0 ? { characterSuppressions: characterSuppressions as any } : {}),
+        ...(characterSuppressions ? { characterSuppressions } : {}),
         ...(unconsciousDuration !== undefined ? { unconsciousDuration } : {}),
         ...(options?.wakeReason !== undefined ? { wakeReason: options.wakeReason } : {}),
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
