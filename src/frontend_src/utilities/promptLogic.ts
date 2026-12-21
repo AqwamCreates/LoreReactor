@@ -2465,6 +2465,7 @@ function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessag
   "Deciding if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.",
   "Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.",
   "Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.",
+  "Thinking about touching myself or others.",
   "Thinking about non-verbal communication, hidden meanings and many others.",
   "Thinking about to either escalate, deescalate or maintain things.",
   "Thinking to involve myself or others.",
