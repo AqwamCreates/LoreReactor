@@ -128,7 +128,7 @@ These experiences share the same underlying characters, memories, locations, cha
 
 * Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
 
-### Job Hunter (Coming Soon!)
+### Job Browser (Coming Soon!)
 
 * Users can use their AI characters to act as their own personal recruiters.
 
