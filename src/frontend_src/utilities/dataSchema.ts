@@ -526,9 +526,9 @@ ${characterToolsSchema}
     "name": "string (required)",
     "description": "string (display only, optional)",
     "applicationProgrammingInterfaceKeys": {
-      "OpenWeather": [{"applicationProgrammingInterface": "'OpenWeather'", "key": "string"}],
+      "Open-Meteo": [{"applicationProgrammingInterface": "'Weather Forecast'", "key": "string"}],
       "OpenWeb Ninja": [{"applicationProgrammingInterface": "'JSearch'", "key": "string"}],
-      "SerpApi": [{"applicationProgrammingInterface": "'Google Jobs API'", "key": "string"}]
+      "SerpApi": [{"applicationProgrammingInterface": "'Google Jobs'", "key": "string"}]
     }
   }]`);
     }
