@@ -69,7 +69,7 @@ const deletedDemoIds = new Set<string>();
 function getDemoData(): DemoDataBundle {
   if (!_demoData) {
     _demoData = createDemoData();
-3  }
+  }
   return _demoData;
 }
 
@@ -2428,7 +2428,6 @@ export const deleteRawMultiplayerData = multiplayerDataRepo.remove;
 // =============================================================================
 const entityFolderRepo = createRepository<EntityFolder, RawEntityFolder>({
   entityKey: 'entityFolders',
-  getDemoItems: () => getDemoData().entityFolders,
   hydrate: (raw, id) => hydrateEntity<EntityFolder, RawEntityFolder>(raw, id, {
     name: 'Untitled Folder',
     entityType: 'character',

@@ -14,7 +14,6 @@ import type {
   StopPattern,
   RetrievalConfiguration,
   Profile,
-  EntityFolder,
 } from '../types';
 import {
   defaultCharacter,
@@ -41,7 +40,6 @@ export interface DemoDataBundle {
   stopPatterns: StopPattern[];
   retrievalConfigurations: RetrievalConfiguration[];
   profiles: Profile[];
-  entityFolders: EntityFolder[];
 }
 
 const TEMP_NOTICE = '[Temporary preset unless edited]';
@@ -903,127 +901,6 @@ export function createDemoData(): DemoDataBundle {
     lastUpdatedTimestamp: now,
   };
 
-  // ─── 10. EntityFolder ('entityFolder') ──────────────────────────────────────
-  const entityFolders: EntityFolder[] = [
-    {
-      id: 'demo-folder-characters',
-      name: 'Temporary Characters',
-      description: `${TEMP_NOTICE} Pre-configured tutorial characters.`,
-      entityType: 'character',
-      itemIds: [userCharacterId, airiCharacterId, reinaCharacterId, renjiCharacterId],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-locations',
-      name: 'Temporary Locations',
-      description: `${TEMP_NOTICE} Pre-configured office locations.`,
-      entityType: 'location',
-      itemIds: [mainOfficeId, conferenceRoomId, breakRoomId],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-contexts',
-      name: 'Temporary Contexts',
-      description: `${TEMP_NOTICE} Pre-configured workspace contexts.`,
-      entityType: 'context',
-      itemIds: [demoContext.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-audio-tracks',
-      name: 'Temporary Audio Tracks',
-      description: `${TEMP_NOTICE} Pre-configured audio track entities.`,
-      entityType: 'audioTrack',
-      itemIds: [demoAudioTrack.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-transports',
-      name: 'Temporary Transports',
-      description: `${TEMP_NOTICE} Pre-configured transport entities.`,
-      entityType: 'transport',
-      itemIds: [demoTransport.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-events',
-      name: 'Temporary Events',
-      description: `${TEMP_NOTICE} Pre-configured event entities.`,
-      entityType: 'event',
-      itemIds: [demoEvent.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-worlds',
-      name: 'Temporary Worlds',
-      description: `${TEMP_NOTICE} Pre-configured world bundles.`,
-      entityType: 'world',
-      itemIds: [demoWorld.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-prompt-blocks',
-      name: 'Temporary Prompt Blocks',
-      description: `${TEMP_NOTICE} Pre-configured prompt block rules.`,
-      entityType: 'promptBlock',
-      itemIds: [demoPromptBlock.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-sessions',
-      name: 'Temporary Sessions',
-      description: `${TEMP_NOTICE} Pre-configured interaction data sessions.`,
-      entityType: 'interactionData',
-      itemIds: [demoChat.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-token-samplers',
-      name: 'Temporary Token Samplers',
-      description: `${TEMP_NOTICE} Pre-configured token sampling presets.`,
-      entityType: 'tokenSampler',
-      itemIds: [balancedSampler.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-stop-patterns',
-      name: 'Temporary Stop Patterns',
-      description: `${TEMP_NOTICE} Pre-configured stop pattern presets.`,
-      entityType: 'stopPattern',
-      itemIds: [stopPatternUserTurn.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-retrieval-configs',
-      name: 'Temporary Retrieval Configurations',
-      description: `${TEMP_NOTICE} Pre-configured RAG retrieval presets.`,
-      entityType: 'retrievalConfiguration',
-      itemIds: [hybridRetrievalConfig.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-    {
-      id: 'demo-folder-profiles',
-      name: 'Temporary Profiles',
-      description: `${TEMP_NOTICE} Pre-configured orchestration profiles.`,
-      entityType: 'profile',
-      itemIds: [demoProfile.id],
-      firstCreatedTimestamp: now,
-      lastUpdatedTimestamp: now,
-    },
-  ];
-
   return {
     characters: [userCharacter, airiCharacter, reinaCharacter, renjiCharacter],
     contexts: [demoContext],
@@ -1037,7 +914,6 @@ export function createDemoData(): DemoDataBundle {
     tokenSamplers: [balancedSampler],
     stopPatterns: [stopPatternUserTurn],
     retrievalConfigurations: [hybridRetrievalConfig],
-    profiles: [demoProfile],
-    entityFolders,
+    profiles: [demoProfile]
   };
 }

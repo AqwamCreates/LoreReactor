@@ -151,14 +151,13 @@ export function WorldEditorModal() {
 
                         {/* Characters */}
                         <div className="editor-section">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span className="editor-section-title" style={{ margin: 0 }}>Characters ({charIds.length})</span>
-                                {!isReadOnly && selectedCharacterIds.length > 0 && (
+                            {!isReadOnly && selectedCharacterIds.length > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
                                     <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyCharsFromChat}>
                                         Copy From Chat
                                     </button>
-                                )}
-                            </div>
+                                </div>
+                            )}
                             <EntitySelectList 
                                 label="Characters" 
                                 items={allCharacters} 
@@ -172,14 +171,13 @@ export function WorldEditorModal() {
 
                         {/* Contexts */}
                         <div className="editor-section">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span className="editor-section-title" style={{ margin: 0 }}>Contexts ({ctxIds.length})</span>
-                                {!isReadOnly && currentContextIds.length > 0 && (
+                            {!isReadOnly && currentContextIds.length > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
                                     <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyCtxsFromChat}>
                                         Copy From Chat
                                     </button>
-                                )}
-                            </div>
+                                </div>
+                            )}
                             <EntitySelectList 
                                 label="Contexts" 
                                 items={allContexts} 
@@ -193,14 +191,13 @@ export function WorldEditorModal() {
 
                         {/* Locations */}
                         <div className="editor-section">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span className="editor-section-title" style={{ margin: 0 }}>Locations ({locIds.length})</span>
-                                {!isReadOnly && currentLocationIds.length > 0 && (
+                            {!isReadOnly && currentLocationIds.length > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
                                     <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyLocsFromChat}>
                                         Copy From Chat
                                     </button>
-                                )}
-                            </div>
+                                </div>
+                            )}
                             <EntitySelectList 
                                 label="Locations" 
                                 items={allLocations} 
@@ -214,14 +211,13 @@ export function WorldEditorModal() {
 
                         {/* Audio Tracks */}
                         <div className="editor-section">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span className="editor-section-title" style={{ margin: 0 }}>Audio Tracks ({audioTrackIds.length})</span>
-                                {!isReadOnly && currentAudioTrackIds.length > 0 && (
+                            {!isReadOnly && currentAudioTrackIds.length > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
                                     <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyAudioFromChat}>
                                         Copy From Chat
                                     </button>
-                                )}
-                            </div>
+                                </div>
+                            )}
                             <EntitySelectList 
                                 label="Audio Tracks" 
                                 items={allAudioTracks} 
@@ -235,14 +231,13 @@ export function WorldEditorModal() {
 
                         {/* Transports */}
                         <div className="editor-section">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span className="editor-section-title" style={{ margin: 0 }}>Transports ({transportIds.length})</span>
-                                {!isReadOnly && currentTransportIds.length > 0 && (
+                            {!isReadOnly && currentTransportIds.length > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
                                     <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyTransportsFromChat}>
                                         Copy From Chat
                                     </button>
-                                )}
-                            </div>
+                                </div>
+                            )}
                             <EntitySelectList 
                                 label="Transports" 
                                 items={allTransports} 
@@ -256,14 +251,13 @@ export function WorldEditorModal() {
 
                         {/* Events */}
                         <div className="editor-section">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <span className="editor-section-title" style={{ margin: 0 }}>Events ({eventIds.length})</span>
-                                {!isReadOnly && currentEventIds.length > 0 && (
+                            {!isReadOnly && currentEventIds.length > 0 && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px' }}>
                                     <button type="button" className="model-usage-button model-usage-button-active" style={{ fontSize: '0.6rem', padding: '3px 8px', minHeight: '24px' }} onClick={copyEventsFromChat}>
                                         Copy From Chat
                                     </button>
-                                )}
-                            </div>
+                                </div>
+                            )}
                             <EntitySelectList 
                                 label="Events" 
                                 items={allEvents} 

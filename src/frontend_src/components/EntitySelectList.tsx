@@ -1,4 +1,5 @@
 // src/frontend_src/components/EntitySelectList.tsx
+
 import { useMemo } from 'react';
 import '../main.css';
 
@@ -68,9 +69,57 @@ export function EntitySelectList<T extends EntitySelectListItem>({
         );
     }, [sortedItems, searchQuery]);
 
+    const unselectedVisibleIds = useMemo(
+        () => filteredItems.filter(item => !safeSelectedIds.includes(item.id)).map(item => item.id),
+        [filteredItems, safeSelectedIds]
+    );
+
+    const selectedVisibleIds = useMemo(
+        () => filteredItems.filter(item => safeSelectedIds.includes(item.id)).map(item => item.id),
+        [filteredItems, safeSelectedIds]
+    );
+
+    const handleSelectAll = () => {
+        if (disabled || unselectedVisibleIds.length === 0) return;
+        for (const id of unselectedVisibleIds) {
+            onToggle(id);
+        }
+    };
+
+    const handleDeselectAll = () => {
+        if (disabled || selectedVisibleIds.length === 0) return;
+        for (const id of selectedVisibleIds) {
+            onToggle(id);
+        }
+    };
+
     return (
         <div className="entity-select-list">
-            <label className="editor-label editor-label-small">{label}</label>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
+                <label className="editor-label editor-label-small" style={{ margin: 0 }}>{label}</label>
+                {safeItems.length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <button
+                            type="button"
+                            className="editor-button editor-button-cancel"
+                            onClick={handleSelectAll}
+                            disabled={disabled || unselectedVisibleIds.length === 0}
+                            style={{ fontSize: '0.65rem', padding: '2px 8px', minHeight: '22px' }}
+                        >
+                            Select All
+                        </button>
+                        <button
+                            type="button"
+                            className="editor-button editor-button-cancel"
+                            onClick={handleDeselectAll}
+                            disabled={disabled || selectedVisibleIds.length === 0}
+                            style={{ fontSize: '0.65rem', padding: '2px 8px', minHeight: '22px' }}
+                        >
+                            Deselect All
+                        </button>
+                    </div>
+                )}
+            </div>
             {description && (
                 <div className="entity-ref-hint" style={{ marginBottom: '6px' }}>
                     {description}
