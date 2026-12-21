@@ -2458,11 +2458,33 @@ function buildMetaThinkText(ctx: PromptBuildContext): string {
   ].join('\n');
 }
 
-function buildThinkInstructionsText(canEnterToolMessageMode: boolean): string {
+function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessageMode: boolean): string {
   const lines = ["I will begin my reply by thinking privately between {{draftStart}} and {{draftEnd}}, closing each marker I open."];
-  if (canEnterToolMessageMode) lines.push("When I want to enter tool message mode, I will place the tool call ahead of my thoughts.");
+  if (hasEnabledTools && canEnterToolMessageMode) lines.push("When I want to enter tool message mode, I will place the tool call ahead of my thoughts.");
+  const items: string[] = [
+  "Deciding if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.",
+  "Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.",
+  "Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.",
+  "Thinking about non-verbal communication, hidden meanings and many others.",
+  "Thinking about to either escalate, deescalate or maintain things.",
+  "Thinking to involve myself or others.",
+  "Thinking about the observations.",
+  "Thinking about how to strictly stay within the assigned role.",
+  "Thinking about how much details, intensity and impact my response should be.",
+  "Thinking about how explicit the spoken language should be.",
+  "Thinking about how explicit the narrative and actions should be to match the desires and the language of others or escalate them while always mentioning the explicit objects instead of pronouns.",
+  "Thinking about how to show instead of telling.",
+  "Thinking about the formatting.",
+  ...(hasEnabledTools ? ["Thinking about to call tools or not."] : []),
+  "Analyze if the answers inside the current internal thoughts are getting repetitive or have patterns.",
+  "Thinking about opportunities to break out from repetition and patterns.",
+  "Thinking if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought.",
+  ];
+  const numberedItems = items
+  .map((item, idx) => `{{segmentMarkerStart}}${idx + 1}{{segmentMarkerEnd}} ${item}`)
+  .join('\n');
   lines.push(
-    "I will always start my internal thoughts with {{draftStart}} and must always end with {{draftEnd}} markers, where it contains a list of responses to each of these respective items separately and must contain all 16 items (even though earlier replies in the conversation do not show their thoughts):\n{{segmentMarkerStart}}1{{segmentMarkerEnd}} Deciding if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.\n{{segmentMarkerStart}}2{{segmentMarkerEnd}} Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.\n{{segmentMarkerStart}}3{{segmentMarkerEnd}} Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.\n{{segmentMarkerStart}}4{{segmentMarkerEnd}} Thinking about non-verbal communication, hidden meanings and many others.\n{{segmentMarkerStart}}5{{segmentMarkerEnd}} Thinking about to either escalate, deescalate or maintain things.\n{{segmentMarkerStart}}6{{segmentMarkerEnd}} Thinking to involve myself or others.\n{{segmentMarkerStart}}7{{segmentMarkerEnd}} Thinking about the observations.\n{{segmentMarkerStart}}8{{segmentMarkerEnd}} Thinking about how to strictly stay within the assigned role.\n{{segmentMarkerStart}}9{{segmentMarkerEnd}} Thinking about how much details, intensity and impact my response should be. \n{{segmentMarkerStart}}10{{segmentMarkerEnd}} Thinking about how explicit the spoken language should be.\n{{segmentMarkerStart}}11{{segmentMarkerEnd}} Thinking about how explicit the narrative and actions should be to match the desires and the language of others or escalate them while always mentioning the explicit objects instead of pronouns.\n{{segmentMarkerStart}}12{{segmentMarkerEnd}} Thinking about how to show instead of telling. \n{{segmentMarkerStart}}13{{segmentMarkerEnd}} Thinking about the formatting.\n{{segmentMarkerStart}}14{{segmentMarkerEnd}} Analyze if the answers inside the current internal thoughts are getting repetitive or have patterns.\n{{segmentMarkerStart}}15{{segmentMarkerEnd}} Thinking about opportunities to break out from repetition and patterns.\n{{segmentMarkerStart}}16{{segmentMarkerEnd}} Thinking if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought."
+  `I will always start my internal thoughts with {{draftStart}} and must always end with {{draftEnd}} markers, where it contains a list of responses to each of these respective items separately and must contain all ${items.length} items (even though earlier replies in the conversation do not show their thoughts):\n${numberedItems}`
   );
   return lines.join('\n');
 }
@@ -5981,9 +6003,7 @@ export function compileTurnPrompt(
     systemPrompt: snapshot.systemPromptText,
     thinkPrompt: snapshot.thinkPromptText,
     metaThinkInstructions: snapshot.metaThinkText,
-    thinkInstructions: !effectiveIsToolMessage
-      ? buildThinkInstructionsText(effectiveToolsList.length > 0 && effectiveToolInstructionsRaw.length > 0 && inputStrategy.includes('Tool Instructions'))
-      : '',
+    thinkInstructions: buildThinkInstructionsText((effectiveToolsList.length > 0), inputStrategy.includes('Tool Message Instructions')),
     appearancePrompt: buildAppearanceText(
       runtimeCtx,
       workingState.clothingWearingStatuses,
