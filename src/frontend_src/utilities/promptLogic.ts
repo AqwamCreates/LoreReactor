@@ -3233,7 +3233,7 @@ function splitSentencesKeepingDelimiters(text: string): string[] {
   return parts;
 }
 
-const CLAUSE_END_TOKEN_RE = new RegExp(`(?:[,;:\\u2014\\u2013]|--)["'\\u201D\\u2019)\\\\\\]}*_~${SPECIAL_MARKER_END_ESCAPED}]*$|^-$\`, 'u');
+const CLAUSE_END_TOKEN_RE = new RegExp(`(?:[,;:\\u2014\\u2013]|--)["'\\u201D\\u2019)\\\\\\]}*_~${SPECIAL_MARKER_END_ESCAPED}]*$|^-$`, 'u');
 const SENTENCE_TERMINAL_RE = new RegExp(`[.!?\\u2026\\u3002\\uFF01\\uFF1F]+["'\\u201D\\u2019)\\\\\\]}*_~${SPECIAL_MARKER_END_ESCAPED}]*$`, 'u');
 
 function normalizeEchoToken(token: string): string {
