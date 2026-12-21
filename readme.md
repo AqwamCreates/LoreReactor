@@ -441,6 +441,22 @@ Multiple view modes to match the atmosphere of your roleplay:
 
 * As mentioned previously, sharing resources between host and clients requires bidirectional consent.
 
+### Optional API Endpoints From These Organizations
+
+* Open-Meteo:
+
+	* Real-time weather for real-life roleplay.
+
+	* Free 10K calls per day.
+
+* OpenWeb Ninja
+
+	* Covers JSearch API for job search.
+
+* SerpApi
+
+	* Covers Google Jobs API for job search.
+
 ### Optimization
 
 * Lazy-loading are everywhere, these includes:
