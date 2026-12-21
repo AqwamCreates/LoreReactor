@@ -1,4 +1,5 @@
 // src/frontend_src/services/LocationEngine.ts
+
 import tzlookup from 'tz-lookup';
 import { DateTime } from 'luxon';
 
@@ -40,8 +41,9 @@ export interface TimeData {
 }
 
 export function getTimeDataFromCoordinates(latitude?: number, longitude?: number): TimeData {
+    
     let dt: DateTime | undefined;
-
+        
     if (typeof latitude === 'number' && typeof longitude === 'number' && latitude !== 0 && longitude !== 0) {
         if (latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180) {
             const timezone = tzlookup(latitude, longitude);
@@ -62,59 +64,125 @@ export function getTimeDataFromCoordinates(latitude?: number, longitude?: number
     };
 }
 
-export async function fetchCurrentWeather(latitude: number, longitude: number, apiKeys: string[]): Promise<string | null> {
-    const pool = [...apiKeys];
+const WMO_WEATHER_DESCRIPTIONS: Readonly<Record<number, string>> = {
+    0: 'clear sky',
+    1: 'mainly clear',
+    2: 'partly cloudy',
+    3: 'overcast',
+    45: 'fog',
+    48: 'depositing rime fog',
+    51: 'light drizzle',
+    53: 'moderate drizzle',
+    55: 'dense drizzle',
+    56: 'light freezing drizzle',
+    57: 'dense freezing drizzle',
+    61: 'slight rain',
+    63: 'moderate rain',
+    65: 'heavy rain',
+    66: 'light freezing rain',
+    67: 'heavy freezing rain',
+    71: 'slight snow fall',
+    73: 'moderate snow fall',
+    75: 'heavy snow fall',
+    77: 'snow grains',
+    80: 'slight rain showers',
+    81: 'moderate rain showers',
+    82: 'violent rain showers',
+    85: 'slight snow showers',
+    86: 'heavy snow showers',
+    95: 'thunderstorm',
+    96: 'thunderstorm with slight hail',
+    99: 'thunderstorm with heavy hail',
+};
 
-    while (pool.length > 0) {
-        const randomIndex = Math.floor(Math.random() * pool.length);
-        const [apiKey] = pool.splice(randomIndex, 1);
+export async function fetchCurrentWeather(
+    latitude: number,
+    longitude: number,
+    apiKeys?: string[],
+): Promise<string | null> {
+    try {
+        const currentParams = [
+            'temperature_2m',
+            'relative_humidity_2m',
+            'apparent_temperature',
+            'rain',
+            'showers',
+            'snowfall',
+            'weather_code',
+            'cloud_cover',
+            'wind_speed_10m',
+            'wind_direction_10m',
+        ].join(',');
 
-        if (!apiKey) continue;
+        const baseQuery = `latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&current=${currentParams}&temperature_unit=celsius&wind_speed_unit=ms&precipitation_unit=mm`;
 
-        try {
-            const url = `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=metric`;
-            const response = await fetch(url);
-            if (!response.ok) {
-                console.warn(`Weather API returned ${response.status}`);
-                continue;
+        const validApiKeys = (apiKeys ?? []).map(k => k.trim()).filter(Boolean);
+        const urls = [
+            ...validApiKeys.map(key => `https://customer-api.open-meteo.com/v1/forecast?${baseQuery}&apikey=${encodeURIComponent(key)}`),
+            `https://api.open-meteo.com/v1/forecast?${baseQuery}`,
+        ];
+
+        let data: any = null;
+        for (const url of urls) {
+            try {
+                const response = await fetch(url);
+                if (!response.ok) {
+                    console.warn(`Weather API returned ${response.status}`);
+                    continue;
+                }
+                const json = await response.json();
+                if (json?.current) {
+                    data = json;
+                    break;
+                }
+            } catch (err) {
+                console.warn('Weather API request failed:', err);
             }
-
-            const data = await response.json();
-
-            const description = data.weather?.[0]?.description ?? 'unknown';
-            const temperature = Math.round(data.main?.temp ?? 0);
-            const feelsLike = Math.round(data.main?.feels_like ?? 0);
-            const humidity = data.main?.humidity ?? 0;
-            const windSpeed = Math.round((data.wind?.speed ?? 0) * 10) / 10;
-            const windDirection = degreesToCompass(data.wind?.deg ?? 0);
-            const clouds = data.clouds?.all ?? 0;
-            const rainPrecipitation = data.rain ? `${data.rain['1h']}mm/h rain` : null;
-            const snowPrecipitation = data.snow ? `${data.snow['1h']}mm/h snow` : null;
-
-            const parts: string[] = [];
-            parts.push(`${description}, ${temperature}°C (feels like ${feelsLike}°C)`);
-            parts.push(`Wind ${windSpeed} m/s from the ${windDirection}`);
-            parts.push(`Humidity ${humidity}%`);
-
-            if (clouds > 0) {
-                if (clouds >= 90) parts.push('Overcast skies');
-                else if (clouds >= 60) parts.push('Mostly cloudy');
-                else if (clouds >= 30) parts.push('Partly cloudy');
-                else parts.push('Mostly clear');
-            } else {
-                parts.push('Clear skies');
-            }
-
-            if (rainPrecipitation) parts.push(rainPrecipitation);
-            if (snowPrecipitation) parts.push(snowPrecipitation);
-
-            return `${parts.join('. ')}.`;
-        } catch (e) {
-            console.warn('Failed to fetch weather:', e);
         }
-    }
 
-    return null;
+        if (!data?.current) {
+            return null;
+        }
+
+        const current = data.current;
+        const weatherCode = typeof current.weather_code === 'number' ? current.weather_code : -1;
+        const description = WMO_WEATHER_DESCRIPTIONS[weatherCode] ?? 'unknown';
+        const temperature = Math.round(current.temperature_2m ?? 0);
+        const feelsLike = Math.round(current.apparent_temperature ?? temperature);
+        const humidity = Math.round(current.relative_humidity_2m ?? 0);
+        const windSpeed = Math.round((current.wind_speed_10m ?? 0) * 10) / 10;
+        const windDirection = degreesToCompass(current.wind_direction_10m ?? 0);
+        const clouds = current.cloud_cover ?? 0;
+
+        const rainMm = Math.round(((current.rain ?? 0) + (current.showers ?? 0)) * 10) / 10;
+        // Open-Meteo returns snowfall in cm; multiply by 10 to convert to mm
+        const snowMm = Math.round(((current.snowfall ?? 0) * 10) * 10) / 10;
+
+        const rainPrecipitation = rainMm > 0 ? `${rainMm}mm/h rain` : null;
+        const snowPrecipitation = snowMm > 0 ? `${snowMm}mm/h snow` : null;
+
+        const parts: string[] = [];
+        parts.push(`${description}, ${temperature}°C (feels like ${feelsLike}°C)`);
+        parts.push(`Wind ${windSpeed} m/s from the ${windDirection}`);
+        parts.push(`Humidity ${humidity}%`);
+
+        if (clouds > 0) {
+            if (clouds >= 90) parts.push('Overcast skies');
+            else if (clouds >= 60) parts.push('Mostly cloudy');
+            else if (clouds >= 30) parts.push('Partly cloudy');
+            else parts.push('Mostly clear');
+        } else {
+            parts.push('Clear skies');
+        }
+
+        if (rainPrecipitation) parts.push(rainPrecipitation);
+        if (snowPrecipitation) parts.push(snowPrecipitation);
+
+        return `${parts.join('. ')}.`;
+    } catch (e) {
+        console.warn('Failed to fetch weather:', e);
+        return null;
+    }
 }
 
 // ─── Mathematical Helpers ──────────────────────────────────────────

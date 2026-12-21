@@ -59,6 +59,7 @@ const SCHEMA_ENTITY_OPTIONS: { type: entityType; label: string; icon: string }[]
     { type: 'stopPattern', label: 'Stop Pattern', icon: entityIcons.stopPattern },
     { type: 'summarizer', label: 'Summarizer', icon: entityIcons.summarizer },
     { type: 'retrievalConfiguration', label: 'Retrieval Config', icon: entityIcons.retrievalConfiguration },
+    { type: 'applicationProgrammingInterfaceKeyContainer', label: 'API Key Container', icon: entityIcons.applicationProgrammingInterfaceKeyContainer },
 
     // Models
     { type: 'languageModel', label: 'Language Model', icon: entityIcons.languageModel },
@@ -87,6 +88,7 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
     const [importResult, setImportResult] = useState<ImportResult | null>(null);
     const [error, setError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+
     const [activeSource, setActiveSource] = useState<ImportSource>('file');
     const [activeSuperset, setActiveSuperset] = useState<ImportSupersetId>('all');
     const [pasteText, setPasteText] = useState('');
@@ -108,22 +110,23 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
     const [selectedImageGenerationModelIds, setSelectedImageGenerationModelIds] = useState<string[]>([]);
     const [selectedVideoGenerationModelIds, setSelectedVideoGenerationModelIds] = useState<string[]>([]);
     const [selectedDecisionModelIds, setSelectedDecisionModelIds] = useState<string[]>([]);
-    const [selectedTokenSamplerIds, setSelectedTokenSamplerIds] = useState<string[]>([]);
     const [selectedPromptBlockIds, setSelectedPromptBlockIds] = useState<string[]>([]);
+    const [selectedTokenSamplerIds, setSelectedTokenSamplerIds] = useState<string[]>([]);
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>([]);
     const [selectedSummarizerIds, setSelectedSummarizerIds] = useState<string[]>([]);
     const [selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds] = useState<string[]>([]);
+    const [selectedApplicationProgrammingInterfaceKeyContainerIds, setSelectedApplicationProgrammingInterfaceKeyContainerIds] = useState<string[]>([]);
+    const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
     const [selectedLanguageModelStrategyIds, setSelectedLanguageModelStrategyIds] = useState<string[]>([]);
     const [selectedTextToSpeechModelStrategyIds, setSelectedTextToSpeechModelStrategyIds] = useState<string[]>([]);
     const [selectedSpeechToTextModelStrategyIds, setSelectedSpeechToTextModelStrategyIds] = useState<string[]>([]);
     const [selectedImageGenerationModelStrategyIds, setSelectedImageGenerationModelStrategyIds] = useState<string[]>([]);
     const [selectedVideoGenerationModelStrategyIds, setSelectedVideoGenerationModelStrategyIds] = useState<string[]>([]);
     const [selectedDecisionModelStrategyIds, setSelectedDecisionModelStrategyIds] = useState<string[]>([]);
-    const [selectedProfileIds, setSelectedProfileIds] = useState<string[]>([]);
-    const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
     const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
     const [selectedMultiplayerDataIds, setSelectedMultiplayerDataIds] = useState<string[]>([]);
     const [selectedEntityFolderIds, setSelectedEntityFolderIds] = useState<string[]>([]);
+    const [selectedMemoryIds, setSelectedMemoryIds] = useState<string[]>([]);
 
     // STRICT ORDER: Actions -> Action Format -> Format Preferences -> Session -> Model Usage
     const [includeActions, setIncludeActions] = useState(false);
@@ -146,22 +149,23 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
     const [imageGenerationModelSearch, setImageGenerationModelSearch] = useState('');
     const [videoGenerationModelSearch, setVideoGenerationModelSearch] = useState('');
     const [decisionModelSearch, setDecisionModelSearch] = useState('');
-    const [tokenSamplerSearch, setSamplerSearch] = useState('');
     const [promptBlockSearch, setPromptBlockSearch] = useState('');
+    const [tokenSamplerSearch, setSamplerSearch] = useState('');
     const [stopPatternSearch, setStopPatternSearch] = useState('');
     const [summarizerSearch, setSummarizerSearch] = useState('');
     const [retrievalConfigurationSearch, setRetrievalConfigurationSearch] = useState('');
+    const [applicationProgrammingInterfaceKeyContainerSearch, setApplicationProgrammingInterfaceKeyContainerSearch] = useState('');
+    const [profileSearch, setProfileSearch] = useState('');
     const [languageModelStrategySearch, setLanguageModelStrategySearch] = useState('');
     const [textToSpeechModelStrategySearch, setTextToSpeechModelStrategySearch] = useState('');
     const [speechToTextModelStrategySearch, setSpeechToTextModelStrategySearch] = useState('');
     const [imageGenerationModelStrategySearch, setImageGenerationModelStrategySearch] = useState('');
     const [videoGenerationModelStrategySearch, setVideoGenerationModelStrategySearch] = useState('');
     const [decisionModelStrategySearch, setDecisionModelStrategySearch] = useState('');
-    const [profileSearch, setProfileSearch] = useState('');
-    const [memorySearch, setMemorySearch] = useState('');
     const [accountSearch, setAccountSearch] = useState('');
     const [multiplayerDataSearch, setMultiplayerDataSearch] = useState('');
     const [entityFolderSearch, setEntityFolderSearch] = useState('');
+    const [memorySearch, setMemorySearch] = useState('');
 
     // Close modal without wiping state
     const handleClose = () => {
@@ -207,23 +211,23 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
         setSelectedImageGenerationModelIds(json.imageGenerationModels?.map((m: { id: string }) => m.id) ?? []);
         setSelectedVideoGenerationModelIds(json.videoGenerationModels?.map((m: { id: string }) => m.id) ?? []);
         setSelectedDecisionModelIds(json.decisionModels?.map((m: { id: string }) => m.id) ?? []);
-        setSelectedTokenSamplerIds(json.tokenSamplers.map((s: { id: string }) => s.id));
         setSelectedPromptBlockIds(json.promptBlocks.map((b: { id: string }) => b.id));
+        setSelectedTokenSamplerIds(json.tokenSamplers.map((s: { id: string }) => s.id));
         setSelectedStopPatternIds(json.stopPatterns.map((s: { id: string }) => s.id));
         setSelectedSummarizerIds(json.summarizers?.map((s: { id: string }) => s.id) ?? []);
         setSelectedRetrievalConfigurationIds(json.retrievalConfigurations?.map((rc: { id: string }) => rc.id) ?? []);
+        setSelectedApplicationProgrammingInterfaceKeyContainerIds(json.applicationProgrammingInterfaceKeyContainers?.map((kc: { id: string }) => kc.id) ?? []);
+        setSelectedProfileIds(json.profiles.map((p: { id: string }) => p.id));
         setSelectedLanguageModelStrategyIds(json.languageModelStrategies?.map((b: { id: string }) => b.id) ?? []);
         setSelectedTextToSpeechModelStrategyIds(json.textToSpeechModelStrategies?.map((s: { id: string }) => s.id) ?? []);
         setSelectedSpeechToTextModelStrategyIds(json.speechToTextModelStrategies?.map((s: { id: string }) => s.id) ?? []);
         setSelectedImageGenerationModelStrategyIds(json.imageGenerationModelStrategies?.map((s: { id: string }) => s.id) ?? []);
         setSelectedVideoGenerationModelStrategyIds(json.videoGenerationModelStrategies?.map((s: { id: string }) => s.id) ?? []);
         setSelectedDecisionModelStrategyIds(json.decisionModelStrategies?.map((s: { id: string }) => s.id) ?? []);
-        setSelectedProfileIds(json.profiles.map((p: { id: string }) => p.id));
-        setSelectedMemoryIds(json.memories?.map((m: { id: string }) => m.id) ?? []);
         setSelectedAccountIds(json.accounts?.map((a: { id: string }) => a.id) ?? []);
         setSelectedMultiplayerDataIds(json.multiplayerData?.map((md: { id: string }) => md.id) ?? []);
         setSelectedEntityFolderIds(json.entityFolders?.map((f: { id: string }) => f.id) ?? []);
-
+        setSelectedMemoryIds(json.memories?.map((m: { id: string }) => m.id) ?? []);
         setIncludeActions(false);
         setIncludeActionFormatData(false);
         setIncludeFormatPreferences(false);
@@ -333,22 +337,23 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                 imageGenerationModels: schemaEntities.includes('imageGenerationModel') ? '/* see _entitySchema */' : [],
                 videoGenerationModels: schemaEntities.includes('videoGenerationModel') ? '/* see _entitySchema */' : [],
                 decisionModels: schemaEntities.includes('decisionModel') ? '/* see _entitySchema */' : [],
-                tokenSamplers: schemaEntities.includes('tokenSampler') ? '/* see _entitySchema */' : [],
                 promptBlocks: schemaEntities.includes('promptBlock') ? '/* see _entitySchema */' : [],
+                tokenSamplers: schemaEntities.includes('tokenSampler') ? '/* see _entitySchema */' : [],
                 stopPatterns: schemaEntities.includes('stopPattern') ? '/* see _entitySchema */' : [],
                 summarizers: schemaEntities.includes('summarizer') ? '/* see _entitySchema */' : [],
                 retrievalConfigurations: schemaEntities.includes('retrievalConfiguration') ? '/* see _entitySchema */' : [],
+                applicationProgrammingInterfaceKeyContainers: schemaEntities.includes('applicationProgrammingInterfaceKeyContainer') ? '/* see _entitySchema */' : [],
+                profiles: schemaEntities.includes('profile') ? '/* see _entitySchema */' : [],
                 languageModelStrategies: schemaEntities.includes('languageModelStrategy') ? '/* see _entitySchema */' : [],
                 textToSpeechModelStrategies: schemaEntities.includes('textToSpeechModelStrategy') ? '/* see _entitySchema */' : [],
                 speechToTextModelStrategies: schemaEntities.includes('speechToTextModelStrategy') ? '/* see _entitySchema */' : [],
                 imageGenerationModelStrategies: schemaEntities.includes('imageGenerationModelStrategy') ? '/* see _entitySchema */' : [],
                 videoGenerationModelStrategies: schemaEntities.includes('videoGenerationModelStrategy') ? '/* see _entitySchema */' : [],
                 decisionModelStrategies: schemaEntities.includes('decisionModelStrategy') ? '/* see _entitySchema */' : [],
-                profiles: schemaEntities.includes('profile') ? '/* see _entitySchema */' : [],
-                memories: [],
                 accounts: schemaEntities.includes('account') ? '/* see _entitySchema */' : [],
                 multiplayerData: schemaEntities.includes('multiplayerData') ? '/* see _entitySchema */' : [],
                 entityFolders: schemaEntities.includes('entityFolder') ? '/* see _entitySchema */' : [],
+                memories: [],
                 interjectableActions: {},
                 actionFormatData: undefined,
                 formatPreferences: undefined,
@@ -388,6 +393,7 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
             version: dataPortabilityVersion,
             exportedAt: parsedData.exportedAt,
             chats: parsedData.chats.filter(c => selectedChatIds.includes(c.id)),
+            fileContents: parsedData.fileContents,
             characters: parsedData.characters.filter(c => selectedCharacterIds.includes(c.id)),
             contexts: parsedData.contexts.filter(c => selectedContextIds.includes(c.id)),
             locations: parsedData.locations.filter(l => selectedLocationIds.includes(l.id)),
@@ -401,23 +407,23 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
             imageGenerationModels: parsedData.imageGenerationModels?.filter(m => selectedImageGenerationModelIds.includes(m.id)) ?? [],
             videoGenerationModels: parsedData.videoGenerationModels?.filter(m => selectedVideoGenerationModelIds.includes(m.id)) ?? [],
             decisionModels: parsedData.decisionModels?.filter(m => selectedDecisionModelIds.includes(m.id)) ?? [],
-            tokenSamplers: parsedData.tokenSamplers.filter(s => selectedTokenSamplerIds.includes(s.id)),
             promptBlocks: parsedData.promptBlocks.filter(b => selectedPromptBlockIds.includes(b.id)),
+            tokenSamplers: parsedData.tokenSamplers.filter(s => selectedTokenSamplerIds.includes(s.id)),
             stopPatterns: parsedData.stopPatterns.filter(s => selectedStopPatternIds.includes(s.id)),
             summarizers: parsedData.summarizers?.filter(s => selectedSummarizerIds.includes(s.id)) ?? [],
             retrievalConfigurations: parsedData.retrievalConfigurations?.filter(rc => selectedRetrievalConfigurationIds.includes(rc.id)) ?? [],
+            applicationProgrammingInterfaceKeyContainers: parsedData.applicationProgrammingInterfaceKeyContainers?.filter(kc => selectedApplicationProgrammingInterfaceKeyContainerIds.includes(kc.id)) ?? [],
+            profiles: parsedData.profiles.filter(p => selectedProfileIds.includes(p.id)),
             languageModelStrategies: parsedData.languageModelStrategies?.filter(b => selectedLanguageModelStrategyIds.includes(b.id)) ?? [],
             textToSpeechModelStrategies: parsedData.textToSpeechModelStrategies?.filter(s => selectedTextToSpeechModelStrategyIds.includes(s.id)) ?? [],
             speechToTextModelStrategies: parsedData.speechToTextModelStrategies?.filter(s => selectedSpeechToTextModelStrategyIds.includes(s.id)) ?? [],
             imageGenerationModelStrategies: parsedData.imageGenerationModelStrategies?.filter(s => selectedImageGenerationModelStrategyIds.includes(s.id)) ?? [],
             videoGenerationModelStrategies: parsedData.videoGenerationModelStrategies?.filter(s => selectedVideoGenerationModelStrategyIds.includes(s.id)) ?? [],
             decisionModelStrategies: parsedData.decisionModelStrategies?.filter(s => selectedDecisionModelStrategyIds.includes(s.id)) ?? [],
-            profiles: parsedData.profiles.filter(p => selectedProfileIds.includes(p.id)),
-            memories: parsedData.memories?.filter(m => selectedMemoryIds.includes(m.id)) ?? [],
             accounts: parsedData.accounts?.filter(a => selectedAccountIds.includes(a.id)) ?? [],
             multiplayerData: parsedData.multiplayerData?.filter(md => selectedMultiplayerDataIds.includes(md.id)) ?? [],
             entityFolders: parsedData.entityFolders?.filter(f => selectedEntityFolderIds.includes(f.id)) ?? [],
-
+            memories: parsedData.memories?.filter(m => selectedMemoryIds.includes(m.id)) ?? [],
             interjectableActions: filteredInterjectableActions,
             actionFormatData: includeActionFormatData ? parsedData.actionFormatData : undefined,
             formatPreferences: includeFormatPreferences ? parsedData.formatPreferences : undefined,
@@ -472,7 +478,8 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
             selectedTokenSamplerIds.length +
             selectedStopPatternIds.length +
             selectedSummarizerIds.length +
-            selectedRetrievalConfigurationIds.length;
+            selectedRetrievalConfigurationIds.length +
+            selectedApplicationProgrammingInterfaceKeyContainerIds.length;
 
         const models =
             selectedLanguageModelIds.length +
@@ -510,35 +517,36 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
         };
     }, [
         selectedChatIds.length,
-        selectedProfileIds.length,
-        selectedWorldIds.length,
-        selectedAccountIds.length,
-        selectedMultiplayerDataIds.length,
         selectedCharacterIds.length,
         selectedContextIds.length,
         selectedLocationIds.length,
         selectedAudioTrackIds.length,
         selectedTransportIds.length,
         selectedEventIds.length,
-        selectedPromptBlockIds.length,
-        selectedTokenSamplerIds.length,
-        selectedStopPatternIds.length,
-        selectedSummarizerIds.length,
-        selectedRetrievalConfigurationIds.length,
+        selectedWorldIds.length,
         selectedLanguageModelIds.length,
         selectedTextToSpeechModelIds.length,
         selectedSpeechToTextModelIds.length,
         selectedImageGenerationModelIds.length,
         selectedVideoGenerationModelIds.length,
         selectedDecisionModelIds.length,
+        selectedPromptBlockIds.length,
+        selectedTokenSamplerIds.length,
+        selectedStopPatternIds.length,
+        selectedSummarizerIds.length,
+        selectedRetrievalConfigurationIds.length,
+        selectedApplicationProgrammingInterfaceKeyContainerIds.length,
+        selectedProfileIds.length,
         selectedLanguageModelStrategyIds.length,
         selectedTextToSpeechModelStrategyIds.length,
         selectedSpeechToTextModelStrategyIds.length,
         selectedImageGenerationModelStrategyIds.length,
         selectedVideoGenerationModelStrategyIds.length,
         selectedDecisionModelStrategyIds.length,
-        selectedMemoryIds.length,
+        selectedAccountIds.length,
+        selectedMultiplayerDataIds.length,
         selectedEntityFolderIds.length,
+        selectedMemoryIds.length,
         includeActions,
         includeActionFormatData,
         includeFormatPreferences,
@@ -692,6 +700,7 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                                                 ))}
                                             </div>
                                         </div>
+
                                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                                             <button
                                                 type="button"
@@ -703,11 +712,13 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                                                 {schemaCopied ? '✅ Copied!' : '📋 Copy Schema to Clipboard'}
                                             </button>
                                         </div>
+
                                         {schemaEntities.length === 0 && (
                                             <div style={{ fontSize: '0.65rem', opacity: 0.5, fontStyle: 'italic' }}>
                                                 Select at least one entity type to generate a schema.
                                             </div>
                                         )}
+
                                         {wrappedSchemaText && (
                                             <pre
                                                 style={{
@@ -864,6 +875,10 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                                                 <EntitySelectList label="Retrieval Configurations" items={parsedData.retrievalConfigurations || []} selectedIds={selectedRetrievalConfigurationIds}
                                                     onToggle={id => toggle(selectedRetrievalConfigurationIds, setSelectedRetrievalConfigurationIds, id)} searchQuery={retrievalConfigurationSearch} onSearchChange={setRetrievalConfigurationSearch} />
                                             )}
+                                            {(parsedData.applicationProgrammingInterfaceKeyContainers?.length ?? 0) > 0 && (
+                                                <EntitySelectList label="API Key Containers" items={parsedData.applicationProgrammingInterfaceKeyContainers || []} selectedIds={selectedApplicationProgrammingInterfaceKeyContainerIds}
+                                                    onToggle={id => toggle(selectedApplicationProgrammingInterfaceKeyContainerIds, setSelectedApplicationProgrammingInterfaceKeyContainerIds, id)} searchQuery={applicationProgrammingInterfaceKeyContainerSearch} onSearchChange={setApplicationProgrammingInterfaceKeyContainerSearch} />
+                                            )}
                                         </>
                                     )}
 
@@ -1017,22 +1032,23 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                                         <div><strong>Image Models:</strong> {importResult.counts.imageGenerationModels ?? 0}</div>
                                         <div><strong>Video Models:</strong> {importResult.counts.videoGenerationModels ?? 0}</div>
                                         <div><strong>Decision Models:</strong> {importResult.counts.decisionModels ?? 0}</div>
-                                        <div><strong>Samplers:</strong> {importResult.counts.tokenSamplers}</div>
                                         <div><strong>Prompt Blocks:</strong> {importResult.counts.promptBlocks}</div>
+                                        <div><strong>Samplers:</strong> {importResult.counts.tokenSamplers}</div>
                                         <div><strong>Stop Patterns:</strong> {importResult.counts.stopPatterns}</div>
                                         <div><strong>Summarizers:</strong> {importResult.counts.summarizers ?? 0}</div>
                                         <div><strong>Retrieval Configurations:</strong> {importResult.counts.retrievalConfigurations ?? 0}</div>
+                                        <div><strong>API Key Containers:</strong> {importResult.counts.applicationProgrammingInterfaceKeyContainers ?? 0}</div>
+                                        <div><strong>Profiles:</strong> {importResult.counts.profiles}</div>
                                         <div><strong>Language Model Strategies:</strong> {importResult.counts.languageModelStrategies ?? 0}</div>
                                         <div><strong>Text-To-Speech Model Strategies:</strong> {importResult.counts.textToSpeechModelStrategies ?? 0}</div>
                                         <div><strong>Speech-To-Text Model Strategies:</strong> {importResult.counts.speechToTextModelStrategies ?? 0}</div>
                                         <div><strong>Image Model Strategies:</strong> {importResult.counts.imageGenerationModelStrategies ?? 0}</div>
                                         <div><strong>Video Model Strategies:</strong> {importResult.counts.videoGenerationModelStrategies ?? 0}</div>
                                         <div><strong>Decision Model Strategies:</strong> {importResult.counts.decisionModelStrategies ?? 0}</div>
-                                        <div><strong>Profiles:</strong> {importResult.counts.profiles}</div>
-                                        <div><strong>Memories:</strong> {importResult.counts.memories ?? 0}</div>
                                         <div><strong>Accounts:</strong> {importResult.counts.accounts ?? 0}</div>
                                         <div><strong>Multiplayer Data:</strong> {importResult.counts.multiplayerData ?? 0}</div>
                                         <div><strong>Entity Folders:</strong> {importResult.counts.entityFolders ?? 0}</div>
+                                        <div><strong>Memories:</strong> {importResult.counts.memories ?? 0}</div>
                                         <div><strong>Actions:</strong> {importResult.counts.interjectableActions}</div>
                                         <div><strong>Format Preferences:</strong> {importResult.counts.formatPreferences}</div>
                                         <div><strong>Media Assets:</strong> {importResult.counts.assets ?? 0}</div>
@@ -1051,6 +1067,7 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                                 )}
 
                                 <div className="entity-import-done-hint">Refresh the page or reopen managers to see imported data.</div>
+
                                 <div className="entity-action-buttons" style={{ marginTop: '12px' }}>
                                     <button type="button" className="editor-button editor-button-cancel" onClick={handleBack}>
                                         ← Back to Selection

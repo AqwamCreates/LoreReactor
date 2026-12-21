@@ -150,9 +150,9 @@ export interface RawRetrievalConfiguration extends RawData {
   sortOrderFromTop: retrievalSortOrder
 }
 
-export type ApplicationProgrammingInterfaceOrganization = "OpenWeather" | "OpenWeb Ninja" | "SerpApi"
+export type ApplicationProgrammingInterfaceOrganization = "Open-Meteo" | "OpenWeb Ninja" | "SerpApi"
 
-export type ApplicationProgrammingInterface = "OpenWeather" | "JSearch" | "Google Jobs API"
+export type ApplicationProgrammingInterface = "Weather Forecast" | "JSearch" | "Google Jobs"
 
 export interface ApplicationProgrammingInterfaceKey {
 
