@@ -1082,7 +1082,7 @@ export function AppModals({
                     onCreateNew={() => applicationProgrammingInterfaceKeyContainerModalProperties.onOpen()}
                     renderSubtext={(container: ApplicationProgrammingInterfaceKeyContainer) => {
                         const keysMap = container.applicationProgrammingInterfaceKeys || {};
-                        const openWeatherCount = keysMap['OpenWeather']?.length ?? 0;
+                        const openWeatherCount = keysMap['Open-Meteo']?.length ?? 0;
                         const openWebNinjaCount = keysMap['OpenWeb Ninja']?.length ?? 0;
                         const serpApiCount = keysMap['SerpApi']?.length ?? 0;
                         const totalKeys = openWeatherCount + openWebNinjaCount + serpApiCount;

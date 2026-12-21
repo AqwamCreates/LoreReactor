@@ -2035,14 +2035,14 @@ const applicationProgrammingInterfaceKeyContainerRepo = createRepository<
       {
         name: 'Untitled API Key Container',
         applicationProgrammingInterfaceKeys: {
-          OpenWeather: [],
+          'Open-Meteo': [],
           'OpenWeb Ninja': [],
           SerpApi: [],
         },
       },
       {
         applicationProgrammingInterfaceKeys: (r) => ({
-          OpenWeather: r.applicationProgrammingInterfaceKeys?.OpenWeather ?? [],
+          'Open-Meteo': r.applicationProgrammingInterfaceKeys?.['Open-Meteo'] ?? [],
           'OpenWeb Ninja': r.applicationProgrammingInterfaceKeys?.['OpenWeb Ninja'] ?? [],
           SerpApi: r.applicationProgrammingInterfaceKeys?.SerpApi ?? [],
         }),

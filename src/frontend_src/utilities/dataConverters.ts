@@ -45,7 +45,6 @@ function parseRegexTriggers(
     fallbackTarget: regularExpressionTarget = 'everyone',
 ): RegularExpressionTrigger[] | undefined {
     if (!raw) return undefined;
-
     if (Array.isArray(raw)) {
         const triggers: RegularExpressionTrigger[] = [];
         for (const item of raw) {
@@ -61,7 +60,6 @@ function parseRegexTriggers(
         }
         return triggers.length > 0 ? triggers : undefined;
     }
-
     return undefined;
 }
 
@@ -189,7 +187,6 @@ function parseVoices(raw: unknown): Voice[] | undefined {
 }
 
 const VALID_TOOL_USAGE_DISPLAY_MODES: toolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
-
 function parseToolUsageDisplayMode(raw: unknown, fallback: toolUsageDisplayMode): toolUsageDisplayMode {
     if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as toolUsageDisplayMode)) {
         return raw as toolUsageDisplayMode;
@@ -218,7 +215,6 @@ function parseToolUsageDisplayPlacementMode(
 }
 
 const VALID_PROMPT_FORMAT_MODES: promptFormatMode[] = ['none', 'instruction', 'chat', 'chat-instruction'];
-
 function parsePromptFormatMode(raw: unknown): promptFormatMode {
     if (typeof raw === 'string' && VALID_PROMPT_FORMAT_MODES.includes(raw as promptFormatMode)) {
         return raw as promptFormatMode;
@@ -250,7 +246,6 @@ function parseEntityType(raw: unknown): entityType {
 }
 
 const VALID_DEVICE_TYPES: deviceType[] = ['auto', 'cpu', 'gpu'];
-
 function parseDeviceType(raw: unknown): deviceType {
     if (typeof raw === 'string' && VALID_DEVICE_TYPES.includes(raw as deviceType)) {
         return raw as deviceType;
@@ -669,15 +664,15 @@ function fillRetrievalConfigurationDefaults(raw: unknown): RetrievalConfiguratio
 }
 
 const VALID_API_ORGANIZATIONS: ApplicationProgrammingInterfaceOrganization[] = [
-    'OpenWeather',
+    'Open-Meteo',
     'OpenWeb Ninja',
     'SerpApi',
 ];
 
 const VALID_APIS: ApplicationProgrammingInterface[] = [
-    'OpenWeather',
+    'Weather Forecast',
     'JSearch',
-    'Google Jobs API',
+    'Google Jobs',
 ];
 
 function parseApiKeyList(
@@ -712,9 +707,9 @@ export function fillApplicationProgrammingInterfaceKeyContainerDefaults(
             : {};
 
     const defaultApiByOrg: Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterface> = {
-        OpenWeather: 'OpenWeather',
+        'Open-Meteo': 'Weather Forecast',
         'OpenWeb Ninja': 'JSearch',
-        SerpApi: 'Google Jobs API',
+        SerpApi: 'Google Jobs',
     };
 
     const applicationProgrammingInterfaceKeys = {} as Record<
@@ -743,11 +738,9 @@ function fillCharacterDefaults(c: Record<string, unknown>, tokenSamplers: TokenS
     const rawDialoguePrompts = Array.isArray(c.dialoguePrompts) ? c.dialoguePrompts as Record<string, unknown>[] : [];
     const rawKnowledgePrompts = Array.isArray(c.knowledgePrompts) ? c.knowledgePrompts as Record<string, unknown>[] : [];
     const rawStopPatterns = Array.isArray(c.stopPatterns) ? c.stopPatterns as Record<string, unknown>[] : [];
-
     const parsedLanguageModelTokenSampler = (c.languageModelTokenSampler && typeof c.languageModelTokenSampler === 'object')
         ? fillTokenSamplerDefaults(c.languageModelTokenSampler as Record<string, unknown>)
         : (tokenSamplers.length > 0 ? tokenSamplers[0] : undefined);
-
     const parsedTextToSpeechModelTokenSampler = (c.textToSpeechModelTokenSampler && typeof c.textToSpeechModelTokenSampler === 'object')
         ? fillTokenSamplerDefaults(c.textToSpeechModelTokenSampler as Record<string, unknown>)
         : (tokenSamplers.length > 0 ? tokenSamplers[0] : undefined);
@@ -1186,7 +1179,6 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
     let jsonStr = text;
     const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*)```/);
     if (codeBlockMatch) jsonStr = codeBlockMatch[1];
-
     try {
         const parsed = JSON.parse(jsonStr);
         if (!parsed || typeof parsed !== 'object') return null;
