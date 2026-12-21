@@ -14,29 +14,29 @@ import { v4 as uuidv4 } from 'uuid';
 import '../main.css';
 
 const ORGANIZATIONS: ReadonlyArray<ApplicationProgrammingInterfaceOrganization> = [
-    'OpenWeather',
+    'Open-Meteo',
     'OpenWeb Ninja',
     'SerpApi',
 ];
 
 const ORGANIZATION_DESCRIPTIONS: Record<ApplicationProgrammingInterfaceOrganization, string> = {
-    'OpenWeather': 'Weather data and real-time meteorological forecasting services.',
+    'Open-Meteo': 'Weather data and real-time meteorological forecasting services.',
     'OpenWeb Ninja': 'Real-time web scraping and JSearch job aggregation services.',
-    'SerpApi': 'Search engine results and Google Jobs API integration.',
+    'SerpApi': 'Search engine results and Google Jobs integration.',
 };
 
 const ORGANIZATION_API_OPTIONS: Record<
     ApplicationProgrammingInterfaceOrganization,
     ReadonlyArray<DropdownOption<ApplicationProgrammingInterface>>
 > = {
-    'OpenWeather': [
-        { value: 'OpenWeather', label: 'OpenWeather' },
+    'Open-Meteo': [
+        { value: 'Weather Forecast', label: 'Weather Forecast' },
     ],
     'OpenWeb Ninja': [
         { value: 'JSearch', label: 'JSearch' },
     ],
     'SerpApi': [
-        { value: 'Google Jobs API', label: 'Google Jobs API' },
+        { value: 'Google Jobs', label: 'Google Jobs' },
     ],
 };
 
@@ -44,16 +44,16 @@ const DEFAULT_API_FOR_ORGANIZATION: Record<
     ApplicationProgrammingInterfaceOrganization,
     ApplicationProgrammingInterface
 > = {
-    'OpenWeather': 'OpenWeather',
+    'Open-Meteo': 'Weather Forecast',
     'OpenWeb Ninja': 'JSearch',
-    'SerpApi': 'Google Jobs API',
+    'SerpApi': 'Google Jobs',
 };
 
 function createInitialKeysState(
     existingContainer?: ApplicationProgrammingInterfaceKeyContainer | null
 ): Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterfaceKey[]> {
     const initial: Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterfaceKey[]> = {
-        'OpenWeather': [],
+        'Open-Meteo': [],
         'OpenWeb Ninja': [],
         'SerpApi': [],
     };
@@ -93,13 +93,13 @@ export function ApplicationProgrammingInterfaceKeyContainerEditorModal() {
     const [newApiSelection, setNewApiSelection] = useState<
         Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterface>
     >({
-        'OpenWeather': DEFAULT_API_FOR_ORGANIZATION['OpenWeather'],
+        'Open-Meteo': DEFAULT_API_FOR_ORGANIZATION['Open-Meteo'],
         'OpenWeb Ninja': DEFAULT_API_FOR_ORGANIZATION['OpenWeb Ninja'],
         'SerpApi': DEFAULT_API_FOR_ORGANIZATION['SerpApi'],
     });
 
     const [newKeyInput, setNewKeyInput] = useState<Record<ApplicationProgrammingInterfaceOrganization, string>>({
-        'OpenWeather': '',
+        'Open-Meteo': '',
         'OpenWeb Ninja': '',
         'SerpApi': '',
     });
@@ -191,7 +191,7 @@ export function ApplicationProgrammingInterfaceKeyContainerEditorModal() {
         if (!validate()) return null;
 
         const cleanedKeys: Record<ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterfaceKey[]> = {
-            'OpenWeather': [],
+            'Open-Meteo': [],
             'OpenWeb Ninja': [],
             'SerpApi': [],
         };
