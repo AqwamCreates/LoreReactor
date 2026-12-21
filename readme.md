@@ -128,13 +128,15 @@ These experiences share the same underlying characters, memories, locations, cha
 
 * Annotate the codes in real-time using code comments to further improve collaboration and communication between the user and the characters.
 
-### Job Browser (Coming Soon!)
+### Job Browser
 
 * Users can use their AI characters to act as their own personal recruiters.
 
 * AI characters reads job descriptions, companies' information and user's resumes to determine if this job is a good match for user.
 
 * AI characters can perform mock interviews based on most common and most overlapping technologies, skills and job experience.
+
+* UI design inspired by Blue Archive's event missions' front pages.
 
 ## Getting Started
 
