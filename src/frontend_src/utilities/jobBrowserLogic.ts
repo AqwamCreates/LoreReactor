@@ -3,7 +3,10 @@
 import { v4 as uuidv4 } from 'uuid';
 import type {
     ApplicationProgrammingInterfaceKeyContainer,
+    Character,
     InteractionData,
+    TextMessage,
+    tristateInteger,
 } from '../types';
 import {
     loadRawFileContent,
@@ -17,28 +20,408 @@ import {
 import {
     getApplicationProgrammingInterfaceKeys,
 } from './applicationProgrammingInterfaceKeyContainerLogic';
-import { DEMO_JOB_MISSIONS } from '../dictionaries/jobDemoData';
+import {
+    getDecisionModelEngine,
+    type DecisionRequest,
+} from '../services/DecisionModelEngine';
+import { getDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
+import { useChatStore } from '../hooks/useChatStore';
+import { getLocalMessageHistory } from './timelineLogic';
+import { sanitizeThinkingSyntax, sanitizeToolSyntax } from './promptLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
+import { DEMO_JOBS } from '../dictionaries/jobDemoData';
 
-export type JobMissionTab = 'scouted' | 'suggested' | 'applied';
+export type JobTab = 'scouted' | 'suggested' | 'applied';
 
-export interface JobMissionItem {
+export type WorkArrangement = 'remote' | 'hybrid' | 'onsite';
+
+export type JobTenureType = 'permanent' | 'contract';
+
+export type JobScheduleType = 'full-time' | 'part-time';
+
+/**
+ * Ordered from most likely / most commonly conducted by employers to most specialized.
+ */
+export type BackgroundCheckCategory =
+    | 'identityCheck'
+    | 'employmentCheck'
+    | 'educationCheck'
+    | 'criminalCheck'
+    | 'referenceCheck'
+    | 'creditBankruptcyCheck'
+    | 'healthCheck'
+    | 'drugCheck'
+    | 'drivingRecordCheck'
+    | 'socialMediaCheck'
+    | 'civilLitigationCheck'
+    | 'globalSanctionsCheck'
+    | 'securityClearanceCheck'
+    | 'polygraphPsychCheck';
+
+export type JobBackgroundChecks = Record<BackgroundCheckCategory, tristateInteger>;
+
+export interface BackgroundCheckDefinition {
+    key: BackgroundCheckCategory;
+    label: string;
+    shortLabel: string;
+    icon: string;
+    description: string;
+    positivePatterns: RegExp[];
+    negativePatterns: RegExp[];
+}
+
+/**
+ * Ordered array of Background Check categories by real-world employer frequency.
+ * Status uses `tristateInteger` from `../types`:
+ *   1 = Confirmed Yes (Checked / Required)
+ *   0 = Unknown / Unspecified
+ *  -1 = Confirmed No (Not Checked / Waived)
+ */
+export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] = [
+    {
+        key: 'identityCheck',
+        label: 'Identity & Right-to-Work Check',
+        shortLabel: 'Identity Check',
+        icon: '🪪',
+        description: 'National ID, passport, visa sponsorship eligibility, or right-to-work verification.',
+        positivePatterns: [
+            /\bidentity verification\b/i,
+            /\bright to work\b/i,
+            /\bwork authorization\b/i,
+            /\bi-9\b/i,
+            /\be-verify\b/i,
+        ],
+        negativePatterns: [/\bno identity check\b/i, /\banonymous\b/i],
+    },
+    {
+        key: 'employmentCheck',
+        label: 'Employment History Check',
+        shortLabel: 'Employment Check',
+        icon: '💼',
+        description: 'Verification of past employers, titles, dates of service, and employment tenure.',
+        positivePatterns: [
+            /\bemployment verification\b/i,
+            /\bemployment check\b/i,
+            /\bwork history verification\b/i,
+            /\bverify past employment\b/i,
+        ],
+        negativePatterns: [/\bno prior employment check\b/i],
+    },
+    {
+        key: 'educationCheck',
+        label: 'Degree & Academic Check',
+        shortLabel: 'Degree Check',
+        icon: '🎓',
+        description: 'Verification of university degrees, transcripts, diplomas, and professional certifications.',
+        positivePatterns: [
+            /\bdegree verification\b/i,
+            /\beducation(?:al)? check\b/i,
+            /\beducation(?:al)? verification\b/i,
+            /\bacademic transcript(?:s)?\b/i,
+            /\bdiploma verification\b/i,
+        ],
+        negativePatterns: [/\bno degree required\b/i, /\bdegree not required\b/i],
+    },
+    {
+        key: 'criminalCheck',
+        label: 'Criminal Record Check',
+        shortLabel: 'Criminal Check',
+        icon: '⚖️',
+        description: 'Local, national, or international criminal history and police clearance check.',
+        positivePatterns: [
+            /\bcriminal(?: record| background)? check\b/i,
+            /\bpolice clearance\b/i,
+            /\bfelony check\b/i,
+            /\bbackground screening\b/i,
+            /\bcriminal history\b/i,
+        ],
+        negativePatterns: [/\bno criminal check\b/i, /\bfair chance\b/i, /\bban the box\b/i],
+    },
+    {
+        key: 'referenceCheck',
+        label: 'Professional Reference Check',
+        shortLabel: 'Reference Check',
+        icon: '🗣️',
+        description: 'Contacting former managers, peers, or academic advisors for character and performance references.',
+        positivePatterns: [
+            /\breference check(?:s)?\b/i,
+            /\bprofessional references\b/i,
+            /\bsupervisor reference(?:s)?\b/i,
+        ],
+        negativePatterns: [/\bno references required\b/i],
+    },
+    {
+        key: 'creditBankruptcyCheck',
+        label: 'Credit & Bankruptcy Check',
+        shortLabel: 'Bankruptcy Check',
+        icon: '💳',
+        description: 'Financial history, bankruptcy filings, debt-to-income ratio, or credit bureau check.',
+        positivePatterns: [
+            /\bbankruptcy check\b/i,
+            /\bcredit check\b/i,
+            /\bcredit history\b/i,
+            /\bfinancial background check\b/i,
+            /\binsolvency check\b/i,
+        ],
+        negativePatterns: [/\bno credit check\b/i, /\bno bankruptcy check\b/i],
+    },
+    {
+        key: 'healthCheck',
+        label: 'Health & Medical Check',
+        shortLabel: 'Health Check',
+        icon: '🩺',
+        description: 'Pre-employment physical examination, medical fitness, vaccination, or infection screening.',
+        positivePatterns: [
+            /\bhealth check\b/i,
+            /\bmedical check(?:up)?\b/i,
+            /\bmedical examination\b/i,
+            /\bphysical exam(?:ination)?\b/i,
+            /\boripathy screening\b/i,
+            /\bether aptitude test\b/i,
+        ],
+        negativePatterns: [/\bno medical exam\b/i, /\bno health check\b/i],
+    },
+    {
+        key: 'drugCheck',
+        label: 'Drug & Substance Screening',
+        shortLabel: 'Drug Check',
+        icon: '🧪',
+        description: 'Pre-employment or random toxicology and controlled-substance screening.',
+        positivePatterns: [
+            /\bdrug test(?:ing)?\b/i,
+            /\bdrug screen(?:ing)?\b/i,
+            /\bsubstance abuse test\b/i,
+            /\btoxicology screen\b/i,
+        ],
+        negativePatterns: [/\bno drug test\b/i],
+    },
+    {
+        key: 'drivingRecordCheck',
+        label: 'Driving & Motor Vehicle Check',
+        shortLabel: 'Driving Check',
+        icon: '🚗',
+        description: 'Motor Vehicle Record (MVR), license validity, and traffic violation history check.',
+        positivePatterns: [
+            /\bdriving record\b/i,
+            /\bmvr check\b/i,
+            /\bmotor vehicle record\b/i,
+            /\bclean driving license\b/i,
+        ],
+        negativePatterns: [/\bno driving required\b/i],
+    },
+    {
+        key: 'socialMediaCheck',
+        label: 'Social Media & Online Presence Check',
+        shortLabel: 'Social Media Check',
+        icon: '🌐',
+        description: 'Review of public social media activity, open-source conduct, and online reputation.',
+        positivePatterns: [
+            /\bsocial media check\b/i,
+            /\bsocial media screening\b/i,
+            /\bonline presence review\b/i,
+            /\badverse media check\b/i,
+        ],
+        negativePatterns: [/\bno social media check\b/i],
+    },
+    {
+        key: 'civilLitigationCheck',
+        label: 'Civil Court & Litigation Check',
+        shortLabel: 'Civil Court Check',
+        icon: '🏛️',
+        description: 'County/federal civil court records, IP disputes, non-compete lawsuits, or restraining orders.',
+        positivePatterns: [
+            /\bcivil court check\b/i,
+            /\bcivil litigation\b/i,
+            /\blawsuit history\b/i,
+        ],
+        negativePatterns: [/\bno civil check\b/i],
+    },
+    {
+        key: 'globalSanctionsCheck',
+        label: 'Global Watchlist & Sanctions Check',
+        shortLabel: 'Sanctions Check',
+        icon: '🛂',
+        description: 'OFAC, Interpol, Politically Exposed Person (PEP), export-control, and counter-terrorism watchlists.',
+        positivePatterns: [
+            /\bsanctions check\b/i,
+            /\bofac\b/i,
+            /\bwatchlist screening\b/i,
+            /\bexport control\b/i,
+        ],
+        negativePatterns: [/\bno sanctions check\b/i],
+    },
+    {
+        key: 'securityClearanceCheck',
+        label: 'Government / Defense Security Clearance',
+        shortLabel: 'Security Clearance',
+        icon: '🔐',
+        description: 'Active Secret, Top Secret, TS/SCI, or high-level tactical/classified clearance requirement.',
+        positivePatterns: [
+            /\bsecurity clearance\b/i,
+            /\btop secret\b/i,
+            /\bts\/sci\b/i,
+            /\bsecret clearance\b/i,
+            /\bclassified clearance\b/i,
+        ],
+        negativePatterns: [/\bno clearance required\b/i, /\bclearance not required\b/i],
+    },
+    {
+        key: 'polygraphPsychCheck',
+        label: 'Polygraph & Psychological Evaluation',
+        shortLabel: 'Polygraph / Psych Check',
+        icon: '🧠',
+        description: 'Full-scope or counterintelligence polygraph and psychological/cognitive stability evaluation.',
+        positivePatterns: [
+            /\bpolygraph\b/i,
+            /\bpsychological evaluation\b/i,
+            /\bpsychometric assessment\b/i,
+            /\bcognitive stability test\b/i,
+        ],
+        negativePatterns: [/\bno polygraph\b/i],
+    },
+];
+
+export function createDefaultBackgroundChecks(
+    overrides?: Partial<Record<BackgroundCheckCategory, tristateInteger>>,
+): JobBackgroundChecks {
+    return {
+        identityCheck: overrides?.identityCheck ?? 0,
+        employmentCheck: overrides?.employmentCheck ?? 0,
+        educationCheck: overrides?.educationCheck ?? 0,
+        criminalCheck: overrides?.criminalCheck ?? 0,
+        referenceCheck: overrides?.referenceCheck ?? 0,
+        creditBankruptcyCheck: overrides?.creditBankruptcyCheck ?? 0,
+        healthCheck: overrides?.healthCheck ?? 0,
+        drugCheck: overrides?.drugCheck ?? 0,
+        drivingRecordCheck: overrides?.drivingRecordCheck ?? 0,
+        socialMediaCheck: overrides?.socialMediaCheck ?? 0,
+        civilLitigationCheck: overrides?.civilLitigationCheck ?? 0,
+        globalSanctionsCheck: overrides?.globalSanctionsCheck ?? 0,
+        securityClearanceCheck: overrides?.securityClearanceCheck ?? 0,
+        polygraphPsychCheck: overrides?.polygraphPsychCheck ?? 0,
+    };
+}
+
+export function inferBackgroundChecksFromText(
+    text: string,
+    existing?: Partial<Record<BackgroundCheckCategory, tristateInteger>>,
+): JobBackgroundChecks {
+    const base = createDefaultBackgroundChecks(existing);
+    if (!text || !text.trim()) return base;
+
+    for (const def of BACKGROUND_CHECK_DEFINITIONS) {
+        if (existing?.[def.key] === 1 || existing?.[def.key] === -1) {
+            base[def.key] = existing[def.key]!;
+            continue;
+        }
+        if (def.negativePatterns.some(rx => rx.test(text))) {
+            base[def.key] = -1;
+        } else if (def.positivePatterns.some(rx => rx.test(text))) {
+            base[def.key] = 1;
+        }
+    }
+
+    return base;
+}
+
+export function cycleTristateInteger(current: tristateInteger): tristateInteger {
+    if (current === 0) return 1;
+    if (current === 1) return -1;
+    return 0;
+}
+
+/**
+ * Ensures `job.location` strictly represents a physical/geographic location and never
+ * conflates work arrangement words ("Remote", "Anywhere", "Work from Home") with location.
+ * Defaults to "Unknown Location" when no geographic location is known.
+ */
+export function normalizeJobLocation(
+    rawLocation?: string | null,
+    fallbackSearchLocation?: string | null,
+): string {
+    const cleanCandidate = (val?: string | null): string => {
+        if (!val) return '';
+        const stripped = val
+            .replace(/\b(remote|anywhere|work from home|wfh|hybrid|on[- ]?site)\b/gi, '')
+            .replace(/^[,\s•\-–—()]+|[,\s•\-–—()]+$/g, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+        return stripped;
+    };
+
+    const primary = cleanCandidate(rawLocation);
+    if (primary) return primary;
+
+    const fallback = cleanCandidate(fallbackSearchLocation);
+    if (fallback) return fallback;
+
+    return 'Unknown Location';
+}
+
+export function inferWorkArrangement(params: {
+    isRemoteFlag?: boolean;
+    title?: string;
+    location?: string;
+    description?: string;
+    scheduleHint?: string;
+}): WorkArrangement {
+    const combined = `${params.title || ''} ${params.location || ''} ${params.scheduleHint || ''} ${params.description || ''}`;
+    if (/\bhybrid\b/i.test(combined)) {
+        return 'hybrid';
+    }
+    if (
+        params.isRemoteFlag === true ||
+        /\b(remote|work from home|wfh|distributed)\b/i.test(
+            `${params.title || ''} ${params.location || ''} ${params.scheduleHint || ''}`,
+        )
+    ) {
+        return 'remote';
+    }
+    return 'onsite';
+}
+
+export function inferJobTenureType(rawText: string): JobTenureType {
+    if (/\b(contract|contractor|temp(?:orary)?|freelance|fixed[- ]term|commission|bounty)\b/i.test(rawText)) {
+        return 'contract';
+    }
+    return 'permanent';
+}
+
+export function inferJobScheduleType(rawText: string): JobScheduleType {
+    if (/\b(part[- ]time|parttime|flexible hours|fractional)\b/i.test(rawText)) {
+        return 'part-time';
+    }
+    return 'full-time';
+}
+
+export interface JobItem {
     id: string;
     title: string;
     organization: string;
     location: string;
-    isRemote: boolean;
+    workArrangement: WorkArrangement;
+    tenureType: JobTenureType;
+    scheduleType: JobScheduleType;
     salary?: string;
-    employmentType?: string;
     postedAt?: string;
     applyUrl: string;
     description: string;
     organizationInfo?: string;
     source: 'JSearch' | 'Google Jobs' | 'Manual' | 'Demo';
-    status: JobMissionTab;
-    /** Option 1 Lock Rule: Low-match (<50%) jobs start locked until clicked or unlocked by AI Recruiter */
+    status: JobTab;
+    /** Ordered Background Check Intelligence (-1 = Confirmed No, 0 = Unknown, 1 = Confirmed Yes) */
+    backgroundChecks: JobBackgroundChecks;
+    /** Option 1 Lock Rule: Analyzed low-match (<50%) jobs start locked until clicked or unlocked by AI Recruiter */
     isUnlocked?: boolean;
     isAiRecommended?: boolean;
-    aiRecruiterVerdict?: string;
+    /** Per-Character ID verdicts (characterId -> verdict string) */
+    characterVerdicts?: Record<string, string>;
+    /** On-demand analysis fields — undefined until analysis is actually performed */
+    matchScore?: number;
+    matchedSkills?: string[];
+    missingSkills?: string[];
+    experienceKeywords?: string[];
+    analyzedAt?: number;
     mockInterviewCleared?: boolean;
     mockQuestionsPracticed?: number;
     firstCreatedTimestamp: number;
@@ -50,16 +433,19 @@ export interface PersistedJobCampaignData {
     campaignTitle: string;
     lastSearchQuery: string;
     lastSearchLocation: string;
-    remoteOnly: boolean;
+    workArrangementFilter: 'all' | WorkArrangement;
+    tenureFilter: 'all' | JobTenureType;
+    scheduleFilter: 'all' | JobScheduleType;
     activeResumeFileIndex: string | null;
     lockThresholdPercent: number;
-    jobs: JobMissionItem[];
+    jobs: JobItem[];
     updatedAt: number;
 }
 
 export interface ComputedJobMatch {
-    job: JobMissionItem;
-    matchScore: number;
+    job: JobItem;
+    isAnalyzed: boolean;
+    matchScore: number | null;
     matchedSkills: string[];
     missingSkills: string[];
     experienceKeywords: string[];
@@ -76,9 +462,7 @@ export interface SkillOverlapSummaryItem {
 
 export const JOB_CAMPAIGN_STORAGE_PATH = '.lorereactor/job_campaign.json';
 
-// Canonical technical, engineering, and in-universe lore skill dictionary for overlap & resume matching
-const CANONICAL_SKILLS: Array<{ label: string; patterns: RegExp[] }> = [
-    // Real-World Engineering & AI Stack
+const TECHNICAL_SKILLS: Array<{ label: string; patterns: RegExp[] }> = [
     { label: 'TypeScript', patterns: [/\btypescript\b/i, /\bts\b/i] },
     { label: 'JavaScript', patterns: [/\bjavascript\b/i, /\bjs\b/i, /\bes6\b/i] },
     { label: 'Python', patterns: [/\bpython\b/i] },
@@ -109,13 +493,6 @@ const CANONICAL_SKILLS: Array<{ label: string; patterns: RegExp[] }> = [
     { label: 'Game Development', patterns: [/\bgame dev/i, /\bgameplay\b/i, /\bunity\b/i, /\bunreal\b/i, /\broblox studio\b/i, /\bphysics\b/i] },
     { label: 'Reinforcement Learning', patterns: [/\breinforcement learning\b/i, /\brlhf\b/i, /\bppo\b/i] },
     { label: 'Linux / OS', patterns: [/\blinux\b/i, /\bunix\b/i, /\bbash\b/i] },
-    // In-Universe Lore Operational Skills
-    { label: 'Tactical Command', patterns: [/\btactical\b/i, /\bcommander\b/i, /\bsquad(?:s)?\b/i, /\bechelon\b/i, /\bdeployment(?:s)?\b/i] },
-    { label: 'Frontier Reclamation', patterns: [/\breclamation\b/i, /\bpioneering\b/i, /\bwildlands\b/i, /\boutpost\b/i] },
-    { label: 'Originium & Oripathy Ops', patterns: [/\boriginium\b/i, /\boripathy\b/i, /\baic\b/i, /\bcatastrophe\b/i] },
-    { label: 'Academy & Student Mentorship', patterns: [/\bmentor\b/i, /\btrainee(?:s)?\b/i, /\bacademy\b/i, /\bshittim chest\b/i, /\bsensei\b/i] },
-    { label: 'Hollow & Anomaly Navigation', patterns: [/\bhollow(?:s)?\b/i, /\banomaly\b/i, /\banomalies\b/i, /\bcarrot\b/i, /\bproxy\b/i, /\bether\b/i] },
-    { label: 'Elemental & Resonance Combat', patterns: [/\belement(?:s|al)?\b/i, /\bresonance\b/i, /\bresonate\b/i, /\btacet\b/i, /\bechoes\b/i] },
 ];
 
 const EXPERIENCE_KEYWORDS: Array<{ label: string; pattern: RegExp }> = [
@@ -137,7 +514,7 @@ export function extractSkillsFromText(text: string): {
     }
 
     const foundSkills: string[] = [];
-    for (const item of CANONICAL_SKILLS) {
+    for (const item of TECHNICAL_SKILLS) {
         if (item.patterns.some(rx => rx.test(text))) {
             foundSkills.push(item.label);
         }
@@ -156,72 +533,91 @@ export function extractSkillsFromText(text: string): {
     };
 }
 
+function extractDynamicDomainTermsFromJob(jobText: string): string[] {
+    if (!jobText || !jobText.trim()) return [];
+    const stopPhrases = new Set([
+        'Full-Time',
+        'Part-Time',
+        'Organization Type',
+        'Listed Via',
+        'No Description',
+        'Unknown Location',
+    ]);
+    const matches = jobText.match(/\b[A-Z][a-zA-Z0-9-]+(?:\s+[A-Z][a-zA-Z0-9-]+){1,2}\b/g) || [];
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of matches) {
+        const cleaned = raw.trim();
+        if (cleaned.length < 5 || stopPhrases.has(cleaned)) continue;
+        const lower = cleaned.toLowerCase();
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        unique.push(cleaned);
+        if (unique.length >= 8) break;
+    }
+    return unique;
+}
+
+/**
+ * Pure projection of a `JobItem`'s persisted analysis state.
+ * Never fabricates or guesses scores when `job.matchScore === undefined`.
+ */
 export function computeJobMatch(
-    job: JobMissionItem,
-    resumeSkillsSet: Set<string>,
-    resumeExpSet: Set<string>,
+    job: JobItem,
     lockThresholdPercent = 50,
 ): ComputedJobMatch {
-    const jobText = `${job.title} ${job.organization} ${job.description} ${job.organizationInfo || ''}`;
-    const { skills: jobSkills, experienceKeywords: jobExp } = extractSkillsFromText(jobText);
+    const isAnalyzed =
+        typeof job.matchScore === 'number' &&
+        Number.isFinite(job.matchScore);
 
-    const allRequired = [...jobSkills];
-    const matchedSkills: string[] = [];
-    const missingSkills: string[] = [];
+    const matchScore = isAnalyzed ? Math.round(Math.max(0, Math.min(100, job.matchScore!))) : null;
+    const matchedSkills = Array.isArray(job.matchedSkills) ? job.matchedSkills : [];
+    const missingSkills = Array.isArray(job.missingSkills) ? job.missingSkills : [];
+    const experienceKeywords = Array.isArray(job.experienceKeywords) ? job.experienceKeywords : [];
 
-    for (const skill of allRequired) {
-        if (resumeSkillsSet.has(skill)) {
-            matchedSkills.push(skill);
-        } else {
-            missingSkills.push(skill);
-        }
-    }
-
-    const matchedExp = jobExp.filter(e => resumeExpSet.has(e));
-
-    let matchScore = 0;
-    const hasResume = resumeSkillsSet.size > 0 || resumeExpSet.size > 0;
-
-    if (!hasResume) {
-        if (job.id.includes('01') || job.id.includes('03')) matchScore = 88;
-        else if (job.id.includes('02') || job.id.includes('05')) matchScore = 76;
-        else if (job.id.includes('15')) matchScore = 42;
-        else matchScore = 64;
-    } else if (allRequired.length === 0) {
-        matchScore = 65;
-    } else {
-        const baseRatio = matchedSkills.length / allRequired.length;
-        const expBonus = Math.min(0.15, matchedExp.length * 0.05);
-        matchScore = Math.round(Math.min(100, (baseRatio + expBonus) * 100));
-    }
-
-    const isLowMatch = matchScore < lockThresholdPercent;
+    const isLowMatch = isAnalyzed && matchScore !== null && matchScore < lockThresholdPercent;
     const isLockedStage = isLowMatch && !job.isUnlocked && job.status !== 'applied';
 
     return {
         job,
+        isAnalyzed,
         matchScore,
         matchedSkills,
         missingSkills,
-        experienceKeywords: jobExp,
+        experienceKeywords,
         isLowMatch,
         isLockedStage,
     };
 }
 
+/**
+ * Aggregates market skill overlap strictly across jobs that have actually been analyzed.
+ */
 export function computeMarketSkillOverlap(
-    jobs: JobMissionItem[],
-    resumeSkillsSet: Set<string>,
-    resumeExpSet: Set<string>,
+    jobs: JobItem[],
 ): SkillOverlapSummaryItem[] {
-    if (jobs.length === 0) return [];
+    const analyzedJobs = jobs.filter(
+        j =>
+            typeof j.matchScore === 'number' ||
+            (Array.isArray(j.matchedSkills) && j.matchedSkills.length > 0) ||
+            (Array.isArray(j.missingSkills) && j.missingSkills.length > 0),
+    );
+
+    if (analyzedJobs.length === 0) return [];
 
     const counts = new Map<string, number>();
+    const matchedSet = new Set<string>();
 
-    for (const job of jobs) {
-        const jobText = `${job.title} ${job.organization} ${job.description} ${job.organizationInfo || ''}`;
-        const { skills, experienceKeywords } = extractSkillsFromText(jobText);
-        const combined = new Set([...skills, ...experienceKeywords]);
+    for (const job of analyzedJobs) {
+        const matched = job.matchedSkills || [];
+        const missing = job.missingSkills || [];
+        const exp = job.experienceKeywords || [];
+
+        for (const s of matched) {
+            matchedSet.add(s);
+        }
+
+        const combined = new Set([...matched, ...missing, ...exp]);
         for (const item of combined) {
             counts.set(item, (counts.get(item) || 0) + 1);
         }
@@ -232,8 +628,8 @@ export function computeMarketSkillOverlap(
         result.push({
             skill,
             jobCount: count,
-            jobPercentage: Math.round((count / jobs.length) * 100),
-            inResume: resumeSkillsSet.has(skill) || resumeExpSet.has(skill),
+            jobPercentage: Math.round((count / analyzedJobs.length) * 100),
+            inResume: matchedSet.has(skill),
         });
     }
 
@@ -244,16 +640,298 @@ export function computeMarketSkillOverlap(
     });
 }
 
+function isDecisionSystemActive(): boolean {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            getDecisionModelStrategyEngine();
+            return true;
+        } catch {
+            // Fall through to direct engine check
+        }
+    }
+    return getDecisionModelEngine().isReady();
+}
+
+async function runJobDecisionRequest(request: DecisionRequest) {
+    const activeStrategy = useChatStore.getState().activeDecisionModelStrategy;
+    if (activeStrategy && activeStrategy.decisionModelIds.length > 0) {
+        try {
+            const dmse = getDecisionModelStrategyEngine();
+            dmse.setStrategy(activeStrategy);
+            return await dmse.decide(request);
+        } catch {
+            // Fall through to direct engine
+        }
+    }
+    return getDecisionModelEngine().decide(request);
+}
+
+/**
+ * Builds the recent conversation transcript between the protagonist and recruiter(s)
+ * so Option B (conversation with the user/protagonist) feeds into both skill verification
+ * and Option A (Decision Model scoring).
+ */
+export function buildJobEvaluationConversationContext(
+    interactionData: InteractionData | null,
+    recruiterCharacter?: Character | null,
+    recruiterTimelineId?: number,
+    maxMessages = 16,
+): {
+    transcript: string;
+    protagonistTextCombined: string;
+    latestRecruiterReply: string | null;
+} {
+    if (!interactionData) {
+        return { transcript: '', protagonistTextCombined: '', latestRecruiterReply: null };
+    }
+
+    const protagonistIds = new Set(interactionData.protagonistIds || []);
+    const targetObserver =
+        recruiterCharacter ||
+        interactionData.participants.find(p => !protagonistIds.has(p.id)) ||
+        interactionData.participants[0];
+
+    if (!targetObserver) {
+        return { transcript: '', protagonistTextCombined: '', latestRecruiterReply: null };
+    }
+
+    const localMessages = getLocalMessageHistory(
+        interactionData,
+        targetObserver,
+        characterExternalTextMessageTypes,
+        maxMessages,
+        recruiterTimelineId,
+    ) as TextMessage[];
+
+    const lines: string[] = [];
+    const protagChunks: string[] = [];
+    let latestRecruiterReply: string | null = null;
+
+    for (const msg of localMessages) {
+        const clean = sanitizeToolSyntax(
+            sanitizeThinkingSyntax(msg.text),
+            msg.toolExecutionResults,
+            true,
+        ).trim();
+        if (!clean) continue;
+
+        const isProtag = protagonistIds.has(msg.character.id);
+        const roleLabel = isProtag ? `Protagonist (${msg.character.name})` : `Recruiter (${msg.character.name})`;
+        lines.push(`[${roleLabel}]: ${clean}`);
+
+        if (isProtag) {
+            protagChunks.push(clean);
+        } else if (!recruiterCharacter || msg.character.id === recruiterCharacter.id) {
+            latestRecruiterReply = clean;
+        }
+    }
+
+    return {
+        transcript: lines.join('\n'),
+        protagonistTextCombined: protagChunks.join('\n'),
+        latestRecruiterReply,
+    };
+}
+
+/**
+ * Runs on-demand Job Analysis combining:
+ * - Option B: Candidate Resume + Additional Protagonist Conversation History + Per-Character Verdict + Background Check Inference
+ * - Option A: Decision Model (`score` + `noul`) when activated, fed by the Resume, Job, and Conversation
+ */
+export async function analyzeJobStage(params: {
+    job: JobItem;
+    resumeText: string;
+    interactionData: InteractionData | null;
+    recruiterCharacter?: Character | null;
+    recruiterTimelineId?: number;
+    recordRecruiterVerdict?: boolean;
+    lockThresholdPercent?: number;
+    signal?: AbortSignal;
+}): Promise<JobItem> {
+    const {
+        job,
+        resumeText,
+        interactionData,
+        recruiterCharacter,
+        recruiterTimelineId,
+        recordRecruiterVerdict = false,
+        signal,
+    } = params;
+
+    const now = Date.now();
+    const { transcript, protagonistTextCombined, latestRecruiterReply } =
+        buildJobEvaluationConversationContext(
+            interactionData,
+            recruiterCharacter,
+            recruiterTimelineId,
+        );
+
+    const jobFullText = `${job.title} ${job.organization} ${job.description} ${job.organizationInfo || ''}`;
+    const candidateEvidenceText = `${resumeText || ''}\n${protagonistTextCombined || ''}`.trim();
+
+    const { skills: jobTechSkills, experienceKeywords: jobExp } = extractSkillsFromText(jobFullText);
+    const dynamicTerms = extractDynamicDomainTermsFromJob(`${job.description} ${job.organizationInfo || ''}`);
+
+    const allRequiredSkills = Array.from(
+        new Set([...jobTechSkills, ...(jobTechSkills.length < 3 ? dynamicTerms : dynamicTerms.slice(0, 4))]),
+    );
+
+    const candidateLower = candidateEvidenceText.toLowerCase();
+    const { skills: candidateTechSkills, experienceKeywords: candidateExp } =
+        extractSkillsFromText(candidateEvidenceText);
+    const candidateTechSet = new Set(candidateTechSkills);
+    const candidateExpSet = new Set(candidateExp);
+
+    const matchedSkills: string[] = [];
+    const missingSkills: string[] = [];
+
+    for (const reqSkill of allRequiredSkills) {
+        const isMatched =
+            candidateTechSet.has(reqSkill) ||
+            (candidateLower.length > 0 && candidateLower.includes(reqSkill.toLowerCase()));
+        if (isMatched) {
+            matchedSkills.push(reqSkill);
+        } else {
+            missingSkills.push(reqSkill);
+        }
+    }
+
+    const matchedExp = jobExp.filter(
+        e => candidateExpSet.has(e) || (candidateLower.length > 0 && candidateLower.includes(e.toLowerCase())),
+    );
+
+    const finalMatchedSkills =
+        matchedSkills.length > 0
+            ? matchedSkills
+            : Array.isArray(job.matchedSkills) && job.matchedSkills.length > 0
+              ? job.matchedSkills
+              : [];
+    const finalMissingSkills =
+        missingSkills.length > 0 || finalMatchedSkills.length > 0
+            ? missingSkills
+            : Array.isArray(job.missingSkills)
+              ? job.missingSkills
+              : [];
+    const finalExpKeywords =
+        jobExp.length > 0
+            ? jobExp
+            : Array.isArray(job.experienceKeywords)
+              ? job.experienceKeywords
+              : [];
+
+    const inferredChecks = inferBackgroundChecksFromText(jobFullText, job.backgroundChecks);
+
+    const totalReq = finalMatchedSkills.length + finalMissingSkills.length;
+    const baseSkillRatio = totalReq > 0 ? finalMatchedSkills.length / totalReq : (candidateEvidenceText ? 0.5 : 0);
+    const expBonus = Math.min(0.15, matchedExp.length * 0.05);
+    const conversationEngagementBonus = protagonistTextCombined.trim().length > 0
+        ? Math.min(0.15, Math.floor(protagonistTextCombined.trim().split(/\s+/).length / 40) * 0.03)
+        : 0;
+
+    let computedScore = Math.round(
+        Math.min(100, (baseSkillRatio + expBonus + conversationEngagementBonus) * 100),
+    );
+
+    let recommendedByModel: boolean | undefined = job.isAiRecommended;
+
+    // Option A: When Decision Model is active, feed [Resume + Job + Protagonist Conversation] into DecisionModelEngine
+    if (isDecisionSystemActive() && !signal?.aborted) {
+        try {
+            const statePayload = [
+                `Job Role: ${job.title} at ${job.organization} (${job.location} • ${job.workArrangement} • ${job.tenureType} • ${job.scheduleType})`,
+                `Job Description: ${job.description}`,
+                job.organizationInfo ? `Organization Info: ${job.organizationInfo}` : '',
+                resumeText.trim() ? `Candidate Equipped Resume:\n${resumeText.slice(0, 2500)}` : 'Candidate Equipped Resume: None provided yet.',
+                transcript ? `Protagonist & Recruiter Conversation / Interview History:\n${transcript}` : '',
+            ]
+                .filter(Boolean)
+                .join('\n\n');
+
+            const dmResponse = await runJobDecisionRequest({
+                state: statePayload,
+                signal,
+                questions: {
+                    fitScore: {
+                        type: 'score',
+                        instructions:
+                            'Evaluate how well the candidate (Protagonist) fits this job role based on their equipped resume AND their demonstrated knowledge, experience, and answers in the conversation history.',
+                        criteria: [
+                            { label: '0', description: 'Unqualified or no relevant skills/conversation evidence' },
+                            { label: '1', description: 'Weak fit with major skill gaps' },
+                            { label: '2', description: 'Moderate fit with transferable skills or partial experience' },
+                            { label: '3', description: 'Strong fit matching core requirements and solid interview/conversation performance' },
+                            { label: '4', description: 'Exceptional match across resume skills, domain fit, and conversation demonstration' },
+                        ],
+                    },
+                    recommendRole: {
+                        type: 'noul',
+                        instructions:
+                            'Should the recruiter recommend this job stage to the candidate based on their resume and conversation so far?',
+                        trueDescription: 'The candidate is a promising or strong match for this role',
+                        falseDescription: 'The candidate lacks the required background or performed poorly',
+                    },
+                },
+            });
+
+            if (dmResponse && !signal?.aborted) {
+                const fitAns = dmResponse.answers.fitScore;
+                if (fitAns?.type === 'score' && Number.isFinite(fitAns.normalizedScore)) {
+                    const dmPercent = Math.round(fitAns.normalizedScore * 100);
+                    computedScore = totalReq > 0
+                        ? Math.round(dmPercent * 0.7 + computedScore * 0.3)
+                        : dmPercent;
+                }
+
+                const recAns = dmResponse.answers.recommendRole;
+                if (recAns?.type === 'noul' && Number.isFinite(recAns.noul)) {
+                    recommendedByModel = recAns.noul >= 0.6;
+                }
+            }
+        } catch (err) {
+            console.warn('[jobBrowserLogic] Decision Model job evaluation failed, using conversational/skill score:', err);
+        }
+    }
+
+    const updatedVerdicts: Record<string, string> = {
+        ...(job.characterVerdicts || {}),
+    };
+
+    if (recordRecruiterVerdict && recruiterCharacter && latestRecruiterReply) {
+        updatedVerdicts[recruiterCharacter.id] = latestRecruiterReply;
+    }
+
+    const shouldPromoteToSuggested =
+        job.status === 'scouted' && (computedScore >= 80 || recommendedByModel === true);
+
+    return {
+        ...job,
+        backgroundChecks: inferredChecks,
+        matchScore: computedScore,
+        matchedSkills: finalMatchedSkills,
+        missingSkills: finalMissingSkills,
+        experienceKeywords: finalExpKeywords,
+        analyzedAt: now,
+        isUnlocked: job.isUnlocked || computedScore >= (params.lockThresholdPercent ?? 50),
+        isAiRecommended: recommendedByModel ?? computedScore >= 80,
+        status: shouldPromoteToSuggested ? 'suggested' : job.status,
+        characterVerdicts: Object.keys(updatedVerdicts).length > 0 ? updatedVerdicts : undefined,
+        lastUpdatedTimestamp: now,
+    };
+}
+
 export function createDefaultJobCampaign(): PersistedJobCampaignData {
     return {
         version: 1,
         campaignTitle: 'OPERATION: MULTI-WORLD RECRUITMENT',
         lastSearchQuery: 'Machine Learning Engineer TypeScript',
-        lastSearchLocation: 'Remote',
-        remoteOnly: true,
+        lastSearchLocation: 'Kuala Lumpur, Malaysia',
+        workArrangementFilter: 'all',
+        tenureFilter: 'all',
+        scheduleFilter: 'all',
         activeResumeFileIndex: null,
         lockThresholdPercent: 50,
-        jobs: DEMO_JOB_MISSIONS,
+        jobs: DEMO_JOBS,
         updatedAt: Date.now(),
     };
 }
@@ -278,22 +956,7 @@ export async function loadPersistedJobCampaign(
         if (!parsed || !Array.isArray(parsed.jobs)) {
             return createDefaultJobCampaign();
         }
-        // Backward-compatible migration for any saved jobs that used `company` / `companyInfo`
-        const normalizedJobs: JobMissionItem[] = parsed.jobs.map(rawJob => {
-            const legacy = rawJob as JobMissionItem & {
-                company?: string;
-                companyInfo?: string;
-            };
-            return {
-                ...rawJob,
-                organization: rawJob.organization || legacy.company || 'Unknown Organization',
-                organizationInfo: rawJob.organizationInfo ?? legacy.companyInfo,
-            };
-        });
-        return {
-            ...parsed,
-            jobs: normalizedJobs,
-        };
+        return parsed;
     } catch {
         return createDefaultJobCampaign();
     }
@@ -316,7 +979,6 @@ export function savePersistedJobCampaignToHistories(
     const activeFiles = getActiveFiles(interactionData);
     const existing = activeFiles.find(f => f.path === JOB_CAMPAIGN_STORAGE_PATH);
 
-    // Note: `upsertFileInHistories` automatically calls `void saveRawFileMessage(newMsg, serialized)`
     const { updatedData } = upsertFileInHistories(
         interactionData,
         JOB_CAMPAIGN_STORAGE_PATH,
@@ -336,7 +998,6 @@ export function findCandidateResumeFiles(
     return activeFiles.filter(
         f =>
             f.path !== JOB_CAMPAIGN_STORAGE_PATH &&
-            !f.path.startsWith('.lorereactor/') &&
             isTextFileEntry(f.path, f.mimeType),
     );
 }
@@ -349,15 +1010,25 @@ export function findCandidateResumeFiles(
 export async function searchJobsFromApis(params: {
     query: string;
     location: string;
-    remoteOnly: boolean;
+    workArrangementFilter: 'all' | WorkArrangement;
+    tenureFilter: 'all' | JobTenureType;
+    scheduleFilter: 'all' | JobScheduleType;
     provider: 'auto' | 'JSearch' | 'Google Jobs';
     apiKeyContainer: ApplicationProgrammingInterfaceKeyContainer | null;
 }): Promise<{
-    jobs: JobMissionItem[];
+    jobs: JobItem[];
     usedProviders: string[];
     warnings: string[];
 }> {
-    const { query, location, remoteOnly, provider, apiKeyContainer } = params;
+    const {
+        query,
+        location,
+        workArrangementFilter,
+        tenureFilter,
+        scheduleFilter,
+        provider,
+        apiKeyContainer,
+    } = params;
 
     const jsearchKeys = apiKeyContainer
         ? getApplicationProgrammingInterfaceKeys(apiKeyContainer, 'OpenWeb Ninja', 'JSearch')
@@ -366,7 +1037,7 @@ export async function searchJobsFromApis(params: {
         ? getApplicationProgrammingInterfaceKeys(apiKeyContainer, 'SerpApi', 'Google Jobs')
         : [];
 
-    const results: JobMissionItem[] = [];
+    const results: JobItem[] = [];
     const usedProviders: string[] = [];
     const warnings: string[] = [];
     const now = Date.now();
@@ -378,10 +1049,19 @@ export async function searchJobsFromApis(params: {
 
     if (!tryJSearch && !trySerpApi) {
         warnings.push(
-            'No OpenWeb Ninja (JSearch) or SerpApi (Google Jobs) key found in the active API Key Container. Configure a key in "Configure" or add a custom job mission manually.',
+            'No OpenWeb Ninja (JSearch) or SerpApi (Google Jobs) key found in the active API Key Container. Configure a key in "Configure" or add a custom job manually.',
         );
         return { jobs: [], usedProviders: [], warnings };
     }
+
+    const queryModifiers: string[] = [];
+    if (workArrangementFilter === 'hybrid') queryModifiers.push('hybrid');
+    else if (workArrangementFilter === 'onsite') queryModifiers.push('on-site');
+    if (tenureFilter === 'contract') queryModifiers.push('contract');
+    if (scheduleFilter === 'part-time') queryModifiers.push('part-time');
+
+    const augmentedQuery = [query.trim(), ...queryModifiers].filter(Boolean).join(' ');
+    const cleanSearchLocation = location.trim();
 
     // 1. OpenWeb Ninja JSearch API (with automatic key fallback if multiple keys exist)
     if (tryJSearch) {
@@ -390,13 +1070,23 @@ export async function searchJobsFromApis(params: {
 
         for (const jsearchKey of jsearchKeys) {
             try {
-                const fullQuery = location ? `${query} in ${location}` : query;
+                const fullQuery = cleanSearchLocation
+                    ? `${augmentedQuery} in ${cleanSearchLocation}`
+                    : augmentedQuery;
                 const url = new URL('https://api.openwebninja.com/jsearch/search');
                 url.searchParams.set('query', fullQuery);
                 url.searchParams.set('page', '1');
                 url.searchParams.set('num_pages', '1');
-                if (remoteOnly) {
+                if (workArrangementFilter === 'remote') {
                     url.searchParams.set('remote_jobs_only', 'true');
+                }
+
+                const empTypes: string[] = [];
+                if (tenureFilter === 'contract') empTypes.push('CONTRACTOR');
+                if (scheduleFilter === 'full-time') empTypes.push('FULLTIME');
+                else if (scheduleFilter === 'part-time') empTypes.push('PARTTIME');
+                if (empTypes.length > 0) {
+                    url.searchParams.set('employment_types', empTypes.join(','));
                 }
 
                 const resp = await fetch(url.toString(), {
@@ -426,26 +1116,48 @@ export async function searchJobsFromApis(params: {
                             ? `${salaryCurrency} ${Number(salaryMin).toLocaleString()} – ${Number(salaryMax).toLocaleString()} / ${String(salaryPeriod).toLowerCase()}`
                             : undefined;
 
+                    const titleStr = String(item.job_title || 'Software Engineer');
+                    const rawGeoParts = [
+                        item.job_city,
+                        item.job_state,
+                        item.job_country,
+                    ]
+                        .map(p => (p ? String(p).trim() : ''))
+                        .filter(Boolean)
+                        .join(', ');
+                    const locStr = normalizeJobLocation(rawGeoParts, cleanSearchLocation);
+                    const descStr = String(item.job_description || 'No description provided.');
+                    const rawEmpType = String(item.job_employment_type || '');
+                    const combinedMeta = `${titleStr} ${rawGeoParts} ${rawEmpType} ${descStr}`;
+
+                    const workArrangement = inferWorkArrangement({
+                        isRemoteFlag: Boolean(item.job_is_remote),
+                        title: titleStr,
+                        location: rawGeoParts,
+                        description: descStr,
+                        scheduleHint: rawEmpType,
+                    });
+                    const tenureType = inferJobTenureType(combinedMeta);
+                    const scheduleType = inferJobScheduleType(combinedMeta);
+
                     results.push({
                         id: `jsearch-${item.job_id || uuidv4()}`,
-                        title: String(item.job_title || 'Software Engineer'),
+                        title: titleStr,
                         organization: String(item.employer_name || 'Confidential Organization'),
-                        location: String(
-                            item.job_city
-                                ? `${item.job_city}, ${item.job_country || ''}`
-                                : item.job_country || location || 'Remote',
-                        ),
-                        isRemote: Boolean(item.job_is_remote ?? remoteOnly),
+                        location: locStr,
+                        workArrangement,
+                        tenureType,
+                        scheduleType,
                         salary: salaryStr,
-                        employmentType: String(item.job_employment_type || 'Full-Time'),
                         postedAt: String(item.job_posted_at || 'Recently'),
                         applyUrl: String(item.job_apply_link || item.job_google_link || 'https://google.com'),
-                        description: String(item.job_description || 'No description provided.'),
+                        description: descStr,
                         organizationInfo: item.employer_company_type
                             ? `Organization Type: ${item.employer_company_type}${item.employer_website ? ` • Website: ${item.employer_website}` : ''}`
                             : undefined,
                         source: 'JSearch',
                         status: 'scouted',
+                        backgroundChecks: inferBackgroundChecksFromText(descStr),
                         firstCreatedTimestamp: now,
                         lastUpdatedTimestamp: now,
                     });
@@ -472,7 +1184,7 @@ export async function searchJobsFromApis(params: {
                 url.searchParams.set('engine', 'google_jobs');
                 url.searchParams.set(
                     'q',
-                    `${query}${remoteOnly ? ' remote' : ''}${location ? ` ${location}` : ''}`,
+                    `${augmentedQuery}${workArrangementFilter === 'remote' ? ' remote' : ''}${cleanSearchLocation ? ` ${cleanSearchLocation}` : ''}`,
                 );
                 url.searchParams.set('hl', 'en');
                 url.searchParams.set('api_key', serpApiKey.trim());
@@ -495,28 +1207,43 @@ export async function searchJobsFromApis(params: {
                         'https://www.google.com/search?q=' +
                             encodeURIComponent(`${item.title} ${item.company_name}`);
 
+                    const titleStr = String(item.title || 'Engineer');
+                    const rawLocationField = String(item.location || '');
+                    const locStr = normalizeJobLocation(rawLocationField, cleanSearchLocation);
+                    const descStr = String(item.description || 'No description provided.');
+                    const rawSchedule = String(item.detected_extensions?.schedule_type || '');
+                    const combinedMeta = `${titleStr} ${rawLocationField} ${rawSchedule} ${descStr}`;
+
+                    const workArrangement = inferWorkArrangement({
+                        isRemoteFlag: Boolean(item.detected_extensions?.work_from_home),
+                        title: titleStr,
+                        location: rawLocationField,
+                        description: descStr,
+                        scheduleHint: rawSchedule,
+                    });
+                    const tenureType = inferJobTenureType(combinedMeta);
+                    const scheduleType = inferJobScheduleType(combinedMeta);
+
                     results.push({
                         id: `serp-${item.job_id || uuidv4()}`,
-                        title: String(item.title || 'Engineer'),
+                        title: titleStr,
                         organization: String(item.company_name || 'Organization'),
-                        location: String(item.location || location || 'Remote'),
-                        isRemote:
-                            Boolean(item.detected_extensions?.work_from_home) ||
-                            /remote|anywhere/i.test(String(item.location || '')),
+                        location: locStr,
+                        workArrangement,
+                        tenureType,
+                        scheduleType,
                         salary: item.detected_extensions?.salary
                             ? String(item.detected_extensions.salary)
                             : undefined,
-                        employmentType: String(
-                            item.detected_extensions?.schedule_type || 'Full-Time',
-                        ),
                         postedAt: String(
                             item.detected_extensions?.posted_at || 'Recently',
                         ),
                         applyUrl: String(applyLink),
-                        description: String(item.description || 'No description provided.'),
+                        description: descStr,
                         organizationInfo: item.via ? `Listed via ${item.via}` : undefined,
                         source: 'Google Jobs',
                         status: 'scouted',
+                        backgroundChecks: inferBackgroundChecksFromText(descStr),
                         firstCreatedTimestamp: now,
                         lastUpdatedTimestamp: now,
                     });

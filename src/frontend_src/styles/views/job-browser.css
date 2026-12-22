@@ -1,5 +1,5 @@
 /* =============================================================================
-   MODE: JOB BROWSER (Blue Archive Event Mission Hub & Personal Recruiter Stage)
+   MODE: JOB BROWSER (Blue Archive Event Job Hub & Personal Recruiter Stage)
    ============================================================================= */
 
 .chat-container.mode-job-browser {
@@ -48,7 +48,7 @@
     z-index: 0;
 }
 
-/* ─── Main Split Stage (Left Character Showcase + Right Mission Board) ─────── */
+/* ─── Main Split Stage (Left Character Showcase + Right Job Board) ─────────── */
 .jb-main-grid {
     position: relative;
     z-index: 2;
@@ -281,10 +281,7 @@
     margin-bottom: 8px;
 }
 
-/* Speech Bubble:
-   - Character stays 100% centered
-   - `left: 90%` gives exact 1/10 (10%) overlap on the character's right edge
-   - `width: clamp(253px, 17.2vw, 328px)` spans from `90%` of the sprite to an exact ~10px gap before the right mission list! */
+/* Speech Bubble */
 .jb-speech-bubble {
     position: absolute;
     left: 90%;
@@ -304,7 +301,6 @@
     animation: jb-bubble-pop 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Left-pointing speech tail aimed at the character's face */
 .jb-speech-bubble::before {
     content: '';
     position: absolute;
@@ -318,7 +314,6 @@
     filter: drop-shadow(-2px 1px 2px rgba(0, 0, 0, 0.12));
 }
 
-/* Floating Re-open Speech Indicator Pill Near Character When Bubble is Hidden */
 .jb-speech-reopen-pill {
     position: absolute;
     left: 90%;
@@ -420,7 +415,7 @@
     to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
-/* Campaign Emblem Centered Over Character's Lower Torso (Matches "DIVE INTO OCEAN!" logo placement) */
+/* Campaign Emblem Centered Over Character's Lower Torso */
 .jb-emblem-stack {
     position: absolute;
     left: 50%;
@@ -483,7 +478,7 @@
     flex-shrink: 0;
 }
 
-/* Bottom-Left Slanted 4-Button Dock (Matching Story | Shop | Tasks | Treasure Hunt) */
+/* Bottom-Left Slanted 4-Button Dock */
 .jb-bottom-dock {
     position: relative;
     z-index: 4;
@@ -542,8 +537,8 @@
     white-space: nowrap;
 }
 
-/* ─── Right Stage: Inline Search Bar + Slanted-Tab Mission List Panel ───────── */
-.jb-right-mission-panel {
+/* ─── Right Stage: Inline Search Bar + Slanted-Tab Job List Panel ───────────── */
+.jb-right-job-panel {
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -558,14 +553,14 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    .jb-right-mission-panel {
+    .jb-right-job-panel {
         background: rgba(15, 23, 42, 0.68);
         border-color: rgba(148, 163, 184, 0.22);
     }
 }
 
 /* Inline Search & Quick-Scout Bar */
-.jb-mission-search-bar {
+.jb-job-search-bar {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -577,7 +572,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    .jb-mission-search-bar {
+    .jb-job-search-bar {
         background: rgba(15, 23, 42, 0.88);
         border-bottom-color: rgba(148, 163, 184, 0.18);
     }
@@ -585,7 +580,7 @@
 
 .jb-search-input-wrap {
     position: relative;
-    flex: 1 1 160px;
+    flex: 1 1 150px;
     display: flex;
     align-items: center;
 }
@@ -639,12 +634,13 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    flex: 1 1 210px;
+    flex: 2 1 280px;
+    flex-wrap: wrap;
 }
 
 .jb-quick-scout-input {
-    flex: 1;
-    min-width: 110px;
+    flex: 1 1 110px;
+    min-width: 96px;
     padding: 6px 10px;
     border-radius: 7px;
     border: 1px solid rgba(148, 163, 184, 0.32);
@@ -664,7 +660,7 @@
 }
 
 .jb-quick-scout-btn {
-    padding: 6px 11px;
+    padding: 6px 10px;
     border-radius: 7px;
     border: none;
     background: linear-gradient(135deg, #0284c7, #38bdf8);
@@ -703,7 +699,7 @@
 }
 
 /* 3 Slanted Parallelogram Tabs: Scouted | Suggested | Applied */
-.jb-mission-tabs {
+.jb-job-tabs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     background: rgba(241, 245, 249, 0.92);
@@ -713,13 +709,13 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    .jb-mission-tabs {
+    .jb-job-tabs {
         background: rgba(30, 41, 59, 0.92);
         border-bottom-color: rgba(255, 255, 255, 0.08);
     }
 }
 
-.jb-mission-tab {
+.jb-job-tab {
     position: relative;
     padding: 11px 10px;
     border: none;
@@ -734,34 +730,34 @@
     transition: all 0.16s ease;
 }
 
-.jb-mission-tab:last-child {
+.jb-job-tab:last-child {
     border-right: none;
 }
 
-.jb-mission-tab-text {
+.jb-job-tab-text {
     display: inline-block;
     transform: skewX(12deg);
     white-space: nowrap;
 }
 
-.jb-mission-tab-text small {
+.jb-job-tab-text small {
     opacity: 0.72;
     font-family: var(--mono);
     font-size: 0.74rem;
 }
 
-.jb-mission-tab:hover {
+.jb-job-tab:hover {
     background: rgba(56, 189, 248, 0.14);
 }
 
-.jb-mission-tab.active {
+.jb-job-tab.active {
     background: #1e293b;
     color: #facc15;
     box-shadow: inset 0 -3px 0 #38bdf8;
 }
 
-/* Numbered Mission Stage Cards List */
-.jb-mission-list {
+/* Numbered Job Stage Cards List */
+.jb-job-list {
     flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
@@ -854,6 +850,12 @@
     border: 1px solid rgba(245, 158, 11, 0.4);
 }
 
+.jb-stage-match-badge.unanalyzed {
+    background: rgba(148, 163, 184, 0.16);
+    color: #94a3b8;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+}
+
 .jb-stage-info-col {
     flex: 1;
     min-width: 0;
@@ -888,11 +890,23 @@
 }
 
 .jb-stage-loc-tag,
+.jb-stage-arrangement-tag,
+.jb-stage-tenure-tag,
+.jb-stage-schedule-tag,
 .jb-stage-salary-tag,
 .jb-stage-mock-tag {
     font-size: 0.68rem;
     font-weight: 600;
-    opacity: 0.82;
+    opacity: 0.85;
+}
+
+.jb-stage-arrangement-tag,
+.jb-stage-tenure-tag,
+.jb-stage-schedule-tag {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.14);
+    border: 1px solid rgba(148, 163, 184, 0.25);
 }
 
 .jb-stage-mock-tag {
@@ -929,6 +943,58 @@
     background: rgba(245, 158, 11, 0.16);
     border: 1px solid rgba(245, 158, 11, 0.42);
     color: #f59e0b;
+}
+
+/* Background Check Tristate Chips (-1 = No, 0 = Unknown, 1 = Yes) */
+.jb-bg-check-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 6px;
+}
+
+.jb-bg-check-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-h);
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.14s ease;
+}
+
+.jb-bg-check-chip:hover {
+    border-color: #38bdf8;
+}
+
+.jb-bg-check-chip.is-yes {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #f59e0b;
+}
+
+.jb-bg-check-chip.is-no {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.45);
+    color: #10b981;
+}
+
+.jb-bg-check-chip.is-unknown {
+    opacity: 0.75;
+}
+
+.jb-bg-check-state {
+    font-family: var(--mono);
+    font-size: 0.64rem;
+    font-weight: 800;
+    white-space: nowrap;
 }
 
 /* Right Slanted Blue Archive "Enter" & "🔒" Button */
@@ -1402,7 +1468,7 @@
     opacity: 0.72;
 }
 
-.jb-empty-missions {
+.jb-empty-jobs {
     margin: auto;
     padding: 32px 20px;
     text-align: center;
@@ -1415,7 +1481,7 @@
     margin-bottom: 8px;
 }
 
-.jb-empty-missions p {
+.jb-empty-jobs p {
     font-size: 0.82rem;
     opacity: 0.85;
     line-height: 1.5;
@@ -1442,7 +1508,7 @@
     .jb-left-showcase {
         min-height: 320px;
     }
-    .jb-right-mission-panel {
+    .jb-right-job-panel {
         min-height: 380px;
     }
     .jb-briefing-grid,

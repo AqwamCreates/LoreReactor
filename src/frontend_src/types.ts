@@ -1529,7 +1529,7 @@ export type promptBlockType =
   | 'Memory Prompt'
   | 'Starter Prompt'
   | 'Events'
-  | 'Code Edit Instructions'
+  | 'View-Specific Instructions'
   | 'Mind Control Prompts'
   | 'Wake Up Nudge'
   | 'Text Injection'
