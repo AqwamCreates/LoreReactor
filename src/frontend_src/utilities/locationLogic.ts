@@ -195,7 +195,9 @@ export function getEarliestLocationMessage(interactionData: InteractionData, loc
 
 export function getReachableLocations(locations: Location[], currentLocationId: string | undefined, messageText?: string): Location[] {
     const currentLocation = locations.find(l => l.id === currentLocationId);
-    if (!currentLocation) return locations.filter(l => !l.locationIdBindings || l.locationIdBindings.length === 0);
+    if (!currentLocation) {
+        return locations;
+    }
 
     return locations.filter(location => {
         if (location.id === currentLocationId) return false;
@@ -409,15 +411,17 @@ export function assignInitialLocationsIfNeeded(interactionData: InteractionData)
         }
     }
 
-    // 2. Assign initial locations for participants without any message history
-    const hasAnyActorHistory = (charId: string) =>
-        Object.values(updatedHistories).some(msgs =>
+    // 2. Assign initial locations for participants without any valid location history
+    const validLocationIds = new Set(locations.map(l => l.id));
+    const hasAnyValidLocationHistory = (charId: string) =>
+        Object.entries(updatedHistories).some(([locId, msgs]) =>
+            validLocationIds.has(locId) &&
             msgs.some(m => m.character.id === charId && characterPerspectiveMessageTypes.includes(m.messageType))
         );
 
     const noHistoryAtAll = Array.from(allParticipantIds)
         .map(id => interactionData.participants.find(p => p.id === id))
-        .filter((c): c is Character => !!c && !hasAnyActorHistory(c.id));
+        .filter((c): c is Character => !!c && !hasAnyValidLocationHistory(c.id));
 
     if (noHistoryAtAll.length > 0) {
         const remaining = [...noHistoryAtAll];
