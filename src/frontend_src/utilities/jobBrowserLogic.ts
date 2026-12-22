@@ -9,12 +9,11 @@ import type {
     tristateInteger,
 } from '../types';
 import {
-    loadRawFileContent,
-} from '../storages/serverStorage';
-import {
     type ActiveFileEntry,
     getActiveFiles,
     isTextFileEntry,
+    parseAttachmentDataUrl,
+    readFileContentSafe,
     upsertFileInHistories,
 } from './fileHistoryLogic';
 import {
@@ -558,6 +557,360 @@ function extractDynamicDomainTermsFromJob(jobText: string): string[] {
     return unique;
 }
 
+// ── Document / PDF / Word / RTF Resume Extraction Helpers ──────────
+
+const DOCUMENT_RESUME_EXTENSIONS = /\.(pdf|docx|doc|rtf|odt)$/i;
+const DOCUMENT_RESUME_MIMES = new Set([
+    'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/msword',
+    'application/rtf',
+    'text/rtf',
+    'application/vnd.oasis.opendocument.text',
+]);
+
+export function isResumeDocumentEntry(path: string, mimeType?: string): boolean {
+    if (isTextFileEntry(path, mimeType)) return true;
+    const cleanPath = (path || '').trim().toLowerCase();
+    const cleanMime = (mimeType || '').trim().toLowerCase();
+    return DOCUMENT_RESUME_EXTENSIONS.test(cleanPath) || DOCUMENT_RESUME_MIMES.has(cleanMime);
+}
+
+function base64ToUint8Array(base64: string): Uint8Array {
+    try {
+        const binaryString = atob(base64);
+        const bytes = new Uint8Array(binaryString.length);
+        for (let i = 0; i < binaryString.length; i++) {
+            bytes[i] = binaryString.charCodeAt(i);
+        }
+        return bytes;
+    } catch {
+        return new Uint8Array(0);
+    }
+}
+
+async function inflateRawBytes(
+    compressed: Uint8Array,
+    format: 'deflate-raw' | 'deflate' = 'deflate-raw',
+): Promise<Uint8Array | null> {
+    if (typeof DecompressionStream === 'undefined') return null;
+    try {
+        const ds = new DecompressionStream(format);
+        const writer = ds.writable.getWriter();
+        void writer.write(compressed).catch(() => {});
+        void writer.close().catch(() => {});
+        const response = new Response(ds.readable);
+        const ab = await response.arrayBuffer();
+        return new Uint8Array(ab);
+    } catch {
+        return null;
+    }
+}
+
+function parseXmlTextFromWordDocument(xml: string): string {
+    const withBreaks = xml
+        .replace(/<\/w:p>/gi, '\n')
+        .replace(/<w:br[^>]*\/?>/gi, '\n')
+        .replace(/<w:tab[^>]*\/?>/gi, '\t')
+        .replace(/<\/text:p>/gi, '\n');
+
+    const matches = withBreaks.match(
+        /<(?:w:t|text:p|text:span)(?:\s[^>]*)?>([\s\S]*?)<\/(?:w:t|text:p|text:span)>|\n|\t/gi,
+    );
+    if (!matches) {
+        return withBreaks
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    let out = '';
+    for (const token of matches) {
+        if (token === '\n' || token === '\t') {
+            out += token;
+            continue;
+        }
+        const inner = token.replace(/^<[^>]+>|<\/[^>]+>$/g, '');
+        out += inner
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&apos;/g, "'");
+    }
+
+    return out
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+/**
+ * Extracts readable text from a ZIP-based Office document (`.docx` or `.odt`) in the browser
+ * using `DecompressionStream('deflate-raw')` without external dependencies.
+ */
+async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<string> {
+    if (bytes.length < 30 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+        return '';
+    }
+
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const decoder = new TextDecoder('utf-8', { fatal: false });
+
+    let eocdOffset = -1;
+    const minEocdSearch = Math.max(0, bytes.length - 65557);
+    for (let i = bytes.length - 22; i >= minEocdSearch; i--) {
+        if (view.getUint32(i, true) === 0x06054b50) {
+            eocdOffset = i;
+            break;
+        }
+    }
+
+    if (eocdOffset !== -1) {
+        const cdEntries = view.getUint16(eocdOffset + 10, true);
+        const cdOffset = view.getUint32(eocdOffset + 16, true);
+        let ptr = cdOffset;
+
+        for (let idx = 0; idx < cdEntries && ptr + 46 <= bytes.length; idx++) {
+            if (view.getUint32(ptr, true) !== 0x02014b50) break;
+            const compressionMethod = view.getUint16(ptr + 10, true);
+            const compressedSize = view.getUint32(ptr + 20, true);
+            const fileNameLen = view.getUint16(ptr + 28, true);
+            const extraLen = view.getUint16(ptr + 30, true);
+            const commentLen = view.getUint16(ptr + 32, true);
+            const localHeaderOffset = view.getUint32(ptr + 42, true);
+
+            const nameBytes = bytes.subarray(ptr + 46, ptr + 46 + fileNameLen);
+            const entryName = decoder.decode(nameBytes);
+            ptr += 46 + fileNameLen + extraLen + commentLen;
+
+            if (entryName === 'word/document.xml' || entryName === 'content.xml') {
+                if (localHeaderOffset + 30 > bytes.length) break;
+                const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+                const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+                const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+                const dataEnd = Math.min(bytes.length, dataStart + compressedSize);
+                const slice = bytes.subarray(dataStart, dataEnd);
+
+                let xmlBytes: Uint8Array | null = null;
+                if (compressionMethod === 0) {
+                    xmlBytes = slice;
+                } else if (compressionMethod === 8) {
+                    xmlBytes = await inflateRawBytes(slice, 'deflate-raw');
+                }
+                if (xmlBytes && xmlBytes.length > 0) {
+                    const xmlText = decoder.decode(xmlBytes);
+                    const parsed = parseXmlTextFromWordDocument(xmlText);
+                    if (parsed) return parsed;
+                }
+            }
+        }
+    }
+
+    return '';
+}
+
+function decodePdfLiteralString(raw: string): string {
+    return raw
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\t/g, '\t')
+        .replace(/\\\(/g, '(')
+        .replace(/\\\)/g, ')')
+        .replace(/\\\\/g, '\\')
+        .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(Number.parseInt(oct, 8)));
+}
+
+function extractTextTokensFromPdfOperatorBlock(content: string): string[] {
+    const pieces: string[] = [];
+    const arrayRegex = /\[([\s\S]*?)\]\s*TJ/g;
+    for (const match of content.matchAll(arrayRegex)) {
+        const inner = match[1];
+        const strMatches = inner.match(/\((?:\\.|[^\\()])*\)/g);
+        if (strMatches) {
+            const line = strMatches
+                .map(s => decodePdfLiteralString(s.slice(1, -1)))
+                .join('');
+            if (line.trim()) pieces.push(line);
+        }
+    }
+
+    const singleRegex = /\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")/g;
+    for (const match of content.matchAll(singleRegex)) {
+        const raw = match[0];
+        const closeIdx = raw.lastIndexOf(')');
+        if (closeIdx > 0) {
+            const decoded = decodePdfLiteralString(raw.slice(1, closeIdx));
+            if (decoded.trim()) pieces.push(decoded);
+        }
+    }
+    return pieces;
+}
+
+/**
+ * Extracts readable text from PDF bytes by decoding both uncompressed and FlateDecode
+ * content streams and collecting `Tj` / `TJ` text operators.
+ */
+async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
+    const latin1Decoder = new TextDecoder('latin1');
+    const rawPdf = latin1Decoder.decode(bytes);
+    const collectedChunks: string[] = [];
+
+    collectedChunks.push(...extractTextTokensFromPdfOperatorBlock(rawPdf));
+
+    const streamRegex = /stream\r?\n/g;
+    let match: RegExpExecArray | null;
+    let streamCount = 0;
+    while ((match = streamRegex.exec(rawPdf)) !== null && streamCount < 60) {
+        const startOffset = match.index + match[0].length;
+        const endIdx = rawPdf.indexOf('endstream', startOffset);
+        if (endIdx === -1) break;
+        streamCount++;
+
+        let endOffset = endIdx;
+        if (rawPdf[endOffset - 1] === '\n') endOffset--;
+        if (rawPdf[endOffset - 1] === '\r') endOffset--;
+        if (endOffset <= startOffset) continue;
+
+        const streamBytes = bytes.subarray(startOffset, endOffset);
+        const inflated =
+            (await inflateRawBytes(streamBytes, 'deflate')) ??
+            (await inflateRawBytes(streamBytes, 'deflate-raw'));
+        if (inflated && inflated.length > 0) {
+            const streamText = latin1Decoder.decode(inflated);
+            const tokens = extractTextTokensFromPdfOperatorBlock(streamText);
+            if (tokens.length > 0) {
+                collectedChunks.push(tokens.join(' '));
+            }
+        }
+    }
+
+    const joined = collectedChunks.join('\n').replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (joined.length >= 20) return joined;
+
+    const printable = rawPdf.match(/[A-Za-z0-9][A-Za-z0-9 ,.;:/@+#&()\-_'"\n]{12,}/g) || [];
+    return printable.slice(0, 150).join('\n').trim();
+}
+
+function stripRtfFormatting(rtf: string): string {
+    return rtf
+        .replace(/\\par\b/gi, '\n')
+        .replace(/\\tab\b/gi, '\t')
+        .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
+        .replace(/\\[a-zA-Z]+-?\d*\s?/g, '')
+        .replace(/[{}]/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+/**
+ * Extracts readable text from a stored `FileMessage` payload (whether plain text or a `data:` URL for PDF/DOCX/DOC/RTF).
+ */
+export async function extractReadableTextFromStoredResume(
+    rawStoredContent: string,
+    path: string,
+    mimeType?: string,
+): Promise<string> {
+    if (!rawStoredContent) return '';
+
+    const lowerPath = (path || '').toLowerCase();
+    const lowerMime = (mimeType || '').toLowerCase();
+
+    if (!rawStoredContent.startsWith('data:')) {
+        if (lowerPath.endsWith('.rtf') || lowerMime.includes('rtf') || rawStoredContent.startsWith('{\\rtf')) {
+            return stripRtfFormatting(rawStoredContent);
+        }
+        return rawStoredContent;
+    }
+
+    const parsed = parseAttachmentDataUrl(rawStoredContent, path || 'resume');
+    if (!parsed || !parsed.base64Data) return '';
+
+    const bytes = base64ToUint8Array(parsed.base64Data);
+    if (bytes.length === 0) return '';
+
+    if (
+        lowerPath.endsWith('.docx') ||
+        lowerPath.endsWith('.odt') ||
+        parsed.mimeType.includes('officedocument.wordprocessingml') ||
+        parsed.mimeType.includes('opendocument.text')
+    ) {
+        const text = await extractTextFromZipDocumentBytes(bytes);
+        if (text) return text;
+    }
+
+    if (lowerPath.endsWith('.pdf') || parsed.mimeType === 'application/pdf') {
+        const text = await extractTextFromPdfBytes(bytes);
+        if (text) return text;
+    }
+
+    if (lowerPath.endsWith('.rtf') || parsed.mimeType.includes('rtf')) {
+        const rawText = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+        return stripRtfFormatting(rawText);
+    }
+
+    const decodedUtf8 = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    const printable = decodedUtf8.match(/[A-Za-z0-9][A-Za-z0-9 ,.;:/@+#&()\-_'"\n]{8,}/g) || [];
+    return printable.join('\n').trim();
+}
+
+/**
+ * Reads an uploaded/dropped `File` (Text, Markdown, PDF, DOCX, DOC, RTF, ODT) and returns:
+ * - `storedPayload`: The string to persist via `upsertFileInHistories`
+ * - `readableText`: The human-readable text for the Resume Editor & skill analyzer
+ */
+export async function extractReadableTextFromResumeFile(file: File): Promise<{
+    storedPayload: string;
+    readableText: string;
+}> {
+    const fileName = file.name || 'Resume.txt';
+    const lowerName = fileName.toLowerCase();
+    const mime = (file.type || '').toLowerCase();
+
+    if (isTextFileEntry(fileName, mime) && !DOCUMENT_RESUME_EXTENSIONS.test(lowerName)) {
+        const text = await file.text();
+        return { storedPayload: text, readableText: text };
+    }
+
+    if (lowerName.endsWith('.rtf') || mime.includes('rtf')) {
+        const raw = await file.text();
+        const cleaned = stripRtfFormatting(raw);
+        return { storedPayload: cleaned || raw, readableText: cleaned || raw };
+    }
+
+    const ab = await file.arrayBuffer();
+    const bytes = new Uint8Array(ab);
+
+    if (
+        lowerName.endsWith('.docx') ||
+        lowerName.endsWith('.odt') ||
+        mime.includes('officedocument.wordprocessingml') ||
+        mime.includes('opendocument.text')
+    ) {
+        const extracted = await extractTextFromZipDocumentBytes(bytes);
+        if (extracted.trim()) {
+            return { storedPayload: extracted, readableText: extracted };
+        }
+    }
+
+    if (lowerName.endsWith('.pdf') || mime === 'application/pdf') {
+        const extracted = await extractTextFromPdfBytes(bytes);
+        if (extracted.trim()) {
+            return { storedPayload: extracted, readableText: extracted };
+        }
+    }
+
+    const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    const printable = (decoded.match(/[A-Za-z0-9][A-Za-z0-9 ,.;:/@+#&()\-_'"\n]{8,}/g) || [])
+        .join('\n')
+        .trim();
+    const fallbackText = printable || `[Uploaded Document: ${fileName} (${Math.round(file.size / 1024)} KB)]`;
+    return {
+        storedPayload: fallbackText,
+        readableText: fallbackText,
+    };
+}
+
 /**
  * Pure projection of a `JobItem`'s persisted analysis state.
  * Never fabricates or guesses scores when `job.matchScore === undefined`.
@@ -924,8 +1277,8 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
     return {
         version: 1,
         campaignTitle: 'OPERATION: MULTI-WORLD RECRUITMENT',
-        lastSearchQuery: 'Machine Learning Engineer TypeScript',
-        lastSearchLocation: 'Kuala Lumpur, Malaysia',
+        lastSearchQuery: '',
+        lastSearchLocation: '',
         workArrangementFilter: 'all',
         tenureFilter: 'all',
         scheduleFilter: 'all',
@@ -935,6 +1288,9 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
         updatedAt: Date.now(),
     };
 }
+
+const LEGACY_DEFAULT_QUERIES = new Set(['Machine Learning Engineer TypeScript']);
+const LEGACY_DEFAULT_LOCATIONS = new Set(['Kuala Lumpur, Malaysia']);
 
 export async function loadPersistedJobCampaign(
     interactionData: InteractionData | null,
@@ -950,13 +1306,23 @@ export async function loadPersistedJobCampaign(
     }
 
     try {
-        const raw = await loadRawFileContent(campaignFile.id);
+        const raw = await readFileContentSafe(campaignFile);
         if (!raw) return createDefaultJobCampaign();
         const parsed = JSON.parse(raw) as PersistedJobCampaignData;
         if (!parsed || !Array.isArray(parsed.jobs)) {
             return createDefaultJobCampaign();
         }
-        return parsed;
+        return {
+            ...parsed,
+            lastSearchQuery:
+                parsed.lastSearchQuery && !LEGACY_DEFAULT_QUERIES.has(parsed.lastSearchQuery)
+                    ? parsed.lastSearchQuery
+                    : '',
+            lastSearchLocation:
+                parsed.lastSearchLocation && !LEGACY_DEFAULT_LOCATIONS.has(parsed.lastSearchLocation)
+                    ? parsed.lastSearchLocation
+                    : '',
+        };
     } catch {
         return createDefaultJobCampaign();
     }
@@ -998,7 +1364,7 @@ export function findCandidateResumeFiles(
     return activeFiles.filter(
         f =>
             f.path !== JOB_CAMPAIGN_STORAGE_PATH &&
-            isTextFileEntry(f.path, f.mimeType),
+            isResumeDocumentEntry(f.path, f.mimeType),
     );
 }
 
@@ -1063,6 +1429,11 @@ export async function searchJobsFromApis(params: {
     const augmentedQuery = [query.trim(), ...queryModifiers].filter(Boolean).join(' ');
     const cleanSearchLocation = location.trim();
 
+    if (!augmentedQuery && !cleanSearchLocation) {
+        warnings.push('Please enter a target role/stack or location to search.');
+        return { jobs: [], usedProviders: [], warnings };
+    }
+
     // 1. OpenWeb Ninja JSearch API (with automatic key fallback if multiple keys exist)
     if (tryJSearch) {
         let jsearchSucceeded = false;
@@ -1071,7 +1442,7 @@ export async function searchJobsFromApis(params: {
         for (const jsearchKey of jsearchKeys) {
             try {
                 const fullQuery = cleanSearchLocation
-                    ? `${augmentedQuery} in ${cleanSearchLocation}`
+                    ? `${augmentedQuery || 'Jobs'} in ${cleanSearchLocation}`
                     : augmentedQuery;
                 const url = new URL('https://api.openwebninja.com/jsearch/search');
                 url.searchParams.set('query', fullQuery);
@@ -1184,7 +1555,7 @@ export async function searchJobsFromApis(params: {
                 url.searchParams.set('engine', 'google_jobs');
                 url.searchParams.set(
                     'q',
-                    `${augmentedQuery}${workArrangementFilter === 'remote' ? ' remote' : ''}${cleanSearchLocation ? ` ${cleanSearchLocation}` : ''}`,
+                    `${augmentedQuery || 'Jobs'}${workArrangementFilter === 'remote' ? ' remote' : ''}${cleanSearchLocation ? ` ${cleanSearchLocation}` : ''}`,
                 );
                 url.searchParams.set('hl', 'en');
                 url.searchParams.set('api_key', serpApiKey.trim());

@@ -17,7 +17,6 @@ import { chatSessionCoordinator } from '../../services/ChatSessionCoordinator';
 import {
     getCharacterImageUrl,
     getLocationImageUrl,
-    loadRawFileContent,
     saveRawInteractionData,
 } from '../../storages/serverStorage';
 import {
@@ -36,6 +35,8 @@ import { useCompiledMessageText } from '../../hooks/useMessageDisplay';
 import {
     getActiveFiles,
     getFileBaseName,
+    getFileFullPath,
+    readFileContentSafe,
     sliceFileHistoriesUpToTimestamp,
     upsertFileInHistories,
 } from '../../utilities/fileHistoryLogic';
@@ -56,6 +57,8 @@ import {
     computeMarketSkillOverlap,
     createDefaultBackgroundChecks,
     cycleTristateInteger,
+    extractReadableTextFromResumeFile,
+    extractReadableTextFromStoredResume,
     extractSkillsFromText,
     findCandidateResumeFiles,
     inferBackgroundChecksFromText,
@@ -64,6 +67,7 @@ import {
     savePersistedJobCampaignToHistories,
     searchJobsFromApis,
 } from '../../utilities/jobBrowserLogic';
+import { FileDropArea, type AcceptedFileCategory } from '../FileDropArea';
 import { MemoizedMessageText } from '../MemoizedMessageText';
 
 type ActiveOverlayModal =
@@ -75,6 +79,8 @@ type ActiveOverlayModal =
     | 'mock'
     | 'recruiter-select'
     | null;
+
+const RESUME_ACCEPTED_FILE_CATEGORIES: AcceptedFileCategory[] = ['text', 'code', 'document'];
 
 const INTERVIEW_FOCUS_MODES = [
     {
@@ -237,10 +243,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     // Collapsible Speech Bubble State (Auto-Reopens on New Character Messages)
     const [isSpeechBubbleHidden, setIsSpeechBubbleHidden] = useState(false);
 
-    // Inline stage filter & Scout / Search state
+    // Inline stage filter & Scout / Search state (Initialized EMPTY)
     const [stageFilterQuery, setStageFilterQuery] = useState('');
-    const [searchQuery, setSearchQuery] = useState('Machine Learning Engineer TypeScript');
-    const [searchLocation, setSearchLocation] = useState('Kuala Lumpur, Malaysia');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [searchLocation, setSearchLocation] = useState('');
     const [workArrangementFilter, setWorkArrangementFilter] = useState<'all' | WorkArrangement>('all');
     const [tenureFilter, setTenureFilter] = useState<'all' | JobTenureType>('all');
     const [scheduleFilter, setScheduleFilter] = useState<'all' | JobScheduleType>('all');
@@ -281,8 +287,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         loadPersistedJobCampaign(snapshotInteractionData).then(loaded => {
             if (cancelled) return;
             setCampaign(loaded);
-            setSearchQuery(loaded.lastSearchQuery);
-            setSearchLocation(loaded.lastSearchLocation);
+            setSearchQuery(loaded.lastSearchQuery || '');
+            setSearchLocation(loaded.lastSearchLocation || '');
             setWorkArrangementFilter(loaded.workArrangementFilter ?? 'all');
             setTenureFilter(loaded.tenureFilter ?? 'all');
             setScheduleFilter(loaded.scheduleFilter ?? 'all');
@@ -340,104 +346,119 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             return;
         }
         let cancelled = false;
-        loadRawFileContent(activeResumeFile.id).then(content => {
+        readFileContentSafe(activeResumeFile).then(async content => {
+            if (cancelled || content === null || content === undefined) return;
+            const readable = await extractReadableTextFromStoredResume(
+                content,
+                activeResumeFile.path,
+                activeResumeFile.mimeType,
+            );
             if (cancelled) return;
-            const text = content ?? '';
-            setResumeContent(text);
-            setResumeDraft(text);
+            setResumeContent(readable);
+            setResumeDraft(readable);
         });
         return () => {
             cancelled = true;
         };
-    }, [activeResumeFile?.id]);
+    }, [activeResumeFile?.id, activeResumeFile?.path, activeResumeFile?.mimeType]);
 
-    // Auto-import any text file dropped into ChatInput pendingFiles as a resume
+    // Unified Resume File Handler (Supports Text, Markdown, PDF, Word DOCX/DOC, RTF, ODT)
+    const handleEquipResumeFiles = useCallback(
+        async (incomingFiles: File[]) => {
+            const latestData = useChatStore.getState().interactionData ?? interactionData;
+            if (!incomingFiles.length || !latestData) return;
+
+            let workingData = latestData;
+            let lastFileIndex: string | null = null;
+            let lastReadableText = '';
+            let lastFileName = '';
+            let seqNow = Date.now();
+
+            for (const file of incomingFiles) {
+                try {
+                    const resolvedPath = getFileFullPath(file) || file.name || 'Resume.md';
+                    const { storedPayload, readableText } = await extractReadableTextFromResumeFile(file);
+                    const { updatedData, fileIndex } = upsertFileInHistories(
+                        workingData,
+                        resolvedPath,
+                        storedPayload,
+                        undefined,
+                        seqNow++,
+                    );
+                    workingData = updatedData;
+                    lastFileIndex = fileIndex;
+                    lastReadableText = readableText;
+                    lastFileName = getFileBaseName(resolvedPath);
+                } catch (err) {
+                    addToast(`Failed to import "${file.name}": ${(err as Error).message}`, 'error');
+                }
+            }
+
+            if (!lastFileIndex) return;
+
+            if (isViewingPastSnapshot) {
+                setFocusedMessageId(null);
+            }
+
+            const activeCampaign = campaign ?? (await loadPersistedJobCampaign(workingData));
+            const nextCampaign: PersistedJobCampaignData = {
+                ...activeCampaign,
+                activeResumeFileIndex: lastFileIndex,
+                updatedAt: Date.now(),
+            };
+            const finalData = savePersistedJobCampaignToHistories(workingData, nextCampaign);
+            setCampaign(nextCampaign);
+            setResumeContent(lastReadableText);
+            setResumeDraft(lastReadableText);
+            setInteractionData(finalData);
+            await saveRawInteractionData(finalData);
+            addToast(`Equipped resume "${lastFileName}" (#${lastFileIndex})!`, 'success');
+        },
+        [
+            interactionData,
+            isViewingPastSnapshot,
+            setFocusedMessageId,
+            campaign,
+            setInteractionData,
+            addToast,
+        ],
+    );
+
+    // Auto-import any file dropped into ChatInput pendingFiles as a resume
     useEffect(() => {
         if (!pendingFiles.length || !interactionData || !setPendingFiles) return;
-        const firstFile = pendingFiles[0];
-        if (!firstFile) return;
-
-        let cancelled = false;
-        firstFile.text().then(text => {
-            if (cancelled || !text.trim()) return;
-            const { updatedData, fileIndex } = upsertFileInHistories(
-                interactionData,
-                firstFile.name || 'Resume.md',
-                text,
-                undefined,
-                Date.now(),
-            );
-            setPendingFiles([]);
-            if (campaign) {
-                const updatedCampaign: PersistedJobCampaignData = {
-                    ...campaign,
-                    activeResumeFileIndex: fileIndex,
-                    updatedAt: Date.now(),
-                };
-                const finalData = savePersistedJobCampaignToHistories(updatedData, updatedCampaign);
-                setCampaign(updatedCampaign);
-                setInteractionData(finalData);
-                saveRawInteractionData(finalData).catch(console.warn);
-                addToast(`Equipped resume "${firstFile.name}" (#${fileIndex})!`, 'success');
-            } else {
-                setInteractionData(updatedData);
-                saveRawInteractionData(updatedData).catch(console.warn);
-            }
-        }).catch(() => {});
-
-        return () => {
-            cancelled = true;
-        };
-    }, [pendingFiles, interactionData, setPendingFiles, campaign, setInteractionData, addToast]);
+        const filesToProcess = [...pendingFiles];
+        setPendingFiles([]);
+        void handleEquipResumeFiles(filesToProcess);
+    }, [pendingFiles, interactionData, setPendingFiles, handleEquipResumeFiles]);
 
     const handleUploadResumeFile = useCallback(
         async (e: React.ChangeEvent<HTMLInputElement>) => {
-            const file = e.target.files?.[0];
-            if (!file || !interactionData || !campaign) return;
-            try {
-                const text = await file.text();
-                const { updatedData, fileIndex } = upsertFileInHistories(
-                    interactionData,
-                    file.name || 'Resume.md',
-                    text,
-                    undefined,
-                    Date.now(),
-                );
-                const nextCampaign: PersistedJobCampaignData = {
-                    ...campaign,
-                    activeResumeFileIndex: fileIndex,
-                    updatedAt: Date.now(),
-                };
-                const finalData = savePersistedJobCampaignToHistories(updatedData, nextCampaign);
-                setCampaign(nextCampaign);
-                setResumeContent(text);
-                setResumeDraft(text);
-                setInteractionData(finalData);
-                await saveRawInteractionData(finalData);
-                addToast(`Resume "${file.name}" equipped to slot #${fileIndex}!`, 'success');
-            } catch (err) {
-                addToast(`Failed to read resume file: ${(err as Error).message}`, 'error');
-            } finally {
-                if (resumeUploadInputRef.current) {
-                    resumeUploadInputRef.current.value = '';
-                }
+            const files = e.target.files ? Array.from(e.target.files) : [];
+            if (files.length > 0) {
+                await handleEquipResumeFiles(files);
+            }
+            if (resumeUploadInputRef.current) {
+                resumeUploadInputRef.current.value = '';
             }
         },
-        [interactionData, campaign, setInteractionData, addToast],
+        [handleEquipResumeFiles],
     );
 
     const handleSaveResumeDraft = useCallback(async () => {
-        if (!interactionData || !campaign) return;
+        const latestData = useChatStore.getState().interactionData ?? interactionData;
+        if (!latestData) return;
+        const activeCampaign = campaign ?? (await loadPersistedJobCampaign(latestData));
         const targetPath = activeResumeFile?.path || 'Resume.md';
         const { updatedData, fileIndex } = upsertFileInHistories(
-            interactionData,
+            latestData,
             targetPath,
             resumeDraft,
             activeResumeFile?.fileIndex,
             Date.now(),
         );
         const nextCampaign: PersistedJobCampaignData = {
-            ...campaign,
+            ...activeCampaign,
             activeResumeFileIndex: fileIndex,
             updatedAt: Date.now(),
         };
@@ -712,7 +733,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             return activeRecruiterVerdictForSelectedJob;
         }
         if (!activeResumeFile) {
-            return 'Sensei! Upload or equip your resume in [Resume] below, or talk with me and analyze any job stage to compute your match!';
+            return 'Sensei! Upload or drop your resume (PDF, Word, or Markdown) in [Resume] below, or talk with me and analyze any job stage to compute your match!';
         }
         return `Is there a job you'd like to tackle, Sensei? You have ${tabCounts.suggested} Suggested roles and ${analyzedJobsCount}/${computedMatches.length} stages analyzed!`;
     }, [
@@ -1071,7 +1092,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const handleAskRecruiterToTailorResume = useCallback(
         async (match: ComputedJobMatch) => {
             if (!activeResumeFile) {
-                addToast('Please upload or select a Resume file first!', 'info');
+                addToast('Please upload or drop a Resume file first!', 'info');
                 setActiveModal('resume');
                 return;
             }
@@ -1334,11 +1355,11 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             <div className="jb-deco-grid" aria-hidden />
             <div className="jb-deco-stripe" aria-hidden />
 
-            {/* Hidden File Input for Direct Resume Upload */}
+            {/* Hidden File Input for Direct Resume Upload (Accepts PDF, Word, RTF, ODT, Markdown, Text, etc.) */}
             <input
                 ref={resumeUploadInputRef}
                 type="file"
-                accept=".txt,.md,.json,.csv,.tex,.html,.log"
+                accept=".pdf,.doc,.docx,.rtf,.odt,.txt,.md,.json,.csv,.tex,.html,.log,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 style={{ display: 'none' }}
                 onChange={handleUploadResumeFile}
             />
@@ -1680,6 +1701,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 className="jb-search-input"
                                 value={stageFilterQuery}
                                 onChange={e => setStageFilterQuery(e.target.value)}
+                                onKeyDown={e => e.stopPropagation()}
                                 placeholder="Filter stages (title, org, location, hybrid, contract)..."
                             />
                             {stageFilterQuery && (
@@ -1701,6 +1723,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 value={searchQuery}
                                 onChange={e => setSearchQuery(e.target.value)}
                                 onKeyDown={e => {
+                                    e.stopPropagation();
                                     if (e.key === 'Enter' && !isScouting) {
                                         e.preventDefault();
                                         void handleRunApiScout();
@@ -1715,6 +1738,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 value={searchLocation}
                                 onChange={e => setSearchLocation(e.target.value)}
                                 onKeyDown={e => {
+                                    e.stopPropagation();
                                     if (e.key === 'Enter' && !isScouting) {
                                         e.preventDefault();
                                         void handleRunApiScout();
@@ -1989,6 +2013,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         <div
                             className="modal-content jb-modal-card"
                             onClick={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                         >
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
@@ -2009,7 +2034,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         1. 📄 Equip Your Resume & Talk with Your Recruiter
                                     </span>
                                     <p style={{ fontSize: '0.8rem', lineHeight: 1.55 }}>
-                                        Equip your resume in <code>interactionData.fileHistories</code> and converse with your AI Recruiter. Both your resume and your conversation history with the protagonist are used when evaluating job fit!
+                                        Drop or upload your resume (PDF, Word, RTF, Markdown, or Text) in <code>interactionData.fileHistories</code> and converse with your AI Recruiter. Both your resume and your conversation history with the protagonist are used when evaluating job fit!
                                     </p>
                                 </div>
                                 <div className="jb-briefing-card">
@@ -2058,6 +2083,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         <div
                             className="modal-content jb-modal-card jb-briefing-modal"
                             onClick={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                         >
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
@@ -2303,6 +2329,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         <div
                             className="modal-content jb-modal-card"
                             onClick={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                         >
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
@@ -2661,144 +2688,157 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     </div>,
                 )}
 
-            {/* MODAL 3: RESUME LOADOUT & EDITOR */}
+            {/* MODAL 3: RESUME LOADOUT & EDITOR (Wrapped in FileDropArea for PDF, Word, RTF, ODT, Markdown & Text) */}
             {activeModal === 'resume' &&
                 renderModalPortal(
                     <div className="modal-overlay" onClick={() => setActiveModal(null)}>
                         <div
                             className="modal-content jb-modal-card jb-briefing-modal"
                             onClick={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                         >
-                            <div className="jb-modal-header">
-                                <div className="jb-modal-header-title">
-                                    <span className="jb-modal-tag">RESUME LOADOUT</span>
-                                    <h2>📄 Equip & Tailor Your Resume</h2>
-                                    <p className="jb-modal-sub">
-                                        Stored in <code>interactionData.fileHistories</code> — your AI Recruiter can read and diff-edit it across all view modes!
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="close-button"
-                                    onClick={() => setActiveModal(null)}
-                                >
-                                    ×
-                                </button>
-                            </div>
-
-                            <div className="modal-body jb-modal-body">
-                                <div className="jb-resume-toolbar">
-                                    <div className="jb-resume-selector-group">
-                                        <label className="editor-label">Equipped Resume File:</label>
-                                        <select
-                                            className="editor-select"
-                                            value={activeResumeFile?.fileIndex || ''}
-                                            onChange={e => {
-                                                if (!campaign) return;
-                                                persistCampaign({
-                                                    ...campaign,
-                                                    activeResumeFileIndex: e.target.value || null,
-                                                });
-                                            }}
-                                        >
-                                            {candidateResumeFiles.length === 0 && (
-                                                <option value="">
-                                                    No text files in workspace yet
-                                                </option>
-                                            )}
-                                            {candidateResumeFiles.map(f => (
-                                                <option key={f.fileIndex} value={f.fileIndex}>
-                                                    #{f.fileIndex} — {f.path}
-                                                </option>
-                                            ))}
-                                        </select>
+                            <FileDropArea
+                                onDropFiles={files => {
+                                    void handleEquipResumeFiles(files);
+                                }}
+                                acceptedTypes={RESUME_ACCEPTED_FILE_CATEGORIES}
+                                overlayTitle="Drop Resume to Equip"
+                                overlaySubtitle="Supports PDF, Word (.docx, .doc), RTF, ODT, Markdown, Text & Code files"
+                                style={{ height: 'auto', maxHeight: 'inherit' }}
+                            >
+                                <div className="jb-modal-header">
+                                    <div className="jb-modal-header-title">
+                                        <span className="jb-modal-tag">RESUME LOADOUT</span>
+                                        <h2>📄 Equip & Tailor Your Resume</h2>
+                                        <p className="jb-modal-sub">
+                                            Drop any PDF, Word, Markdown, or Text resume anywhere in this modal — stored in <code>interactionData.fileHistories</code>!
+                                        </p>
                                     </div>
-                                    <div className="jb-resume-upload-btns">
-                                        <button
-                                            type="button"
-                                            className="jb-action-btn secondary"
-                                            onClick={() => resumeUploadInputRef.current?.click()}
-                                        >
-                                            📤 Upload Resume File
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="jb-action-btn accent"
-                                            onClick={() => setIsEditingResume(v => !v)}
-                                        >
-                                            {isEditingResume
-                                                ? '👁️ Preview Skills'
-                                                : '✎ Edit Resume Text'}
-                                        </button>
-                                    </div>
+                                    <button
+                                        type="button"
+                                        className="close-button"
+                                        onClick={() => setActiveModal(null)}
+                                    >
+                                        ×
+                                    </button>
                                 </div>
 
-                                <div className="jb-briefing-card">
-                                    <span className="jb-section-title">
-                                        ⚡ Detected Resume Skills ({totalEquippedSkillsCount})
-                                    </span>
-                                    <div className="jb-chip-cloud">
-                                        {totalEquippedSkillsCount > 0 ? (
-                                            [
-                                                ...extractedResume.skills,
-                                                ...extractedResume.experienceKeywords,
-                                            ].map(skill => (
-                                                <span key={skill} className="jb-skill-chip matched">
-                                                    ⚡ {skill}
+                                <div className="modal-body jb-modal-body">
+                                    <div className="jb-resume-toolbar">
+                                        <div className="jb-resume-selector-group">
+                                            <label className="editor-label">Equipped Resume File:</label>
+                                            <select
+                                                className="editor-select"
+                                                value={activeResumeFile?.fileIndex || ''}
+                                                onChange={e => {
+                                                    if (!campaign) return;
+                                                    persistCampaign({
+                                                        ...campaign,
+                                                        activeResumeFileIndex: e.target.value || null,
+                                                    });
+                                                }}
+                                            >
+                                                {candidateResumeFiles.length === 0 && (
+                                                    <option value="">
+                                                        No resume files in workspace yet
+                                                    </option>
+                                                )}
+                                                {candidateResumeFiles.map(f => (
+                                                    <option key={f.fileIndex} value={f.fileIndex}>
+                                                        #{f.fileIndex} — {f.path}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="jb-resume-upload-btns">
+                                            <button
+                                                type="button"
+                                                className="jb-action-btn secondary"
+                                                onClick={() => resumeUploadInputRef.current?.click()}
+                                                title="Upload PDF, Word (.docx/.doc), RTF, ODT, Markdown, or Text resume"
+                                            >
+                                                📤 Upload Resume (PDF / Word / Text)
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="jb-action-btn accent"
+                                                onClick={() => setIsEditingResume(v => !v)}
+                                            >
+                                                {isEditingResume
+                                                    ? '👁️ Preview Skills'
+                                                    : '✎ Edit Resume Text'}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="jb-briefing-card">
+                                        <span className="jb-section-title">
+                                            ⚡ Detected Resume Skills ({totalEquippedSkillsCount})
+                                        </span>
+                                        <div className="jb-chip-cloud">
+                                            {totalEquippedSkillsCount > 0 ? (
+                                                [
+                                                    ...extractedResume.skills,
+                                                    ...extractedResume.experienceKeywords,
+                                                ].map(skill => (
+                                                    <span key={skill} className="jb-skill-chip matched">
+                                                        ⚡ {skill}
+                                                    </span>
+                                                ))
+                                            ) : (
+                                                <span className="jb-muted-hint">
+                                                    Drag & drop a PDF, Word, or text resume anywhere into this modal, or paste below, then run stage analysis!
                                                 </span>
-                                            ))
-                                        ) : (
-                                            <span className="jb-muted-hint">
-                                                Paste or upload your resume below, then run stage analysis to match against jobs!
-                                            </span>
-                                        )}
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="jb-briefing-section">
+                                        <span className="jb-section-title">
+                                            {activeResumeFile
+                                                ? `📝 #${activeResumeFile.fileIndex} ${activeResumeFile.path}`
+                                                : '📝 New Resume.md'}
+                                        </span>
+                                        <textarea
+                                            className="editor-textarea jb-resume-textarea"
+                                            rows={12}
+                                            value={resumeDraft}
+                                            onChange={e => {
+                                                setResumeDraft(e.target.value);
+                                                if (!isEditingResume) setIsEditingResume(true);
+                                            }}
+                                            onKeyDown={e => e.stopPropagation()}
+                                            placeholder="Drag & drop a PDF, Word (.docx), or Markdown resume anywhere in this window, or paste your resume text here..."
+                                        />
                                     </div>
                                 </div>
 
-                                <div className="jb-briefing-section">
-                                    <span className="jb-section-title">
-                                        {activeResumeFile
-                                            ? `📝 #${activeResumeFile.fileIndex} ${activeResumeFile.path}`
-                                            : '📝 New Resume.md'}
-                                    </span>
-                                    <textarea
-                                        className="editor-textarea jb-resume-textarea"
-                                        rows={12}
-                                        value={resumeDraft}
-                                        onChange={e => {
-                                            setResumeDraft(e.target.value);
-                                            if (!isEditingResume) setIsEditingResume(true);
+                                <div className="jb-modal-footer">
+                                    <button
+                                        type="button"
+                                        className="jb-action-btn secondary"
+                                        onClick={async () => {
+                                            if (!activeResumeFile) {
+                                                addToast('Save or upload your resume first!', 'info');
+                                                return;
+                                            }
+                                            setActiveModal(null);
+                                            await dispatchRecruiterPrompt(
+                                                `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) and critique its strengths, weak spots, and which of our scouted jobs in ${JOB_CAMPAIGN_STORAGE_PATH} I should prioritize!`,
+                                            );
                                         }}
-                                        placeholder="Paste your Markdown or plain-text resume here..."
-                                    />
+                                    >
+                                        💬 Ask AI Recruiter to Critique Resume
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="jb-action-btn primary"
+                                        onClick={handleSaveResumeDraft}
+                                    >
+                                        💾 Save & Equip Resume
+                                    </button>
                                 </div>
-                            </div>
-
-                            <div className="jb-modal-footer">
-                                <button
-                                    type="button"
-                                    className="jb-action-btn secondary"
-                                    onClick={async () => {
-                                        if (!activeResumeFile) {
-                                            addToast('Save or upload your resume first!', 'info');
-                                            return;
-                                        }
-                                        setActiveModal(null);
-                                        await dispatchRecruiterPrompt(
-                                            `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) and critique its strengths, weak spots, and which of our scouted jobs in ${JOB_CAMPAIGN_STORAGE_PATH} I should prioritize!`,
-                                        );
-                                    }}
-                                >
-                                    💬 Ask AI Recruiter to Critique Resume
-                                </button>
-                                <button
-                                    type="button"
-                                    className="jb-action-btn primary"
-                                    onClick={handleSaveResumeDraft}
-                                >
-                                    💾 Save & Equip Resume
-                                </button>
-                            </div>
+                            </FileDropArea>
                         </div>
                     </div>,
                 )}
@@ -2810,6 +2850,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         <div
                             className="modal-content jb-modal-card jb-briefing-modal"
                             onClick={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                         >
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
@@ -2945,6 +2986,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         <div
                             className="modal-content jb-modal-card"
                             onClick={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                         >
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
@@ -3079,6 +3121,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         <div
                             className="modal-content jb-modal-card"
                             onClick={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
                         >
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">

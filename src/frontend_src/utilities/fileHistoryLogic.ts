@@ -27,6 +27,7 @@ export interface ActiveFileEntry {
     path: string;
     byteSize: number;
     mimeType: string;
+    content?: string;
     firstCreatedTimestamp: number;
     lastUpdatedTimestamp: number;
 }
@@ -49,6 +50,41 @@ export interface ParsedDifferenceOperation {
     kind: 'replace' | 'insert_after' | 'overwrite' | 'rename' | 'delete_file';
     startLine: number;
     endLine: number;
+}
+
+/**
+ * In-memory write-through cache keyed by `FileMessage.id`.
+ * Prevents async race conditions where `loadRawFileContent(id)` is called
+ * immediately after `upsertFileInHistories` before `saveRawFileMessage` finishes writing to disk.
+ */
+const inMemoryFileContentCache = new Map<string, string>();
+
+export function cacheFileContentInMemory(id: string, content: string): void {
+    if (!id) return;
+    inMemoryFileContentCache.set(id, content);
+}
+
+export async function readFileContentSafe(
+    idOrEntry: string | { id: string; content?: string } | null | undefined,
+): Promise<string | null> {
+    if (!idOrEntry) return null;
+    const id = typeof idOrEntry === 'string' ? idOrEntry : idOrEntry.id;
+    const inlineContent = typeof idOrEntry === 'object' ? idOrEntry.content : undefined;
+
+    if (typeof inlineContent === 'string') {
+        inMemoryFileContentCache.set(id, inlineContent);
+        return inlineContent;
+    }
+
+    if (inMemoryFileContentCache.has(id)) {
+        return inMemoryFileContentCache.get(id)!;
+    }
+
+    const loaded = await loadRawFileContent(id);
+    if (typeof loaded === 'string') {
+        inMemoryFileContentCache.set(id, loaded);
+    }
+    return loaded;
 }
 
 function escapeRegExp(str: string): string {
@@ -211,6 +247,7 @@ export function getActiveFiles(
             path: latest.path,
             byteSize,
             mimeType,
+            ...(latest.content !== undefined ? { content: latest.content } : {}),
             firstCreatedTimestamp: latest.firstCreatedTimestamp,
             lastUpdatedTimestamp: latest.lastUpdatedTimestamp,
         });
@@ -231,7 +268,7 @@ export async function appendActiveImageInputs(
     if (!data) return;
     for (const activeFile of getActiveFiles(data)) {
         if (isTextFileEntry(activeFile.path, activeFile.mimeType)) continue;
-        const content = await loadRawFileContent(activeFile.id);
+        const content = await readFileContentSafe(activeFile);
         if (!content) continue;
         const parsed = parseAttachmentDataUrl(content, activeFile.path || `file_${activeFile.fileIndex}`);
         if (!parsed || !parsed.isImage || !parsed.base64Data) continue;
@@ -264,7 +301,7 @@ export async function buildActiveTextFilesPromptLines(
     const blocks: string[] = [];
     for (const entry of active) {
         if (!isTextFileEntry(entry.path, entry.mimeType)) continue;
-        const content = (await loadRawFileContent(entry.id)) ?? '';
+        const content = (await readFileContentSafe(entry)) ?? '';
         const lineMarked = formatFileContentWithLineMarkers(content);
         blocks.push(`[File #${entry.fileIndex}] ${entry.path}\n${lineMarked}`);
     }
@@ -628,11 +665,15 @@ export function upsertFileInHistories(
         mimeType = inferredMime || 'text/plain';
     }
 
+    const newId = uuidv4();
+    cacheFileContentInMemory(newId, content);
+
     const newMsg: FileMessage = {
-        id: uuidv4(),
+        id: newId,
         path: resolvedPath,
         byteSize,
         mimeType,
+        content,
         firstCreatedTimestamp: timestamp,
         lastUpdatedTimestamp: timestamp,
     };
@@ -679,7 +720,7 @@ export function recordFileInInteractionData(
 
 /**
  * Applies all `⟮Index:Command⟯⦃input⦄` blocks from an AI response across `interactionData.fileHistories`.
- * Lazily fetches existing file content via `loadRawFileContent` only for files being modified.
+ * Lazily fetches existing file content via `readFileContentSafe` only for files being modified.
  * Supports:
  * - Line edits (`replace`, `insert_after`)
  * - Full file create/overwrite (`overwrite`)
@@ -746,7 +787,7 @@ export async function applyAllDifferenceCommandsToHistories(
         const needsExistingContent =
             isExistingActive && !activeOps.some(op => op.kind === 'overwrite');
         const baseContent = needsExistingContent
-            ? (await loadRawFileContent(existingMsg!.id)) ?? ''
+            ? (await readFileContentSafe(existingMsg!)) ?? ''
             : '';
         const updatedContent = applyDiffOperationsToFile(baseContent, activeOps);
 
@@ -790,11 +831,15 @@ export function deleteFileInHistories(
     const latest = prevList[prevList.length - 1];
     if (latest.path === '') return interactionData;
 
+    const newId = uuidv4();
+    cacheFileContentInMemory(newId, '');
+
     const deletedMsg: FileMessage = {
-        id: uuidv4(),
+        id: newId,
         path: '',
         byteSize: 0,
         mimeType: 'application/octet-stream',
+        content: '',
         firstCreatedTimestamp: timestamp,
         lastUpdatedTimestamp: timestamp,
     };
