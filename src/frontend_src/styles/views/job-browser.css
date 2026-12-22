@@ -1,0 +1,1452 @@
+/* =============================================================================
+   MODE: JOB BROWSER (Blue Archive Event Mission Hub & Personal Recruiter Stage)
+   ============================================================================= */
+
+.chat-container.mode-job-browser {
+    background: #0b1120;
+    overflow: hidden;
+}
+
+.jb-stage-root {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-family: var(--sans);
+    color: #f8fafc;
+    text-align: left;
+    z-index: var(--layer-stage);
+    user-select: none;
+}
+
+/* Subtle Blue Archive Angled Halftone & Geometric Backdrop Accents */
+.jb-deco-grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+    background-size: 20px 20px;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.jb-deco-stripe {
+    position: absolute;
+    top: -20%;
+    left: 34%;
+    width: 18%;
+    height: 140%;
+    background: linear-gradient(
+        180deg,
+        rgba(56, 189, 248, 0.12) 0%,
+        rgba(192, 132, 252, 0.06) 100%
+    );
+    transform: skewX(-14deg);
+    pointer-events: none;
+    z-index: 0;
+}
+
+/* ─── Main Split Stage (Left Character Showcase + Right Mission Board) ─────── */
+.jb-main-grid {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(340px, 46%) minmax(360px, 54%);
+    gap: clamp(14px, 1.8vw, 24px);
+    padding: 10px clamp(12px, 2vw, 24px) 10px;
+    box-sizing: border-box;
+}
+
+/* ─── Left Stage: Top Slanted Pills + Centered Character + Speech Bubble + 4-Button Dock ─ */
+.jb-left-showcase {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 0;
+    height: 100%;
+    gap: 6px;
+}
+
+.jb-top-left-pills {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.jb-slanted-info-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    padding: 0 12px;
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 6px;
+    background: rgba(248, 250, 252, 0.9);
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    font-style: italic;
+    line-height: 1;
+    cursor: pointer;
+    transform: skewX(-10deg);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    transition: all 0.16s ease;
+}
+
+.jb-slanted-info-pill:hover {
+    background: #38bdf8;
+    color: #fff;
+    border-color: #38bdf8;
+    transform: skewX(-10deg) translateY(-1px);
+}
+
+.jb-slanted-pill-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transform: skewX(10deg);
+}
+
+/* Workspace Snapshot Timeline Stepper & Action Buttons (Branch, Clone, Delete, Rollback) */
+.jb-timeline-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.jb-turn-stepper,
+.jb-snapshot-actions {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    gap: 3px;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    color: #f8fafc;
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    transform: skewX(-10deg);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.jb-turn-stepper > *,
+.jb-snapshot-actions > * {
+    transform: skewX(10deg);
+}
+
+.jb-step-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    min-width: 24px;
+    padding: 0 5px;
+    box-sizing: border-box;
+    background: transparent;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    border-radius: 4px;
+    font-size: 0.82rem;
+    line-height: 1;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+
+.jb-step-btn:hover:not(:disabled) {
+    background: rgba(56, 189, 248, 0.22);
+    color: #38bdf8;
+}
+
+.jb-step-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.jb-step-btn.jb-step-danger:hover:not(:disabled),
+.jb-step-btn.jb-step-warn:hover:not(:disabled) {
+    background: rgba(239, 68, 68, 0.22);
+    color: #f87171;
+}
+
+.jb-step-btn.jb-step-confirm {
+    background: rgba(16, 185, 129, 0.25);
+    color: #34d399;
+}
+
+.jb-turn-counter {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 5px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.jb-turn-counter.is-past {
+    color: #38bdf8;
+    font-weight: 800;
+}
+
+/* Character Stage Container */
+.jb-character-stage {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+/* Locks the Character Sprite 100% Dead-Center in the Left Stage at All Times */
+.jb-character-center-stage {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.jb-sprite-anchor {
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 2;
+}
+
+.jb-character-sprite {
+    height: 100%;
+    max-height: 100%;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    object-position: bottom center;
+    aspect-ratio: 9 / 16;
+    filter: drop-shadow(0 16px 32px rgba(0, 0, 0, 0.6));
+    animation: jb-sprite-breathe 4s ease-in-out infinite;
+    cursor: pointer;
+    display: block;
+}
+
+.jb-character-sprite.is-speaking {
+    animation: jb-sprite-talk 1.2s ease-in-out infinite;
+    filter: drop-shadow(0 16px 32px rgba(0, 0, 0, 0.65))
+        drop-shadow(0 0 20px rgba(56, 189, 248, 0.45));
+}
+
+@keyframes jb-sprite-breathe {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-4px) scale(1.008); }
+}
+
+@keyframes jb-sprite-talk {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-7px) scale(1.015); }
+}
+
+.jb-character-placeholder {
+    padding: 24px 18px;
+    border-radius: 16px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px dashed rgba(148, 163, 184, 0.35);
+    text-align: center;
+    font-size: 0.8rem;
+    color: #cbd5e1;
+}
+
+.jb-character-placeholder span {
+    font-size: 2.2rem;
+    display: block;
+    margin-bottom: 8px;
+}
+
+/* Speech Bubble:
+   - Character stays 100% centered
+   - `left: 90%` gives exact 1/10 (10%) overlap on the character's right edge
+   - `width: clamp(253px, 17.2vw, 328px)` spans from `90%` of the sprite to an exact ~10px gap before the right mission list! */
+.jb-speech-bubble {
+    position: absolute;
+    left: 90%;
+    top: 12%;
+    width: clamp(253px, 17.2vw, 328px);
+    max-height: 64%;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 13px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.96);
+    color: #1e293b;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    border: 1.5px solid rgba(226, 232, 240, 0.95);
+    z-index: 4;
+    box-sizing: border-box;
+    animation: jb-bubble-pop 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Left-pointing speech tail aimed at the character's face */
+.jb-speech-bubble::before {
+    content: '';
+    position: absolute;
+    left: -10px;
+    top: 22px;
+    width: 0;
+    height: 0;
+    border-top: 8px solid transparent;
+    border-bottom: 8px solid transparent;
+    border-right: 11px solid rgba(255, 255, 255, 0.96);
+    filter: drop-shadow(-2px 1px 2px rgba(0, 0, 0, 0.12));
+}
+
+/* Floating Re-open Speech Indicator Pill Near Character When Bubble is Hidden */
+.jb-speech-reopen-pill {
+    position: absolute;
+    left: 90%;
+    top: 14%;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 2px solid #38bdf8;
+    background: rgba(255, 255, 255, 0.95);
+    color: #0284c7;
+    font-size: 1.05rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+    z-index: 4;
+    transition: transform 0.16s ease, background 0.16s ease;
+    animation: jb-bubble-pop 0.2s ease-out;
+}
+
+.jb-speech-reopen-pill:hover {
+    transform: scale(1.08);
+    background: #38bdf8;
+    color: #fff;
+}
+
+.jb-speech-bubble-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 5px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+.jb-speech-speaker {
+    font-size: 0.7rem;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #0284c7;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.jb-speech-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.jb-speech-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid rgba(15, 23, 42, 0.15);
+    background: rgba(15, 23, 42, 0.05);
+    color: #1e293b;
+    font-size: 0.68rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+
+.jb-speech-btn:hover {
+    background: #0284c7;
+    color: #fff;
+}
+
+.jb-speech-btn-stop {
+    color: #ef4444;
+}
+
+.jb-speech-bubble-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    font-weight: 600;
+    color: #1e293b;
+    word-break: break-word;
+    scrollbar-width: thin;
+    user-select: text;
+}
+
+.jb-speech-bubble-body .fmt-normal,
+.jb-speech-bubble-body .message-text {
+    color: #1e293b !important;
+}
+
+@keyframes jb-bubble-pop {
+    from { opacity: 0; transform: translateX(-6px) scale(0.96); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+/* Campaign Emblem Centered Over Character's Lower Torso (Matches "DIVE INTO OCEAN!" logo placement) */
+.jb-emblem-stack {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+.jb-emblem-logo {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 5px 18px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(2, 132, 199, 0.95), rgba(37, 99, 235, 0.95));
+    border: 2px solid #fff;
+    box-shadow: 0 8px 22px rgba(2, 132, 199, 0.5);
+    transform: rotate(-2deg) skewX(-8deg);
+}
+
+.jb-emblem-sub {
+    font-size: 0.56rem;
+    font-weight: 900;
+    letter-spacing: 1.3px;
+    color: #bae6fd;
+}
+
+.jb-emblem-main {
+    font-size: 1.08rem;
+    font-weight: 900;
+    letter-spacing: 1px;
+    color: #fff;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.jb-schedule-banner {
+    width: 100%;
+    padding: 5px 14px;
+    border-radius: 6px;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(248, 250, 252, 0.92) 12%,
+        rgba(248, 250, 252, 0.92) 88%,
+        transparent 100%
+    );
+    color: #0f172a;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-sizing: border-box;
+    flex-shrink: 0;
+}
+
+/* Bottom-Left Slanted 4-Button Dock (Matching Story | Shop | Tasks | Treasure Hunt) */
+.jb-bottom-dock {
+    position: relative;
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(241, 245, 249, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+    transform: skewX(-8deg);
+    flex-shrink: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+    .jb-bottom-dock {
+        background: rgba(18, 25, 42, 0.92);
+        border-color: rgba(148, 163, 184, 0.25);
+    }
+}
+
+.jb-dock-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 4px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    transform: skewX(8deg);
+    transition: all 0.16s ease;
+}
+
+.jb-dock-btn:hover,
+.jb-dock-btn.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #38bdf8;
+    transform: skewX(8deg) translateY(-2px);
+}
+
+.jb-dock-icon {
+    font-size: 1.25rem;
+    line-height: 1;
+}
+
+.jb-dock-label {
+    font-size: 0.68rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+/* ─── Right Stage: Inline Search Bar + Slanted-Tab Mission List Panel ───────── */
+.jb-right-mission-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    border-radius: 12px;
+    background: rgba(226, 232, 240, 0.45);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
+    overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+    .jb-right-mission-panel {
+        background: rgba(15, 23, 42, 0.68);
+        border-color: rgba(148, 163, 184, 0.22);
+    }
+}
+
+/* Inline Search & Quick-Scout Bar */
+.jb-mission-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: rgba(248, 250, 252, 0.92);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
+@media (prefers-color-scheme: dark) {
+    .jb-mission-search-bar {
+        background: rgba(15, 23, 42, 0.88);
+        border-bottom-color: rgba(148, 163, 184, 0.18);
+    }
+}
+
+.jb-search-input-wrap {
+    position: relative;
+    flex: 1 1 160px;
+    display: flex;
+    align-items: center;
+}
+
+.jb-search-icon {
+    position: absolute;
+    left: 9px;
+    font-size: 0.75rem;
+    opacity: 0.65;
+    pointer-events: none;
+}
+
+.jb-search-input {
+    width: 100%;
+    padding: 6px 26px 6px 28px;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(255, 255, 255, 0.85);
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 0.76rem;
+    outline: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    .jb-search-input {
+        background: rgba(30, 41, 59, 0.88);
+        color: #f8fafc;
+        border-color: rgba(148, 163, 184, 0.25);
+    }
+}
+
+.jb-search-input:focus,
+.jb-quick-scout-input:focus {
+    border-color: #38bdf8;
+}
+
+.jb-search-clear {
+    position: absolute;
+    right: 6px;
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+    opacity: 0.6;
+    padding: 0 4px;
+}
+
+.jb-quick-scout-wrap {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1 1 210px;
+}
+
+.jb-quick-scout-input {
+    flex: 1;
+    min-width: 110px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(255, 255, 255, 0.85);
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 0.76rem;
+    outline: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    .jb-quick-scout-input {
+        background: rgba(30, 41, 59, 0.88);
+        color: #f8fafc;
+        border-color: rgba(148, 163, 184, 0.25);
+    }
+}
+
+.jb-quick-scout-btn {
+    padding: 6px 11px;
+    border-radius: 7px;
+    border: none;
+    background: linear-gradient(135deg, #0284c7, #38bdf8);
+    color: #fff;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.jb-quick-scout-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.jb-quick-add-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    background: transparent;
+    color: inherit;
+    font-size: 0.9rem;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+
+.jb-quick-add-btn:hover {
+    border-color: #38bdf8;
+    color: #38bdf8;
+}
+
+/* 3 Slanted Parallelogram Tabs: Scouted | Suggested | Applied */
+.jb-mission-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: rgba(241, 245, 249, 0.92);
+    border-bottom: 2px solid rgba(15, 23, 42, 0.12);
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+    .jb-mission-tabs {
+        background: rgba(30, 41, 59, 0.92);
+        border-bottom-color: rgba(255, 255, 255, 0.08);
+    }
+}
+
+.jb-mission-tab {
+    position: relative;
+    padding: 11px 10px;
+    border: none;
+    border-right: 1px solid rgba(148, 163, 184, 0.25);
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 800;
+    cursor: pointer;
+    transform: skewX(-12deg);
+    transition: all 0.16s ease;
+}
+
+.jb-mission-tab:last-child {
+    border-right: none;
+}
+
+.jb-mission-tab-text {
+    display: inline-block;
+    transform: skewX(12deg);
+    white-space: nowrap;
+}
+
+.jb-mission-tab-text small {
+    opacity: 0.72;
+    font-family: var(--mono);
+    font-size: 0.74rem;
+}
+
+.jb-mission-tab:hover {
+    background: rgba(56, 189, 248, 0.14);
+}
+
+.jb-mission-tab.active {
+    background: #1e293b;
+    color: #facc15;
+    box-shadow: inset 0 -3px 0 #38bdf8;
+}
+
+/* Numbered Mission Stage Cards List */
+.jb-mission-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    scrollbar-width: thin;
+}
+
+.jb-stage-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(248, 250, 252, 0.94);
+    color: #0f172a;
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+@media (prefers-color-scheme: dark) {
+    .jb-stage-card {
+        background: rgba(30, 41, 59, 0.92);
+        color: #f8fafc;
+        border-color: rgba(148, 163, 184, 0.22);
+    }
+}
+
+.jb-stage-card:hover {
+    transform: translateY(-2px);
+    border-color: #38bdf8;
+    box-shadow: 0 8px 22px rgba(56, 189, 248, 0.22);
+}
+
+.jb-stage-card.is-locked {
+    opacity: 0.72;
+    filter: saturate(0.65);
+}
+
+.jb-stage-card.is-locked:hover {
+    opacity: 0.95;
+    filter: saturate(0.9);
+}
+
+.jb-stage-num-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    padding-right: 10px;
+    border-right: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.jb-stage-num {
+    font-family: var(--mono);
+    font-size: 1.25rem;
+    font-weight: 900;
+    line-height: 1.1;
+}
+
+.jb-stage-match-badge {
+    margin-top: 3px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    font-weight: 800;
+}
+
+.jb-stage-match-badge.high {
+    background: rgba(16, 185, 129, 0.2);
+    color: #10b981;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.jb-stage-match-badge.med {
+    background: rgba(56, 189, 248, 0.2);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.jb-stage-match-badge.low {
+    background: rgba(245, 158, 11, 0.2);
+    color: #f59e0b;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.jb-stage-info-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.jb-stage-title {
+    font-size: 0.92rem;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+}
+
+.jb-stage-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.jb-stage-organization-tag {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: #334155;
+    color: #f8fafc;
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.jb-stage-loc-tag,
+.jb-stage-salary-tag,
+.jb-stage-mock-tag {
+    font-size: 0.68rem;
+    font-weight: 600;
+    opacity: 0.82;
+}
+
+.jb-stage-mock-tag {
+    color: #c084fc;
+    opacity: 1;
+    font-weight: 800;
+}
+
+.jb-stage-skills-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+}
+
+.jb-skill-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 0.64rem;
+    font-weight: 700;
+}
+
+.jb-skill-chip.matched {
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(16, 185, 129, 0.42);
+    color: #10b981;
+}
+
+.jb-skill-chip.missing {
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    color: #f59e0b;
+}
+
+/* Right Slanted Blue Archive "Enter" & "🔒" Button */
+.jb-stage-action-col {
+    flex-shrink: 0;
+}
+
+.jb-enter-btn {
+    position: relative;
+    min-width: 92px;
+    height: 44px;
+    padding: 0 18px;
+    border-radius: 8px;
+    border: none;
+    background: linear-gradient(135deg, #38bdf8, #0284c7);
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 900;
+    cursor: pointer;
+    transform: skewX(-10deg);
+    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.16s ease;
+}
+
+.jb-enter-btn > span {
+    transform: skewX(10deg);
+}
+
+.jb-enter-btn:hover {
+    background: linear-gradient(135deg, #7dd3fc, #38bdf8);
+    transform: skewX(-10deg) scale(1.04);
+}
+
+.jb-enter-btn.locked {
+    background: #334155;
+    color: rgba(255, 255, 255, 0.22);
+    box-shadow: none;
+}
+
+.jb-enter-btn.locked .jb-lock-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    color: #f8fafc;
+}
+
+.jb-enter-btn.cleared {
+    background: linear-gradient(135deg, #facc15, #f59e0b);
+    color: #0f172a;
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
+}
+
+/* ─── Modals & Stage Briefing Dossier ─────────────────────────────────────── */
+.jb-modal-card {
+    max-width: 680px !important;
+    width: 92% !important;
+    text-align: left;
+}
+
+.jb-briefing-modal {
+    max-width: 760px !important;
+}
+
+.jb-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+    background: var(--code-bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.jb-modal-header-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.jb-modal-header-title h2 {
+    margin: 2px 0 4px;
+    font-size: 1.15rem;
+}
+
+.jb-modal-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+}
+
+.jb-modal-sub {
+    font-size: 0.78rem;
+    opacity: 0.78;
+    margin: 0;
+}
+
+.jb-briefing-score-orb {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: var(--accent-bg);
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    flex-shrink: 0;
+}
+
+.jb-orb-num {
+    font-family: var(--mono);
+    font-size: 1rem;
+    font-weight: 900;
+    line-height: 1.1;
+}
+
+.jb-orb-label {
+    font-size: 0.55rem;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+}
+
+.jb-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.jb-stage-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--social-bg);
+    border: 1px solid var(--border);
+}
+
+.jb-status-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.jb-status-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.jb-status-pill {
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-h);
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.jb-status-pill.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.jb-status-pill.danger:hover {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: #ef4444;
+    color: #ef4444;
+}
+
+.jb-briefing-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.jb-briefing-card {
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--social-bg);
+    border: 1px solid var(--border);
+}
+
+.jb-section-title {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+    color: var(--text-h);
+}
+
+.jb-chip-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.jb-muted-hint {
+    font-size: 0.75rem;
+    opacity: 0.65;
+    font-style: italic;
+}
+
+.jb-recruiter-note-box {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--accent-bg);
+    border-left: 4px solid var(--accent);
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.jb-description-box {
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    max-height: 220px;
+    overflow-y: auto;
+    user-select: text;
+}
+
+.jb-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 12px 20px;
+    background: var(--code-bg);
+    border-top: 1px solid var(--border);
+}
+
+.jb-action-btn {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.jb-action-btn.primary {
+    background: linear-gradient(135deg, #0284c7, #38bdf8);
+    border-color: #38bdf8;
+    color: #fff;
+}
+
+.jb-action-btn.accent {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.jb-action-btn.secondary {
+    background: var(--social-bg);
+    color: var(--text-h);
+}
+
+.jb-action-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+}
+
+/* Scout, Resume, Overlap & Mock Interview Modal Helpers */
+.jb-api-status-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    margin: 10px 0;
+    border-radius: 8px;
+    background: var(--social-bg);
+    border: 1px solid var(--border);
+    font-size: 0.75rem;
+}
+
+.jb-inline-link-btn {
+    background: none;
+    border: none;
+    color: var(--accent);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.jb-scout-actions-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.jb-custom-job-form {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.jb-resume-toolbar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.jb-resume-selector-group {
+    flex: 1 1 240px;
+}
+
+.jb-resume-upload-btns {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.jb-resume-textarea {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    min-height: 220px;
+}
+
+.jb-overlap-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.jb-overlap-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.75rem;
+}
+
+.jb-overlap-row-top {
+    display: flex;
+    justify-content: space-between;
+}
+
+.jb-overlap-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+}
+
+.jb-overlap-fill {
+    height: 100%;
+    border-radius: 999px;
+}
+
+.jb-overlap-fill.matched {
+    background: #10b981;
+}
+
+.jb-overlap-fill.missing {
+    background: #f59e0b;
+}
+
+.jb-mock-modes-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.jb-mock-mode-card {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.jb-mock-mode-card.active {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+}
+
+.jb-mock-mode-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    margin-bottom: 4px;
+}
+
+.jb-mock-mode-card p {
+    font-size: 0.7rem;
+    opacity: 0.75;
+    line-height: 1.35;
+}
+
+.jb-recruiter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.jb-recruiter-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--social-bg);
+    color: var(--text-h);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.jb-recruiter-row.active {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+}
+
+.jb-recruiter-thumb {
+    width: 42px;
+    height: 56px;
+    object-fit: cover;
+    object-position: top center;
+    border-radius: 6px;
+}
+
+.jb-recruiter-row-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.78rem;
+}
+
+.jb-recruiter-row-info span {
+    font-size: 0.7rem;
+    opacity: 0.72;
+}
+
+.jb-empty-missions {
+    margin: auto;
+    padding: 32px 20px;
+    text-align: center;
+    max-width: 360px;
+}
+
+.jb-empty-icon {
+    font-size: 2.4rem;
+    display: block;
+    margin-bottom: 8px;
+}
+
+.jb-empty-missions p {
+    font-size: 0.82rem;
+    opacity: 0.85;
+    line-height: 1.5;
+    margin-bottom: 14px;
+}
+
+.jb-cta-btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: none;
+    background: #38bdf8;
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+@media (max-width: 900px) {
+    .jb-main-grid {
+        grid-template-columns: 1fr;
+        overflow-y: auto;
+    }
+    .jb-left-showcase {
+        min-height: 320px;
+    }
+    .jb-right-mission-panel {
+        min-height: 380px;
+    }
+    .jb-briefing-grid,
+    .jb-mock-modes-grid {
+        grid-template-columns: 1fr;
+    }
+}

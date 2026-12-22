@@ -121,12 +121,12 @@ MODE: VISUAL NOVEL (Sprite Stage View & Shared Stage Base)
 .visual-novel-character-layer:not(.visual-novel-no-transition) { opacity: 1; }
 
 .visual-novel-sprite { 
-    height: 50vh; 
-    width: auto; 
+    height: auto; 
+    width: 40vh; 
     max-height: 100%; 
     max-width: 100%; 
-    aspect-ratio: 9 / 16; 
-    object-fit: contain; 
+    aspect-ratio: 9 / 16;
+    object-fit: contain;
     object-position: bottom center; 
     image-rendering: -webkit-optimize-contrast; 
     display: block; 

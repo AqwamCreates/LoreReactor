@@ -9,6 +9,7 @@ import { InteractiveView } from './InteractiveView';
 import { CardView } from './CardView';
 import { VideoChatView } from './VideoChatView';
 import { CodeEditorView } from './CodeEditorView';
+import { JobBrowserView } from './JobBrowserView';
 import type { viewMode } from '../../types';
 
 export interface ViewModeDefinition {
@@ -82,7 +83,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         id: 'video chat',
         label: 'Video Chat',
         icon: '📹',
-        description: 'Hands-free voice & media interaction',
+        description: 'Hands-free media interaction',
         component: VideoChatView,
         containerClass: 'mode-visual-novel mode-video-chat',
         managesOwnBackground: true,
@@ -106,10 +107,22 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         id: 'code editor',
         label: 'Code Editor',
         icon: '💻',
-        description: 'Collaborative coding & real-time editing',
+        description: 'Collaborative coding',
         component: CodeEditorView,
         containerClass: 'mode-code-editor',
         managesOwnBackground: false,
+        usesSceneEngine: false,
+        supportsManualChromeHide: false,
+        autoHideChromeOnIdle: false,
+    },
+    {
+        id: 'job browser',
+        label: 'Job Browser',
+        icon: '💼',
+        description: 'Gamified job missions',
+        component: JobBrowserView,
+        containerClass: 'mode-job-browser',
+        managesOwnBackground: true,
         usesSceneEngine: false,
         supportsManualChromeHide: false,
         autoHideChromeOnIdle: false,

@@ -156,7 +156,7 @@ const toolUsageInstructions = `I must read answers from the list of available to
 
 const toolMessageModeInstructions = "I am currently in tool message mode, where I will only interact with the environment and only talk to myself.";
 
-const codeEditUsageInstructions = `Every line of an attached text or code file ([File #Index] path) is prefixed with a line marker {{segmentMarkerStart}}N{{segmentMarkerEnd}}. To edit an existing file, create a new file, rename a file path, or delete a file, I will emit {{differenceCommandStart}}Index:Command{{differenceCommandEnd}}{{differenceInputStart}}input{{differenceInputEnd}} using the file's integer Index:
+const codeEditUsageInstructions = `Every line of an attached text or code file ([File #Index] path) is prefixed with a line marker {{segmentMarkerStart}}N{{segmentMarkerEnd}}. To edit an existing file, create a new file, rename a file path, or delete a file, I will emit "difference command" followed with "difference input" marker pairs which are: {{differenceCommandStart}}Index:Command{{differenceCommandEnd}}{{differenceInputStart}}input{{differenceInputEnd}} using the file's integer Index:
 
 - {{differenceCommandStart}}Index:N{{differenceCommandEnd}}{{differenceInputStart}}new code{{differenceInputEnd}} or {{differenceCommandStart}}Index:N-M{{differenceCommandEnd}}{{differenceInputStart}}new code{{differenceInputEnd}} to replace line N (or lines N through M) of File #Index.
 

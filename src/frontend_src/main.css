@@ -12,4 +12,5 @@ MAIN ENTRYPOINT (Deterministic Cascade Order)
 @import './styles/views/video-chat.css';
 @import './styles/views/interactive.css';
 @import './styles/views/code-editor.css';
+@import './styles/views/job-browser.css';
 @import './styles/views/pip.css';
