@@ -1,5 +1,5 @@
 /* =============================================================================
-   MODE: JOB BROWSER (Blue Archive Event Job Hub & Personal Recruiter Stage)
+   MODE: JOB BROWSER (Blue Archive Event Job Hub & Personal Recruiter View)
    ============================================================================= */
 
 .chat-container.mode-job-browser {
@@ -7,7 +7,7 @@
     overflow: hidden;
 }
 
-.jb-stage-root {
+.jb-job-root {
     position: relative;
     flex: 1 1 0;
     min-height: 0;
@@ -48,7 +48,7 @@
     z-index: 0;
 }
 
-/* ─── Main Split Stage (Left Character Showcase + Right Job Board) ─────────── */
+/* ─── Main Split View (Left Character Showcase + Right Job Board) ─────────── */
 .jb-main-grid {
     position: relative;
     z-index: 2;
@@ -61,7 +61,7 @@
     box-sizing: border-box;
 }
 
-/* ─── Left Stage: Top Slanted Pills + Centered Character + Speech Bubble + 3-Button Dock ─ */
+/* ─── Left Showcase: Top Slanted Pills + Centered Character + Speech Bubble + 3-Button Dock ─ */
 .jb-left-showcase {
     position: relative;
     display: flex;
@@ -204,7 +204,7 @@
     font-weight: 800;
 }
 
-/* Character Stage Container */
+/* Character Showcase Container */
 .jb-character-stage {
     position: relative;
     flex: 1 1 0;
@@ -215,7 +215,7 @@
     gap: 6px;
 }
 
-/* Locks the Character Sprite 100% Dead-Center in the Left Stage at All Times */
+/* Locks the Character Sprite 100% Dead-Center in the Left Showcase at All Times */
 .jb-character-center-stage {
     position: relative;
     flex: 1 1 0;
@@ -537,7 +537,7 @@
     white-space: nowrap;
 }
 
-/* ─── Right Stage: Single Outside Search Bar + Slanted-Tab Job List Panel ───── */
+/* ─── Right Panel: Single Outside Search Bar + Slanted-Tab Job List Panel ───── */
 .jb-right-job-panel {
     display: flex;
     flex-direction: column;
@@ -734,7 +734,7 @@
     box-shadow: inset 0 -3px 0 #38bdf8;
 }
 
-/* Numbered Job Stage Cards List */
+/* Numbered Job Cards List */
 .jb-job-list {
     flex: 1 1 0;
     min-height: 0;
@@ -746,7 +746,7 @@
     scrollbar-width: thin;
 }
 
-.jb-stage-card {
+.jb-job-card {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -761,30 +761,30 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    .jb-stage-card {
+    .jb-job-card {
         background: rgba(30, 41, 59, 0.92);
         color: #f8fafc;
         border-color: rgba(148, 163, 184, 0.22);
     }
 }
 
-.jb-stage-card:hover {
+.jb-job-card:hover {
     transform: translateY(-2px);
     border-color: #38bdf8;
     box-shadow: 0 8px 22px rgba(56, 189, 248, 0.22);
 }
 
-.jb-stage-card.is-locked {
+.jb-job-card.is-locked {
     opacity: 0.72;
     filter: saturate(0.65);
 }
 
-.jb-stage-card.is-locked:hover {
+.jb-job-card.is-locked:hover {
     opacity: 0.95;
     filter: saturate(0.9);
 }
 
-.jb-stage-num-col {
+.jb-job-num-col {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -794,14 +794,14 @@
     border-right: 1px solid rgba(148, 163, 184, 0.28);
 }
 
-.jb-stage-num {
+.jb-job-num {
     font-family: var(--mono);
     font-size: 1.25rem;
     font-weight: 900;
     line-height: 1.1;
 }
 
-.jb-stage-match-badge {
+.jb-job-match-badge {
     margin-top: 3px;
     padding: 2px 6px;
     border-radius: 4px;
@@ -810,31 +810,31 @@
     font-weight: 800;
 }
 
-.jb-stage-match-badge.high {
+.jb-job-match-badge.high {
     background: rgba(16, 185, 129, 0.2);
     color: #10b981;
     border: 1px solid rgba(16, 185, 129, 0.4);
 }
 
-.jb-stage-match-badge.med {
+.jb-job-match-badge.med {
     background: rgba(56, 189, 248, 0.2);
     color: #38bdf8;
     border: 1px solid rgba(56, 189, 248, 0.4);
 }
 
-.jb-stage-match-badge.low {
+.jb-job-match-badge.low {
     background: rgba(245, 158, 11, 0.2);
     color: #f59e0b;
     border: 1px solid rgba(245, 158, 11, 0.4);
 }
 
-.jb-stage-match-badge.unanalyzed {
+.jb-job-match-badge.unanalyzed {
     background: rgba(148, 163, 184, 0.16);
     color: #94a3b8;
     border: 1px solid rgba(148, 163, 184, 0.32);
 }
 
-.jb-stage-info-col {
+.jb-job-info-col {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -842,7 +842,7 @@
     gap: 4px;
 }
 
-.jb-stage-title {
+.jb-job-title {
     font-size: 0.92rem;
     font-weight: 800;
     white-space: nowrap;
@@ -851,14 +851,14 @@
     display: block;
 }
 
-.jb-stage-meta-row {
+.jb-job-meta-row {
     display: flex;
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
 }
 
-.jb-stage-organization-tag {
+.jb-job-organization-tag {
     padding: 2px 8px;
     border-radius: 4px;
     background: #334155;
@@ -867,33 +867,33 @@
     font-weight: 700;
 }
 
-.jb-stage-loc-tag,
-.jb-stage-arrangement-tag,
-.jb-stage-tenure-tag,
-.jb-stage-schedule-tag,
-.jb-stage-salary-tag,
-.jb-stage-mock-tag {
+.jb-job-loc-tag,
+.jb-job-arrangement-tag,
+.jb-job-tenure-tag,
+.jb-job-schedule-tag,
+.jb-job-salary-tag,
+.jb-job-mock-tag {
     font-size: 0.68rem;
     font-weight: 600;
     opacity: 0.85;
 }
 
-.jb-stage-arrangement-tag,
-.jb-stage-tenure-tag,
-.jb-stage-schedule-tag {
+.jb-job-arrangement-tag,
+.jb-job-tenure-tag,
+.jb-job-schedule-tag {
     padding: 1px 6px;
     border-radius: 4px;
     background: rgba(148, 163, 184, 0.14);
     border: 1px solid rgba(148, 163, 184, 0.25);
 }
 
-.jb-stage-mock-tag {
+.jb-job-mock-tag {
     color: #c084fc;
     opacity: 1;
     font-weight: 800;
 }
 
-.jb-stage-skills-row {
+.jb-job-skills-row {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -976,7 +976,7 @@
 }
 
 /* Right Slanted Blue Archive "Enter" & "🔒" Button */
-.jb-stage-action-col {
+.jb-job-action-col {
     flex-shrink: 0;
 }
 
@@ -1032,7 +1032,7 @@
     box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
 }
 
-/* ─── Modals & Stage Briefing Dossier ─────────────────────────────────────── */
+/* ─── Modals & Job Briefing Dossier ─────────────────────────────────────── */
 .jb-modal-card {
     max-width: 680px !important;
     width: 92% !important;
@@ -1114,7 +1114,7 @@
     gap: 14px;
 }
 
-.jb-stage-status-bar {
+.jb-job-status-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1205,6 +1205,13 @@
     line-height: 1.5;
 }
 
+.jb-recruiter-verdict-body {
+    font-size: 0.82rem;
+    line-height: 1.55;
+    word-break: break-word;
+    user-select: text;
+}
+
 .jb-description-box {
     padding: 12px;
     border-radius: 8px;
@@ -1231,7 +1238,7 @@
 
 /* 2-Row Symmetrical Briefing Footer:
    Row 1: Ask Recruiter Verdict + Tailor Resume
-   Row 2 (Own Row): Mock Interview Stage + Apply Now */
+   Row 2 (Own Row): Mock Interview Job + Apply Now */
 .jb-briefing-footer {
     display: flex;
     flex-direction: column;

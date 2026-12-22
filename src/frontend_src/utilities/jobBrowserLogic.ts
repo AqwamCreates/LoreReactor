@@ -50,6 +50,7 @@ export type BackgroundCheckCategory =
     | 'educationCheck'
     | 'referenceCheck'
     | 'licenseCheck'
+    | 'certificateCheck'
     | 'drugCheck'
     | 'healthCheck'
     | 'socialMediaCheck'
@@ -126,7 +127,7 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         label: 'Degree & Academic Check',
         shortLabel: 'Degree Check',
         icon: '🎓',
-        description: 'Verification of university degrees, academic transcripts, and school diplomas.',
+        description: 'Verification of university degrees, college diplomas, and academic transcripts.',
         positivePatterns: [
             /\bdegree verification\b/i,
             /\beducation(?:al)? check\b/i,
@@ -151,21 +152,38 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
     },
     {
         key: 'licenseCheck',
-        label: 'Professional License & Certification Check',
+        label: 'Professional & Regulatory License Check',
         shortLabel: 'License Check',
         icon: '📜',
-        description: 'Verification of professional, trade, medical, tactical, or practitioner licenses and regulatory certifications.',
+        description: 'Verification of government, statutory, medical, military, or regulatory licenses to practice.',
         positivePatterns: [
             /\blicense(?:d| check| verification)?\b/i,
             /\blicensing exam(?:ination)?\b/i,
-            /\bprofessional certification(?:s)?\b/i,
             /\bpractitioner license\b/i,
-            /\bcertified\b/i,
+            /\bregulatory license\b/i,
         ],
         negativePatterns: [
             /\bunlicensed\b/i,
             /\bno license required\b/i,
             /\blicense not required\b/i,
+        ],
+    },
+    {
+        key: 'certificateCheck',
+        label: 'Professional Certificate & Skill Certification Check',
+        shortLabel: 'Certificate Check',
+        icon: '🏅',
+        description: 'Verification of technical, trade, safety, or specialized skill certificates and accreditations.',
+        positivePatterns: [
+            /\bcertificate(?:s| check| verification)?\b/i,
+            /\bcertification(?:s| check| verification)?\b/i,
+            /\bcertified\b/i,
+            /\baccreditation\b/i,
+        ],
+        negativePatterns: [
+            /\bno certificate required\b/i,
+            /\bno certification required\b/i,
+            /\buncertified\b/i,
         ],
     },
     {
@@ -328,6 +346,7 @@ export function createDefaultBackgroundChecks(
         educationCheck: overrides?.educationCheck ?? 0,
         referenceCheck: overrides?.referenceCheck ?? 0,
         licenseCheck: overrides?.licenseCheck ?? 0,
+        certificateCheck: overrides?.certificateCheck ?? 0,
         drugCheck: overrides?.drugCheck ?? 0,
         healthCheck: overrides?.healthCheck ?? 0,
         socialMediaCheck: overrides?.socialMediaCheck ?? 0,
@@ -658,7 +677,7 @@ export interface ComputedJobMatch {
     missingSkills: string[];
     experienceKeywords: string[];
     isLowMatch: boolean;
-    isLockedStage: boolean;
+    isLockedJob: boolean;
 }
 
 export interface SkillOverlapSummaryItem {
@@ -1138,7 +1157,7 @@ export function computeJobMatch(
     const experienceKeywords = Array.isArray(job.experienceKeywords) ? job.experienceKeywords : [];
 
     const isLowMatch = isAnalyzed && matchScore !== null && matchScore < lockThresholdPercent;
-    const isLockedStage = isLowMatch && !job.isUnlocked && job.status !== 'applied';
+    const isLockedJob = isLowMatch && !job.isUnlocked && job.status !== 'applied';
 
     return {
         job,
@@ -1148,7 +1167,7 @@ export function computeJobMatch(
         missingSkills,
         experienceKeywords,
         isLowMatch,
-        isLockedStage,
+        isLockedJob,
     };
 }
 
@@ -1279,7 +1298,9 @@ export function buildJobEvaluationConversationContext(
         if (!clean) continue;
 
         const isProtag = protagonistIds.has(msg.character.id);
-        const roleLabel = isProtag ? `Protagonist (${msg.character.name})` : `Recruiter (${msg.character.name})`;
+        const roleLabel = isProtag
+            ? `Protagonist (${msg.character.name})`
+            : `Recruiter (${msg.character.name})`;
         lines.push(`[${roleLabel}]: ${clean}`);
 
         if (isProtag) {
@@ -1301,7 +1322,7 @@ export function buildJobEvaluationConversationContext(
  * - Option B: Candidate Resume + Additional Protagonist Conversation History + Per-Character Verdict + Background Check Inference
  * - Option A: Decision Model (`score` + `noul`) when activated, fed by the Resume, Job, and Conversation
  */
-export async function analyzeJobStage(params: {
+export async function analyzeJob(params: {
     job: JobItem;
     resumeText: string;
     interactionData: InteractionData | null;
@@ -1437,7 +1458,7 @@ export async function analyzeJobStage(params: {
                     recommendRole: {
                         type: 'noul',
                         instructions:
-                            'Should the recruiter recommend this job stage to the candidate based on their resume and conversation so far?',
+                            'Should the recruiter recommend this job to the candidate based on their resume and conversation so far?',
                         trueDescription: 'The candidate is a promising or strong match for this role',
                         falseDescription: 'The candidate lacks the required background or performed poorly',
                     },
@@ -1491,6 +1512,15 @@ export async function analyzeJobStage(params: {
 }
 
 export function createDefaultJobCampaign(): PersistedJobCampaignData {
+    const clonedJobs: JobItem[] = DEMO_JOBS.map(job => ({
+        ...job,
+        backgroundChecks: createDefaultBackgroundChecks(job.backgroundChecks),
+        matchedSkills: job.matchedSkills ? [...job.matchedSkills] : undefined,
+        missingSkills: job.missingSkills ? [...job.missingSkills] : undefined,
+        experienceKeywords: job.experienceKeywords ? [...job.experienceKeywords] : undefined,
+        characterVerdicts: job.characterVerdicts ? { ...job.characterVerdicts } : undefined,
+    }));
+
     return {
         version: 1,
         campaignTitle: 'OPERATION: MULTI-WORLD RECRUITMENT',
@@ -1504,7 +1534,7 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
         experienceMonthsFilter: null,
         activeResumeFileIndex: null,
         lockThresholdPercent: 50,
-        jobs: DEMO_JOBS,
+        jobs: clonedJobs,
         updatedAt: Date.now(),
     };
 }
@@ -1568,6 +1598,7 @@ export function findCandidateResumeFiles(
 ): ActiveFileEntry[] {
     if (!interactionData?.fileHistories) return [];
     const activeFiles = getActiveFiles(interactionData);
+
     return activeFiles.filter(
         f =>
             f.path !== JOB_CAMPAIGN_STORAGE_PATH &&
