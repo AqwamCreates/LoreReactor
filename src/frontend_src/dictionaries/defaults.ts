@@ -314,7 +314,7 @@ export const defaultInputStrategyPositions: promptBlockType[] = [
     'Knowledge Prompt',
     'Memory Prompt',
     'Events',
-    'Code Edit Instructions',
+    'View-Specific Instructions',
     'Text Injection',
 ];
 
@@ -352,7 +352,7 @@ export const defaultInputStrategy: promptBlockType[] = [
     'Anti-Repetition Nudge',
     'Repetition Removal',
     'Events',
-    'Code Edit Instructions',
+    'View-Specific Instructions',
     'Text Injection',
 ];
 

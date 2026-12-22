@@ -49,6 +49,7 @@ import {
     type JobBackgroundChecks,
     type JobItem,
     type JobScheduleType,
+    type JobSeniorityLevel,
     type JobTab,
     type JobTenureType,
     type PersistedJobCampaignData,
@@ -65,6 +66,7 @@ import {
     inferBackgroundChecksFromText,
     loadPersistedJobCampaign,
     normalizeJobLocation,
+    normalizeWorkMetric,
     savePersistedJobCampaignToHistories,
     searchJobsFromApis,
 } from '../../utilities/jobBrowserLogic';
@@ -122,6 +124,52 @@ function formatTenureBadge(tenure: JobTenureType): string {
 
 function formatScheduleBadge(schedule: JobScheduleType): string {
     return schedule === 'part-time' ? '⏳ Part-Time' : '⏱️ Full-Time';
+}
+
+function formatSeniorityBadge(level: JobSeniorityLevel): string {
+    if (level === 'junior') return '🌱 Junior';
+    if (level === 'senior') return '👑 Senior';
+    return '⚡ Mid';
+}
+
+function formatWorkExperienceBadge(years: number, months: number): string {
+    const safeYears = Number.isFinite(years) && years > 0 ? Math.floor(years) : 0;
+    const safeMonths = Number.isFinite(months) && months > 0 ? Math.floor(months) : 0;
+    const parts: string[] = [];
+    if (safeYears > 0) {
+        parts.push(`${safeYears} ${safeYears === 1 ? 'Year' : 'Years'}`);
+    }
+    if (safeMonths > 0) {
+        parts.push(`${safeMonths} ${safeMonths === 1 ? 'Month' : 'Months'}`);
+    }
+    if (parts.length === 0) {
+        return '🧭 0 Years 0 Months Experience';
+    }
+    return `🧭 ${parts.join(' ')} Experience`;
+}
+
+/**
+ * Formats `{compensationAmount} {compensationCurrency} per {workAmount} {workMetric}`
+ * e.g. "250,000 T-Creds per 1 quest", "140,000 USD per 1 year"
+ */
+function formatCompensationAndWorkBadge(
+    compensationAmount?: string,
+    compensationCurrency?: string,
+    workAmount?: string,
+    workMetric?: string,
+): string | null {
+    const amount = compensationAmount?.trim();
+    const currency = compensationCurrency?.trim();
+    const wAmount = workAmount?.trim();
+    const wMetric = workMetric?.trim();
+
+    const compPart = [amount, currency].filter(Boolean).join(' ');
+    const workPart = [wAmount, wMetric].filter(Boolean).join(' ');
+
+    if (compPart && workPart) return `${compPart} per ${workPart}`;
+    if (compPart) return compPart;
+    if (workPart) return `per ${workPart}`;
+    return null;
 }
 
 function formatTristateStatusLabel(val: tristateInteger): string {
@@ -253,6 +301,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [workArrangementFilter, setWorkArrangementFilter] = useState<'all' | WorkArrangement>('all');
     const [tenureFilter, setTenureFilter] = useState<'all' | JobTenureType>('all');
     const [scheduleFilter, setScheduleFilter] = useState<'all' | JobScheduleType>('all');
+    const [seniorityFilter, setSeniorityFilter] = useState<'all' | JobSeniorityLevel>('all');
+    const [experienceYearsFilter, setExperienceYearsFilter] = useState<string>('');
+    const [experienceMonthsFilter, setExperienceMonthsFilter] = useState<string>('');
     const [searchProvider, setSearchProvider] = useState<'auto' | 'JSearch' | 'Google Jobs'>('auto');
     const [isScouting, setIsScouting] = useState(false);
 
@@ -270,7 +321,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [customWorkArrangement, setCustomWorkArrangement] = useState<WorkArrangement>('remote');
     const [customTenureType, setCustomTenureType] = useState<JobTenureType>('permanent');
     const [customScheduleType, setCustomScheduleType] = useState<JobScheduleType>('full-time');
-    const [customSalary, setCustomSalary] = useState('');
+    const [customSeniorityLevel, setCustomSeniorityLevel] = useState<JobSeniorityLevel>('mid');
+    const [customExperienceYears, setCustomExperienceYears] = useState<string>('0');
+    const [customExperienceMonths, setCustomExperienceMonths] = useState<string>('0');
+    const [customCompensationAmount, setCustomCompensationAmount] = useState('');
+    const [customCompensationCurrency, setCustomCompensationCurrency] = useState('');
+    const [customWorkAmount, setCustomWorkAmount] = useState('');
+    const [customWorkMetric, setCustomWorkMetric] = useState('');
     const [customApplyUrl, setCustomApplyUrl] = useState('');
     const [customDescription, setCustomDescription] = useState('');
     const [customOrganizationInfo, setCustomOrganizationInfo] = useState('');
@@ -295,6 +352,17 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             setWorkArrangementFilter(loaded.workArrangementFilter ?? 'all');
             setTenureFilter(loaded.tenureFilter ?? 'all');
             setScheduleFilter(loaded.scheduleFilter ?? 'all');
+            setSeniorityFilter(loaded.seniorityFilter ?? 'all');
+            setExperienceYearsFilter(
+                loaded.experienceYearsFilter !== null && loaded.experienceYearsFilter !== undefined
+                    ? String(loaded.experienceYearsFilter)
+                    : '',
+            );
+            setExperienceMonthsFilter(
+                loaded.experienceMonthsFilter !== null && loaded.experienceMonthsFilter !== undefined
+                    ? String(loaded.experienceMonthsFilter)
+                    : '',
+            );
         });
         return () => {
             cancelled = true;
@@ -508,6 +576,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const confirmedChecks = BACKGROUND_CHECK_DEFINITIONS.filter(
                 def => m.job.backgroundChecks?.[def.key] === 1,
             ).map(def => `${def.shortLabel} ${def.label}`);
+            const expBadge = formatWorkExperienceBadge(m.job.experienceYears, m.job.experienceMonths);
+            const compBadge =
+                formatCompensationAndWorkBadge(
+                    m.job.compensationAmount,
+                    m.job.compensationCurrency,
+                    m.job.workAmount,
+                    m.job.workMetric,
+                ) || '';
             const haystack = [
                 m.job.title,
                 m.job.organization,
@@ -515,6 +591,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 m.job.workArrangement,
                 m.job.tenureType,
                 m.job.scheduleType,
+                m.job.seniorityLevel,
+                expBadge,
+                compBadge,
+                m.job.compensationAmount || '',
+                m.job.compensationCurrency || '',
+                m.job.workAmount || '',
+                m.job.workMetric || '',
                 m.job.source,
                 ...m.matchedSkills,
                 ...m.missingSkills,
@@ -1059,6 +1142,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const confirmedChecksList = BACKGROUND_CHECK_DEFINITIONS.filter(
                 def => match.job.backgroundChecks?.[def.key] === 1,
             ).map(def => def.shortLabel);
+            const compSummary = formatCompensationAndWorkBadge(
+                match.job.compensationAmount,
+                match.job.compensationCurrency,
+                match.job.workAmount,
+                match.job.workMetric,
+            );
 
             const prompt = [
                 `*[Job Briefing Evaluation Request — Job ID: "${match.job.id}"]*`,
@@ -1066,7 +1155,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 `- **Job ID**: \`${match.job.id}\` (in ${campaignRef})`,
                 `- **Role**: ${match.job.title}`,
                 `- **Organization**: ${match.job.organization}`,
-                `- **Location & Classification**: 📍 ${match.job.location} • ${formatWorkArrangementBadge(match.job.workArrangement)} • ${formatTenureBadge(match.job.tenureType)} • ${formatScheduleBadge(match.job.scheduleType)}`,
+                `- **Location & Classification**: 📍 ${match.job.location} • ${formatWorkArrangementBadge(match.job.workArrangement)} • ${formatTenureBadge(match.job.tenureType)} • ${formatScheduleBadge(match.job.scheduleType)} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)}`,
+                compSummary ? `- **Compensation & Work Basis**: 💰 ${compSummary}` : '',
                 `- **Current Match Score**: ${match.isAnalyzed && match.matchScore !== null ? `${match.matchScore}%` : '--%'}`,
                 confirmedChecksList.length > 0
                     ? `- **Present Background Checks**: ${confirmedChecksList.join(', ')}`
@@ -1101,7 +1191,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const prompt = [
                 `*[Resume Tailoring Request for ${match.job.title} @ ${match.job.organization}]*`,
                 `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) against this job:`,
-                `- **Role**: ${match.job.title} at ${match.job.organization} (${match.job.location} • ${match.job.workArrangement} • ${match.job.tenureType} • ${match.job.scheduleType})`,
+                `- **Role**: ${match.job.title} at ${match.job.organization} (${match.job.location} • ${match.job.workArrangement} • ${match.job.tenureType} • ${match.job.scheduleType} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)})`,
                 `- **Matched Skills**: ${match.matchedSkills.join(', ') || 'Analyze from description'}`,
                 `- **Missing Keywords to Weave In (Truthfully)**: ${match.missingSkills.join(', ') || 'Analyze from description'}`,
                 `- **Job Description**: ${match.job.description.slice(0, 700)}`,
@@ -1132,7 +1222,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             if (mockFocusMode === 'job_specific' && targetJobMatch) {
                 prompt = [
                     `*[🎤 Mock Interview Battle — Stage: ${targetJobMatch.job.title} @ ${targetJobMatch.job.organization}]*`,
-                    `Act as my interviewer and personal recruiter for **${targetJobMatch.job.title}** at **${targetJobMatch.job.organization}** (${targetJobMatch.job.location} • ${targetJobMatch.job.workArrangement} • ${targetJobMatch.job.tenureType} • ${targetJobMatch.job.scheduleType}).`,
+                    `Act as my interviewer and personal recruiter for **${targetJobMatch.job.title}** at **${targetJobMatch.job.organization}** (${targetJobMatch.job.location} • ${targetJobMatch.job.workArrangement} • ${targetJobMatch.job.tenureType} • ${targetJobMatch.job.scheduleType} • ${formatSeniorityBadge(targetJobMatch.job.seniorityLevel)} • ${formatWorkExperienceBadge(targetJobMatch.job.experienceYears, targetJobMatch.job.experienceMonths)}).`,
                     `- **Candidate Resume**: ${resumeRef}`,
                     `- **Overlapping Technologies & Skills**: ${targetJobMatch.matchedSkills.join(', ') || topOverlapNames}`,
                     `- **Gap / Stretch Technologies**: ${targetJobMatch.missingSkills.join(', ') || topGapNames}`,
@@ -1208,6 +1298,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const handleRunApiScout = useCallback(async () => {
         if (!campaign) return;
         setIsScouting(true);
+        const parsedYearsFilter =
+            experienceYearsFilter.trim() !== ''
+                ? Math.max(0, Number.parseInt(experienceYearsFilter, 10) || 0)
+                : null;
+        const parsedMonthsFilter =
+            experienceMonthsFilter.trim() !== ''
+                ? Math.max(0, Math.min(11, Number.parseInt(experienceMonthsFilter, 10) || 0))
+                : null;
+
         try {
             const { jobs: fetchedJobs, usedProviders, warnings } = await searchJobsFromApis({
                 query: searchQuery,
@@ -1215,6 +1314,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 workArrangementFilter,
                 tenureFilter,
                 scheduleFilter,
+                seniorityFilter,
+                experienceYearsFilter: parsedYearsFilter,
+                experienceMonthsFilter: parsedMonthsFilter,
                 provider: searchProvider,
                 apiKeyContainer: selectedApiKeyContainer,
             });
@@ -1236,6 +1338,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     workArrangementFilter,
                     tenureFilter,
                     scheduleFilter,
+                    seniorityFilter,
+                    experienceYearsFilter: parsedYearsFilter,
+                    experienceMonthsFilter: parsedMonthsFilter,
                     jobs: mergedJobs,
                     updatedAt: Date.now(),
                 };
@@ -1256,6 +1361,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         workArrangementFilter,
         tenureFilter,
         scheduleFilter,
+        seniorityFilter,
+        experienceYearsFilter,
+        experienceMonthsFilter,
         searchProvider,
         selectedApiKeyContainer,
         persistCampaign,
@@ -1274,6 +1382,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             customBackgroundChecks,
         );
 
+        const parsedYears = Math.max(0, Number.parseInt(customExperienceYears, 10) || 0);
+        const parsedMonths = Math.max(0, Math.min(11, Number.parseInt(customExperienceMonths, 10) || 0));
+
+        const cleanCompAmount = customCompensationAmount.trim() || undefined;
+        const cleanCompCurrency = customCompensationCurrency.trim() || undefined;
+        const cleanWorkMetric = normalizeWorkMetric(customWorkMetric) || customWorkMetric.trim() || undefined;
+        const cleanWorkAmount =
+            customWorkAmount.trim() || (cleanWorkMetric ? '1' : undefined);
+
         const newJob: JobItem = {
             id: `custom-${uuidv4()}`,
             title: customTitle.trim(),
@@ -1282,7 +1399,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             workArrangement: customWorkArrangement,
             tenureType: customTenureType,
             scheduleType: customScheduleType,
-            salary: customSalary.trim() || undefined,
+            seniorityLevel: customSeniorityLevel,
+            experienceYears: parsedYears,
+            experienceMonths: parsedMonths,
+            compensationAmount: cleanCompAmount,
+            compensationCurrency: cleanCompCurrency,
+            workAmount: cleanWorkAmount,
+            workMetric: cleanWorkMetric,
             postedAt: 'Custom Job',
             applyUrl:
                 customApplyUrl.trim() ||
@@ -1305,7 +1428,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         setCustomTitle('');
         setCustomOrganization('');
         setCustomLocation('');
-        setCustomSalary('');
+        setCustomSeniorityLevel('mid');
+        setCustomExperienceYears('0');
+        setCustomExperienceMonths('0');
+        setCustomCompensationAmount('');
+        setCustomCompensationCurrency('');
+        setCustomWorkAmount('');
+        setCustomWorkMetric('');
         setCustomApplyUrl('');
         setCustomDescription('');
         setCustomOrganizationInfo('');
@@ -1323,7 +1452,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         customWorkArrangement,
         customTenureType,
         customScheduleType,
-        customSalary,
+        customSeniorityLevel,
+        customExperienceYears,
+        customExperienceMonths,
+        customCompensationAmount,
+        customCompensationCurrency,
+        customWorkAmount,
+        customWorkMetric,
         customApplyUrl,
         customDescription,
         customOrganizationInfo,
@@ -1690,7 +1825,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     <div className="jb-job-search-bar">
                         <div
                             className="jb-search-input-wrap"
-                            title="General search across displayed job stages (title, organization, location, arrangement, tenure, schedule, skills, or background checks)"
+                            title="General search across displayed job stages (title, organization, location, arrangement, tenure, schedule, seniority, experience, compensation, currency, work amount, work metric, skills, or background checks)"
                         >
                             <span className="jb-search-icon">🔎</span>
                             <input
@@ -1699,7 +1834,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 value={stageFilterQuery}
                                 onChange={e => setStageFilterQuery(e.target.value)}
                                 onKeyDown={e => e.stopPropagation()}
-                                placeholder="Search stages (title, org, location, hybrid, contract, skills)..."
+                                placeholder="Search stages (title, organization, location, seniority, experience, currency, metric, skills)..."
                             />
                             {stageFilterQuery && (
                                 <button
@@ -1719,7 +1854,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 className="jb-quick-scout-btn"
                                 disabled={isScouting}
                                 onClick={() => setActiveModal('scout')}
-                                title="Open detailed Job Scout Radar (Role, Location, Arrangement, Tenure, Schedule & API filters)"
+                                title="Open detailed Job Scout Radar (Role, Location, Arrangement, Tenure, Schedule, Seniority, Work Experience & API filters)"
                             >
                                 {isScouting ? '⏳' : '🛰️ Scout'}
                             </button>
@@ -1790,6 +1925,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             const confirmedYesCheckCount = BACKGROUND_CHECK_DEFINITIONS.filter(
                                 def => job.backgroundChecks?.[def.key] === 1,
                             ).length;
+                            const compBadge = formatCompensationAndWorkBadge(
+                                job.compensationAmount,
+                                job.compensationCurrency,
+                                job.workAmount,
+                                job.workMetric,
+                            );
 
                             return (
                                 <div
@@ -1838,9 +1979,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             <span className="jb-stage-schedule-tag">
                                                 {formatScheduleBadge(job.scheduleType)}
                                             </span>
-                                            {job.salary && (
+                                            <span className="jb-stage-arrangement-tag">
+                                                {formatSeniorityBadge(job.seniorityLevel)}
+                                            </span>
+                                            <span className="jb-stage-tenure-tag">
+                                                {formatWorkExperienceBadge(job.experienceYears, job.experienceMonths)}
+                                            </span>
+                                            {compBadge && (
                                                 <span className="jb-stage-salary-tag">
-                                                    💰 {job.salary}
+                                                    💰 {compBadge}
                                                 </span>
                                             )}
                                             {confirmedYesCheckCount > 0 && (
@@ -1934,7 +2081,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ) : (
                                         <>
                                             {activeTab === 'scouted' &&
-                                                'No scouted jobs in this tab. Click "🛰️ Scout" in the top bar to summon new listings!'}
+                                                'No scouted jobs in this tab. Click "🛰️ Scout" in the top bar to scout new listings!'}
                                             {activeTab === 'suggested' &&
                                                 'No Suggested jobs yet. Analyze stages or ask your AI Recruiter to evaluate a stage!'}
                                             {activeTab === 'applied' &&
@@ -2062,7 +2209,25 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         {formatWorkArrangementBadge(selectedJobMatch.job.workArrangement)} •{' '}
                                         {formatTenureBadge(selectedJobMatch.job.tenureType)} •{' '}
                                         {formatScheduleBadge(selectedJobMatch.job.scheduleType)} •{' '}
-                                        {selectedJobMatch.job.source}
+                                        {formatSeniorityBadge(selectedJobMatch.job.seniorityLevel)} •{' '}
+                                        {formatWorkExperienceBadge(
+                                            selectedJobMatch.job.experienceYears,
+                                            selectedJobMatch.job.experienceMonths,
+                                        )}
+                                        {formatCompensationAndWorkBadge(
+                                            selectedJobMatch.job.compensationAmount,
+                                            selectedJobMatch.job.compensationCurrency,
+                                            selectedJobMatch.job.workAmount,
+                                            selectedJobMatch.job.workMetric,
+                                        )
+                                            ? ` • 💰 ${formatCompensationAndWorkBadge(
+                                                  selectedJobMatch.job.compensationAmount,
+                                                  selectedJobMatch.job.compensationCurrency,
+                                                  selectedJobMatch.job.workAmount,
+                                                  selectedJobMatch.job.workMetric,
+                                              )}`
+                                            : ''}{' '}
+                                        • {selectedJobMatch.job.source}
                                     </p>
                                 </div>
                                 <div className="jb-briefing-score-orb">
@@ -2252,38 +2417,45 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 </div>
                             </div>
 
-                            <div className="jb-modal-footer">
-                                <button
-                                    type="button"
-                                    className="jb-action-btn secondary"
-                                    onClick={() => void handleAskRecruiterToEvaluateJob(selectedJobMatch)}
-                                >
-                                    🔍 Ask {activeRecruiter?.name || 'Recruiter'} Verdict
-                                </button>
-                                <button
-                                    type="button"
-                                    className="jb-action-btn secondary"
-                                    onClick={() => void handleAskRecruiterToTailorResume(selectedJobMatch)}
-                                >
-                                    🛠️ Tailor Resume
-                                </button>
-                                <button
-                                    type="button"
-                                    className="jb-action-btn accent"
-                                    onClick={() => {
-                                        setMockFocusMode('job_specific');
-                                        void handleStartMockInterview(selectedJobMatch);
-                                    }}
-                                >
-                                    🎤 Mock Interview Stage
-                                </button>
-                                <button
-                                    type="button"
-                                    className="jb-action-btn primary"
-                                    onClick={() => handleApplyToJob(selectedJobMatch)}
-                                >
-                                    🚀 Apply Now (Deploy)
-                                </button>
+                            {/* 2-Row Symmetrical Briefing Footer:
+                                Row 1: Ask Recruiter Verdict + Tailor Resume
+                                Row 2 (Own Row): Mock Interview Stage + Apply Now */}
+                            <div className="jb-modal-footer jb-briefing-footer">
+                                <div className="jb-briefing-footer-row">
+                                    <button
+                                        type="button"
+                                        className="jb-action-btn secondary"
+                                        onClick={() => void handleAskRecruiterToEvaluateJob(selectedJobMatch)}
+                                    >
+                                        <span>🔍 Ask {activeRecruiter?.name || 'Recruiter'} Verdict</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="jb-action-btn secondary"
+                                        onClick={() => void handleAskRecruiterToTailorResume(selectedJobMatch)}
+                                    >
+                                        <span>🛠️ Tailor Resume</span>
+                                    </button>
+                                </div>
+                                <div className="jb-briefing-footer-row">
+                                    <button
+                                        type="button"
+                                        className="jb-action-btn accent"
+                                        onClick={() => {
+                                            setMockFocusMode('job_specific');
+                                            void handleStartMockInterview(selectedJobMatch);
+                                        }}
+                                    >
+                                        <span>🎤 Mock Interview Stage</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="jb-action-btn primary"
+                                        onClick={() => handleApplyToJob(selectedJobMatch)}
+                                    >
+                                        <span>🚀 Apply Now</span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>,
@@ -2301,7 +2473,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
                                     <span className="jb-modal-tag">JOB SCOUT RADAR</span>
-                                    <h2>🔍 Summon Jobs</h2>
+                                    <h2>🔍 Scout Jobs</h2>
                                 </div>
                                 <button
                                     type="button"
@@ -2392,6 +2564,58 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 <option value="part-time">⏳ Part-Time</option>
                                             </select>
                                         </div>
+                                        <div>
+                                            <label className="editor-label">Seniority Level</label>
+                                            <select
+                                                className="editor-select"
+                                                value={seniorityFilter}
+                                                onChange={e =>
+                                                    setSeniorityFilter(
+                                                        e.target.value as 'all' | JobSeniorityLevel,
+                                                    )
+                                                }
+                                            >
+                                                <option value="all">All Seniority Levels</option>
+                                                <option value="junior">🌱 Junior</option>
+                                                <option value="mid">⚡ Mid</option>
+                                                <option value="senior">👑 Senior</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    {/* Separate Work Experience Category: Number Of Years + Number Of Months */}
+                                    <div className="editor-row">
+                                        <div>
+                                            <label className="editor-label">
+                                                Work Experience — Number Of Years
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={50}
+                                                className="editor-input"
+                                                value={experienceYearsFilter}
+                                                onChange={e => setExperienceYearsFilter(e.target.value)}
+                                                placeholder="Any Years (e.g. 2)"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="editor-label">
+                                                Work Experience — Number Of Months
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={11}
+                                                className="editor-input"
+                                                value={experienceMonthsFilter}
+                                                onChange={e => setExperienceMonthsFilter(e.target.value)}
+                                                placeholder="Any Months (0 – 11)"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="editor-row-full">
                                         <div>
                                             <label className="editor-label">API Provider</label>
                                             <select
@@ -2498,19 +2722,17 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                     className="editor-input"
                                                     value={customLocation}
                                                     onChange={e => setCustomLocation(e.target.value)}
-                                                    placeholder="e.g. Kuala Lumpur, MY (defaults to Unknown Location)"
+                                                    placeholder="e.g. Kuala Lumpur, Malaysia (defaults to Unknown Location)"
                                                 />
                                             </div>
                                             <div>
-                                                <label className="editor-label">
-                                                    Salary / Compensation (Optional)
-                                                </label>
+                                                <label className="editor-label">Application URL</label>
                                                 <input
                                                     type="text"
                                                     className="editor-input"
-                                                    value={customSalary}
-                                                    onChange={e => setCustomSalary(e.target.value)}
-                                                    placeholder="e.g. 250,000 T-Creds / yr"
+                                                    value={customApplyUrl}
+                                                    onChange={e => setCustomApplyUrl(e.target.value)}
+                                                    placeholder="https://..."
                                                 />
                                             </div>
                                         </div>
@@ -2564,16 +2786,111 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 </select>
                                             </div>
                                             <div>
-                                                <label className="editor-label">Application URL</label>
+                                                <label className="editor-label">Seniority Level</label>
+                                                <select
+                                                    className="editor-select"
+                                                    value={customSeniorityLevel}
+                                                    onChange={e =>
+                                                        setCustomSeniorityLevel(
+                                                            e.target.value as JobSeniorityLevel,
+                                                        )
+                                                    }
+                                                >
+                                                    <option value="junior">🌱 Junior</option>
+                                                    <option value="mid">⚡ Mid</option>
+                                                    <option value="senior">👑 Senior</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        {/* Separate Work Experience Category: Number Of Years + Number Of Months */}
+                                        <div className="editor-row">
+                                            <div>
+                                                <label className="editor-label">
+                                                    Work Experience — Number Of Years
+                                                </label>
                                                 <input
-                                                    type="text"
+                                                    type="number"
+                                                    min={0}
+                                                    max={50}
                                                     className="editor-input"
-                                                    value={customApplyUrl}
-                                                    onChange={e => setCustomApplyUrl(e.target.value)}
-                                                    placeholder="https://..."
+                                                    value={customExperienceYears}
+                                                    onChange={e => setCustomExperienceYears(e.target.value)}
+                                                    placeholder="0"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="editor-label">
+                                                    Work Experience — Number Of Months
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    max={11}
+                                                    className="editor-input"
+                                                    value={customExperienceMonths}
+                                                    onChange={e => setCustomExperienceMonths(e.target.value)}
+                                                    placeholder="0"
                                                 />
                                             </div>
                                         </div>
+
+                                        {/* Separate Compensation Amount + Compensation Currency */}
+                                        <div className="editor-row">
+                                            <div>
+                                                <label className="editor-label">
+                                                    Compensation Amount (Optional)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    className="editor-input"
+                                                    value={customCompensationAmount}
+                                                    onChange={e => setCustomCompensationAmount(e.target.value)}
+                                                    placeholder="e.g. 250,000, 120,000 – 150,000, 500"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="editor-label">
+                                                    Compensation Currency (Optional)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    className="editor-input"
+                                                    value={customCompensationCurrency}
+                                                    onChange={e => setCustomCompensationCurrency(e.target.value)}
+                                                    placeholder="e.g. T-Creds, Gold Coins, USD, RM, Pyroxenes"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {/* Separate Work Amount + Work Metric */}
+                                        <div className="editor-row">
+                                            <div>
+                                                <label className="editor-label">
+                                                    Work Amount (Optional)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    className="editor-input"
+                                                    value={customWorkAmount}
+                                                    onChange={e => setCustomWorkAmount(e.target.value)}
+                                                    placeholder="e.g. 1, 10, 40"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="editor-label">
+                                                    Work Metric (Optional)
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    className="editor-input"
+                                                    value={customWorkMetric}
+                                                    onChange={e => setCustomWorkMetric(e.target.value)}
+                                                    placeholder="e.g. year, month, hour, quest, task, object, person"
+                                                />
+                                            </div>
+                                        </div>
+
                                         <div className="editor-row-full">
                                             <label className="editor-label">
                                                 Job Description & Requirements

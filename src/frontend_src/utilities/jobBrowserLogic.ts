@@ -38,6 +38,8 @@ export type JobTenureType = 'permanent' | 'contract';
 
 export type JobScheduleType = 'full-time' | 'part-time';
 
+export type JobSeniorityLevel = 'junior' | 'mid' | 'senior';
+
 /**
  * Ordered from highest real-world likelihood / employer frequency to lowest.
  */
@@ -410,6 +412,168 @@ export function inferJobScheduleType(rawText: string): JobScheduleType {
     return 'full-time';
 }
 
+export function inferJobSeniorityLevel(rawText: string): JobSeniorityLevel {
+    if (/\b(senior|sr\.?|lead|principal|staff|architect|head|director|chief|vp|veteran|master|elite)\b/i.test(rawText)) {
+        return 'senior';
+    }
+    if (/\b(junior|jr\.?|entry[- ]level|graduate|intern(?:ship)?|trainee|apprentice|fresher|rookie|novice)\b/i.test(rawText)) {
+        return 'junior';
+    }
+    return 'mid';
+}
+
+export function inferWorkExperienceDuration(rawText: string): {
+    years: number;
+    months: number;
+} {
+    if (!rawText || !rawText.trim()) {
+        return { years: 0, months: 0 };
+    }
+
+    const yearsAndMonthsMatch = rawText.match(
+        /\b(\d{1,2})\s*(?:\+|plus)?\s*years?\s*(?:and|,|\s)\s*(\d{1,2})\s*months?\b/i,
+    );
+    if (yearsAndMonthsMatch) {
+        const parsedYears = Number.parseInt(yearsAndMonthsMatch[1], 10) || 0;
+        const parsedMonths = Number.parseInt(yearsAndMonthsMatch[2], 10) || 0;
+        return {
+            years: parsedYears + Math.floor(parsedMonths / 12),
+            months: parsedMonths % 12,
+        };
+    }
+
+    const yearsRangeOrPlusMatch =
+        rawText.match(
+            /\b(\d{1,2})(?:\s*[-–—to]+\s*\d{1,2})?\s*(?:\+|plus)?\s*years?(?:\s+of)?(?:\s+(?:work|professional|relevant|industry|hands[- ]on|practical))?\s+experience\b/i,
+        ) || rawText.match(/\bminimum(?:\s+of)?\s+(\d{1,2})\s*(?:\+|plus)?\s*years?\b/i);
+
+    if (yearsRangeOrPlusMatch) {
+        const parsedYears = Number.parseInt(yearsRangeOrPlusMatch[1], 10) || 0;
+        return { years: parsedYears, months: 0 };
+    }
+
+    const monthsOnlyMatch = rawText.match(
+        /\b(\d{1,2})\s*(?:\+|plus)?\s*months?(?:\s+of)?(?:\s+(?:work|professional|relevant|industry|practical))?\s+experience\b/i,
+    );
+    if (monthsOnlyMatch) {
+        const totalMonths = Number.parseInt(monthsOnlyMatch[1], 10) || 0;
+        return {
+            years: Math.floor(totalMonths / 12),
+            months: totalMonths % 12,
+        };
+    }
+
+    return { years: 0, months: 0 };
+}
+
+/**
+ * Normalizes a work metric string so that no abbreviations are ever used
+ * (e.g. "yr" -> "year", "mo" -> "month", "hr" -> "hour", "per quest" -> "quest").
+ */
+export function normalizeWorkMetric(rawMetric?: string | null): string | undefined {
+    if (!rawMetric || !rawMetric.trim()) return undefined;
+    const cleaned = rawMetric
+        .trim()
+        .replace(/^[/•\-–—]+\s*/, '')
+        .replace(/^(?:per|a|an)\s+/i, '')
+        .trim();
+    if (!cleaned) return undefined;
+
+    const lower = cleaned.toLowerCase();
+    if (/^(yr|yrs|year|years|annum|annual|annually)$/i.test(lower)) {
+        return 'year';
+    }
+    if (/^(mo|mos|month|months|monthly)$/i.test(lower)) {
+        return 'month';
+    }
+    if (/^(wk|wks|week|weeks|weekly)$/i.test(lower)) {
+        return 'week';
+    }
+    if (/^(day|days|daily)$/i.test(lower)) {
+        return 'day';
+    }
+    if (/^(hr|hrs|hour|hours|hourly)$/i.test(lower)) {
+        return 'hour';
+    }
+
+    return cleaned
+        .replace(/\byrs?\b/gi, 'year')
+        .replace(/\bmos?\b/gi, 'month')
+        .replace(/\bwks?\b/gi, 'week')
+        .replace(/\bhrs?\b/gi, 'hour');
+}
+
+/**
+ * Splits a raw compensation/salary string (and optional period/metric) into:
+ * - `compensationAmount` (numeric/range value, e.g. "120,000 – 150,000")
+ * - `compensationCurrency` (currency name or symbol, e.g. "USD", "T-Creds", "Gold Coins")
+ * - `workAmount` (quantity of work units, e.g. "1")
+ * - `workMetric` (unabbreviated unit/metric of work or time, e.g. "year", "month", "hour", "quest", "task", "object", "person")
+ */
+export function parseCompensationAndWorkDetails(
+    rawSalaryText?: string | null,
+    rawPeriodText?: string | null,
+): {
+    compensationAmount?: string;
+    compensationCurrency?: string;
+    workAmount?: string;
+    workMetric?: string;
+} {
+    const explicitMetric = normalizeWorkMetric(rawPeriodText);
+    if (!rawSalaryText || !rawSalaryText.trim()) {
+        return {
+            compensationAmount: undefined,
+            compensationCurrency: undefined,
+            workAmount: explicitMetric ? '1' : undefined,
+            workMetric: explicitMetric,
+        };
+    }
+
+    let compPart = rawSalaryText.trim();
+    let parsedWorkAmount: string | undefined = explicitMetric ? '1' : undefined;
+    let parsedWorkMetric: string | undefined = explicitMetric;
+
+    if (!parsedWorkMetric) {
+        const splitMatch = compPart.match(
+            /^(.+?)\s*(?:\/|\bper\s+|\ba\s+|\ban\s+)(?:(\d+(?:\.\d+)?)\s+)?(year|yr|month|mo|week|wk|day|hour|hr|quest|task|object|person|bounty|commission|contract|mission|project|anomaly|target|unit|shift|session|delivery|operation)s?$/i,
+        );
+        if (splitMatch) {
+            compPart = splitMatch[1].trim();
+            parsedWorkAmount = splitMatch[2]?.trim() || '1';
+            parsedWorkMetric = normalizeWorkMetric(splitMatch[3]);
+        }
+    }
+
+    let compensationAmount: string | undefined;
+    let compensationCurrency: string | undefined;
+
+    // 1. Leading currency code or symbol: e.g. "USD 120,000 – 150,000", "$120K–$150K", "RM 12,000"
+    const leadingCurrencyMatch = compPart.match(
+        /^([A-Za-z]{2,10}|\$|€|£|¥|₩|₹|₽|₺|₫|฿|₴|₦|₱)\s*([0-9][0-9,.\s–—\-KkMmBb+]*)$/,
+    );
+    // 2. Trailing currency name or code: e.g. "250,000 T-Creds", "500 Gold Coins", "140,000 USD"
+    const trailingCurrencyMatch = !leadingCurrencyMatch
+        ? compPart.match(/^([0-9][0-9,.\s–—\-KkMmBb+]*?)\s+([A-Za-z$€£¥₩₹][A-Za-z0-9\s\-']*)$/)
+        : null;
+
+    if (leadingCurrencyMatch) {
+        compensationCurrency = leadingCurrencyMatch[1].trim();
+        compensationAmount = leadingCurrencyMatch[2].trim();
+    } else if (trailingCurrencyMatch) {
+        compensationAmount = trailingCurrencyMatch[1].trim();
+        compensationCurrency = trailingCurrencyMatch[2].trim();
+    } else {
+        compensationAmount = compPart;
+    }
+
+    return {
+        compensationAmount,
+        compensationCurrency,
+        workAmount: parsedWorkAmount,
+        workMetric: parsedWorkMetric,
+    };
+}
+
 export interface JobItem {
     id: string;
     title: string;
@@ -418,7 +582,13 @@ export interface JobItem {
     workArrangement: WorkArrangement;
     tenureType: JobTenureType;
     scheduleType: JobScheduleType;
-    salary?: string;
+    seniorityLevel: JobSeniorityLevel;
+    experienceYears: number;
+    experienceMonths: number;
+    compensationAmount?: string;
+    compensationCurrency?: string;
+    workAmount?: string;
+    workMetric?: string;
     postedAt?: string;
     applyUrl: string;
     description: string;
@@ -452,6 +622,9 @@ export interface PersistedJobCampaignData {
     workArrangementFilter: 'all' | WorkArrangement;
     tenureFilter: 'all' | JobTenureType;
     scheduleFilter: 'all' | JobScheduleType;
+    seniorityFilter: 'all' | JobSeniorityLevel;
+    experienceYearsFilter: number | null;
+    experienceMonthsFilter: number | null;
     activeResumeFileIndex: string | null;
     lockThresholdPercent: number;
     jobs: JobItem[];
@@ -1208,8 +1381,16 @@ export async function analyzeJobStage(params: {
     // Option A: When Decision Model is active, feed [Resume + Job + Protagonist Conversation] into DecisionModelEngine
     if (isDecisionSystemActive() && !signal?.aborted) {
         try {
+            const compPart = [job.compensationAmount, job.compensationCurrency].filter(Boolean).join(' ');
+            const workPart = [job.workAmount, job.workMetric].filter(Boolean).join(' ');
+            const fullCompLine =
+                compPart && workPart
+                    ? `${compPart} per ${workPart}`
+                    : compPart || (workPart ? `per ${workPart}` : '');
+
             const statePayload = [
-                `Job Role: ${job.title} at ${job.organization} (${job.location} • ${job.workArrangement} • ${job.tenureType} • ${job.scheduleType})`,
+                `Job Role: ${job.title} at ${job.organization} (${job.location} • ${job.workArrangement} • ${job.tenureType} • ${job.scheduleType} • Seniority: ${job.seniorityLevel} • Experience: ${job.experienceYears} Years ${job.experienceMonths} Months)`,
+                fullCompLine ? `Compensation: ${fullCompLine}` : '',
                 `Job Description: ${job.description}`,
                 job.organizationInfo ? `Organization Info: ${job.organizationInfo}` : '',
                 resumeText.trim() ? `Candidate Equipped Resume:\n${resumeText.slice(0, 2500)}` : 'Candidate Equipped Resume: None provided yet.',
@@ -1299,6 +1480,9 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
         workArrangementFilter: 'all',
         tenureFilter: 'all',
         scheduleFilter: 'all',
+        seniorityFilter: 'all',
+        experienceYearsFilter: null,
+        experienceMonthsFilter: null,
         activeResumeFileIndex: null,
         lockThresholdPercent: 50,
         jobs: DEMO_JOBS,
@@ -1383,6 +1567,9 @@ export async function searchJobsFromApis(params: {
     workArrangementFilter: 'all' | WorkArrangement;
     tenureFilter: 'all' | JobTenureType;
     scheduleFilter: 'all' | JobScheduleType;
+    seniorityFilter: 'all' | JobSeniorityLevel;
+    experienceYearsFilter: number | null;
+    experienceMonthsFilter: number | null;
     provider: 'auto' | 'JSearch' | 'Google Jobs';
     apiKeyContainer: ApplicationProgrammingInterfaceKeyContainer | null;
 }): Promise<{
@@ -1396,6 +1583,9 @@ export async function searchJobsFromApis(params: {
         workArrangementFilter,
         tenureFilter,
         scheduleFilter,
+        seniorityFilter,
+        experienceYearsFilter,
+        experienceMonthsFilter,
         provider,
         apiKeyContainer,
     } = params;
@@ -1425,10 +1615,18 @@ export async function searchJobsFromApis(params: {
     }
 
     const queryModifiers: string[] = [];
+    if (seniorityFilter === 'junior') queryModifiers.push('junior');
+    else if (seniorityFilter === 'mid') queryModifiers.push('mid-level');
+    else if (seniorityFilter === 'senior') queryModifiers.push('senior');
     if (workArrangementFilter === 'hybrid') queryModifiers.push('hybrid');
     else if (workArrangementFilter === 'onsite') queryModifiers.push('on-site');
     if (tenureFilter === 'contract') queryModifiers.push('contract');
     if (scheduleFilter === 'part-time') queryModifiers.push('part-time');
+    if (experienceYearsFilter !== null && experienceYearsFilter > 0) {
+        queryModifiers.push(`${experienceYearsFilter} years experience`);
+    } else if (experienceMonthsFilter !== null && experienceMonthsFilter > 0) {
+        queryModifiers.push(`${experienceMonthsFilter} months experience`);
+    }
 
     const augmentedQuery = [query.trim(), ...queryModifiers].filter(Boolean).join(' ');
     const cleanSearchLocation = location.trim();
@@ -1484,12 +1682,17 @@ export async function searchJobsFromApis(params: {
                 for (const item of rawList.slice(0, 12)) {
                     const salaryMin = item.job_min_salary;
                     const salaryMax = item.job_max_salary;
-                    const salaryCurrency = item.job_salary_currency || 'USD';
-                    const salaryPeriod = item.job_salary_period || 'YEAR';
-                    const salaryStr =
+                    const salaryCurrency = item.job_salary_currency ? String(item.job_salary_currency) : undefined;
+                    const salaryPeriod = item.job_salary_period ? String(item.job_salary_period) : undefined;
+                    const compensationAmount =
                         salaryMin && salaryMax
-                            ? `${salaryCurrency} ${Number(salaryMin).toLocaleString()} – ${Number(salaryMax).toLocaleString()} / ${String(salaryPeriod).toLowerCase()}`
-                            : undefined;
+                            ? `${Number(salaryMin).toLocaleString()} – ${Number(salaryMax).toLocaleString()}`
+                            : salaryMin
+                              ? `${Number(salaryMin).toLocaleString()}`
+                              : undefined;
+                    const compensationCurrency = compensationAmount ? (salaryCurrency || 'USD') : undefined;
+                    const workMetric = normalizeWorkMetric(salaryPeriod);
+                    const workAmount = workMetric ? '1' : undefined;
 
                     const titleStr = String(item.job_title || 'Software Engineer');
                     const rawGeoParts = [
@@ -1514,6 +1717,15 @@ export async function searchJobsFromApis(params: {
                     });
                     const tenureType = inferJobTenureType(combinedMeta);
                     const scheduleType = inferJobScheduleType(combinedMeta);
+                    const seniorityLevel =
+                        seniorityFilter !== 'all'
+                            ? seniorityFilter
+                            : inferJobSeniorityLevel(`${titleStr} ${descStr}`);
+                    const inferredDuration = inferWorkExperienceDuration(descStr);
+                    const experienceYears =
+                        experienceYearsFilter !== null ? experienceYearsFilter : inferredDuration.years;
+                    const experienceMonths =
+                        experienceMonthsFilter !== null ? experienceMonthsFilter : inferredDuration.months;
 
                     results.push({
                         id: `jsearch-${item.job_id || uuidv4()}`,
@@ -1523,7 +1735,13 @@ export async function searchJobsFromApis(params: {
                         workArrangement,
                         tenureType,
                         scheduleType,
-                        salary: salaryStr,
+                        seniorityLevel,
+                        experienceYears,
+                        experienceMonths,
+                        compensationAmount,
+                        compensationCurrency,
+                        workAmount,
+                        workMetric,
                         postedAt: String(item.job_posted_at || 'Recently'),
                         applyUrl: String(item.job_apply_link || item.job_google_link || 'https://google.com'),
                         description: descStr,
@@ -1598,6 +1816,25 @@ export async function searchJobsFromApis(params: {
                     });
                     const tenureType = inferJobTenureType(combinedMeta);
                     const scheduleType = inferJobScheduleType(combinedMeta);
+                    const seniorityLevel =
+                        seniorityFilter !== 'all'
+                            ? seniorityFilter
+                            : inferJobSeniorityLevel(`${titleStr} ${descStr}`);
+                    const inferredDuration = inferWorkExperienceDuration(descStr);
+                    const experienceYears =
+                        experienceYearsFilter !== null ? experienceYearsFilter : inferredDuration.years;
+                    const experienceMonths =
+                        experienceMonthsFilter !== null ? experienceMonthsFilter : inferredDuration.months;
+
+                    const rawSalaryField = item.detected_extensions?.salary
+                        ? String(item.detected_extensions.salary)
+                        : undefined;
+                    const {
+                        compensationAmount,
+                        compensationCurrency,
+                        workAmount,
+                        workMetric,
+                    } = parseCompensationAndWorkDetails(rawSalaryField);
 
                     results.push({
                         id: `serp-${item.job_id || uuidv4()}`,
@@ -1607,9 +1844,13 @@ export async function searchJobsFromApis(params: {
                         workArrangement,
                         tenureType,
                         scheduleType,
-                        salary: item.detected_extensions?.salary
-                            ? String(item.detected_extensions.salary)
-                            : undefined,
+                        seniorityLevel,
+                        experienceYears,
+                        experienceMonths,
+                        compensationAmount,
+                        compensationCurrency,
+                        workAmount,
+                        workMetric,
                         postedAt: String(
                             item.detected_extensions?.posted_at || 'Recently',
                         ),
