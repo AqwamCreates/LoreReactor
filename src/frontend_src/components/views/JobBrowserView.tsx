@@ -142,13 +142,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         onPlayVoice,
         onNavigateToBranchSource,
         parentInteractionDataName,
-        isMultiplayerClient,
-        massDeleteId,
-        setMassDeleteId,
-        onMassDeleteConfirm,
-        deleteMessage,
-        branchChat,
-        cloneChat,
         pendingFiles = [],
         setPendingFiles,
     } = props;

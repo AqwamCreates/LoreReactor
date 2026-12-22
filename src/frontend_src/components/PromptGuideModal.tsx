@@ -416,7 +416,7 @@ const mockTemplateContext: TemplateContext = {
     transportImageInstructions: '',
     eventImageInstructions: '',
     screenshotImageInstructions: '',
-    codeEditInstructions: '',
+    viewSpecificInstructions: '',
     mindControlPrompts: '',
     wakeUpNudge: '',
     text: '',
