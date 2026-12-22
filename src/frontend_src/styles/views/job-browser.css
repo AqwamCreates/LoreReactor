@@ -61,7 +61,7 @@
     box-sizing: border-box;
 }
 
-/* ─── Left Stage: Top Slanted Pills + Centered Character + Speech Bubble + 4-Button Dock ─ */
+/* ─── Left Stage: Top Slanted Pills + Centered Character + Speech Bubble + 3-Button Dock ─ */
 .jb-left-showcase {
     position: relative;
     display: flex;
@@ -478,12 +478,12 @@
     flex-shrink: 0;
 }
 
-/* Bottom-Left Slanted 4-Button Dock */
+/* Bottom-Left Slanted 3-Button Dock (Resume | Skill Overlap | Mock Interview) */
 .jb-bottom-dock {
     position: relative;
     z-index: 4;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 6px;
     padding: 8px 12px;
     border-radius: 10px;
@@ -537,7 +537,7 @@
     white-space: nowrap;
 }
 
-/* ─── Right Stage: Inline Search Bar + Slanted-Tab Job List Panel ───────────── */
+/* ─── Right Stage: Single Outside Search Bar + Slanted-Tab Job List Panel ───── */
 .jb-right-job-panel {
     display: flex;
     flex-direction: column;
@@ -559,7 +559,7 @@
     }
 }
 
-/* Inline Search & Quick-Scout Bar */
+/* Single General Search Bar + Action Buttons */
 .jb-job-search-bar {
     display: flex;
     align-items: center;
@@ -580,7 +580,7 @@
 
 .jb-search-input-wrap {
     position: relative;
-    flex: 1 1 150px;
+    flex: 1 1 200px;
     display: flex;
     align-items: center;
 }
@@ -613,8 +613,7 @@
     }
 }
 
-.jb-search-input:focus,
-.jb-quick-scout-input:focus {
+.jb-search-input:focus {
     border-color: #38bdf8;
 }
 
@@ -633,30 +632,9 @@
 .jb-quick-scout-wrap {
     display: flex;
     align-items: center;
-    gap: 5px;
-    flex: 2 1 280px;
+    gap: 6px;
+    flex: 0 0 auto;
     flex-wrap: wrap;
-}
-
-.jb-quick-scout-input {
-    flex: 1 1 110px;
-    min-width: 96px;
-    padding: 6px 10px;
-    border-radius: 7px;
-    border: 1px solid rgba(148, 163, 184, 0.32);
-    background: rgba(255, 255, 255, 0.85);
-    color: #0f172a;
-    font-family: inherit;
-    font-size: 0.76rem;
-    outline: none;
-}
-
-@media (prefers-color-scheme: dark) {
-    .jb-quick-scout-input {
-        background: rgba(30, 41, 59, 0.88);
-        color: #f8fafc;
-        border-color: rgba(148, 163, 184, 0.25);
-    }
 }
 
 .jb-quick-scout-btn {
@@ -945,7 +923,7 @@
     color: #f59e0b;
 }
 
-/* Background Check Tristate Chips (-1 = No, 0 = Unknown, 1 = Yes) */
+/* Background Check Tristate Chips (Present / Unknown / Not-Present) */
 .jb-bg-check-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));

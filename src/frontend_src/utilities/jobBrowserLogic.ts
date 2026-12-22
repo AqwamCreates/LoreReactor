@@ -39,23 +39,24 @@ export type JobTenureType = 'permanent' | 'contract';
 export type JobScheduleType = 'full-time' | 'part-time';
 
 /**
- * Ordered from most likely / most commonly conducted by employers to most specialized.
+ * Ordered from highest real-world likelihood / employer frequency to lowest.
  */
 export type BackgroundCheckCategory =
+    | 'criminalCheck'
     | 'identityCheck'
     | 'employmentCheck'
     | 'educationCheck'
-    | 'criminalCheck'
     | 'referenceCheck'
-    | 'creditBankruptcyCheck'
-    | 'healthCheck'
     | 'drugCheck'
-    | 'drivingRecordCheck'
+    | 'healthCheck'
     | 'socialMediaCheck'
-    | 'civilLitigationCheck'
+    | 'drivingRecordCheck'
+    | 'creditBankruptcyCheck'
     | 'globalSanctionsCheck'
+    | 'civilLitigationCheck'
+    | 'psychologyCheck'
     | 'securityClearanceCheck'
-    | 'polygraphPsychCheck';
+    | 'polygraphCheck';
 
 export type JobBackgroundChecks = Record<BackgroundCheckCategory, tristateInteger>;
 
@@ -70,13 +71,24 @@ export interface BackgroundCheckDefinition {
 }
 
 /**
- * Ordered array of Background Check categories by real-world employer frequency.
- * Status uses `tristateInteger` from `../types`:
- *   1 = Confirmed Yes (Checked / Required)
- *   0 = Unknown / Unspecified
- *  -1 = Confirmed No (Not Checked / Waived)
+ * Ordered array of Background Check categories by real-world employer frequency (highest likelihood first).
  */
 export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] = [
+    {
+        key: 'criminalCheck',
+        label: 'Criminal Record Check',
+        shortLabel: 'Criminal Check',
+        icon: '⚖️',
+        description: 'Local, national, or international criminal history and police clearance check.',
+        positivePatterns: [
+            /\bcriminal(?: record| background)? check\b/i,
+            /\bpolice clearance\b/i,
+            /\bfelony check\b/i,
+            /\bbackground screening\b/i,
+            /\bcriminal history\b/i,
+        ],
+        negativePatterns: [/\bno criminal check\b/i, /\bfair chance\b/i, /\bban the box\b/i],
+    },
     {
         key: 'identityCheck',
         label: 'Identity & Right-to-Work Check',
@@ -122,21 +134,6 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         negativePatterns: [/\bno degree required\b/i, /\bdegree not required\b/i],
     },
     {
-        key: 'criminalCheck',
-        label: 'Criminal Record Check',
-        shortLabel: 'Criminal Check',
-        icon: '⚖️',
-        description: 'Local, national, or international criminal history and police clearance check.',
-        positivePatterns: [
-            /\bcriminal(?: record| background)? check\b/i,
-            /\bpolice clearance\b/i,
-            /\bfelony check\b/i,
-            /\bbackground screening\b/i,
-            /\bcriminal history\b/i,
-        ],
-        negativePatterns: [/\bno criminal check\b/i, /\bfair chance\b/i, /\bban the box\b/i],
-    },
-    {
         key: 'referenceCheck',
         label: 'Professional Reference Check',
         shortLabel: 'Reference Check',
@@ -150,19 +147,18 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         negativePatterns: [/\bno references required\b/i],
     },
     {
-        key: 'creditBankruptcyCheck',
-        label: 'Credit & Bankruptcy Check',
-        shortLabel: 'Bankruptcy Check',
-        icon: '💳',
-        description: 'Financial history, bankruptcy filings, debt-to-income ratio, or credit bureau check.',
+        key: 'drugCheck',
+        label: 'Drug & Substance Screening',
+        shortLabel: 'Drug Check',
+        icon: '🧪',
+        description: 'Pre-employment or random toxicology and controlled-substance screening.',
         positivePatterns: [
-            /\bbankruptcy check\b/i,
-            /\bcredit check\b/i,
-            /\bcredit history\b/i,
-            /\bfinancial background check\b/i,
-            /\binsolvency check\b/i,
+            /\bdrug test(?:ing)?\b/i,
+            /\bdrug screen(?:ing)?\b/i,
+            /\bsubstance abuse test\b/i,
+            /\btoxicology screen\b/i,
         ],
-        negativePatterns: [/\bno credit check\b/i, /\bno bankruptcy check\b/i],
+        negativePatterns: [/\bno drug test\b/i],
     },
     {
         key: 'healthCheck',
@@ -181,18 +177,18 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         negativePatterns: [/\bno medical exam\b/i, /\bno health check\b/i],
     },
     {
-        key: 'drugCheck',
-        label: 'Drug & Substance Screening',
-        shortLabel: 'Drug Check',
-        icon: '🧪',
-        description: 'Pre-employment or random toxicology and controlled-substance screening.',
+        key: 'socialMediaCheck',
+        label: 'Social Media & Online Presence Check',
+        shortLabel: 'Social Media Check',
+        icon: '🌐',
+        description: 'Review of public social media activity, open-source conduct, and online reputation.',
         positivePatterns: [
-            /\bdrug test(?:ing)?\b/i,
-            /\bdrug screen(?:ing)?\b/i,
-            /\bsubstance abuse test\b/i,
-            /\btoxicology screen\b/i,
+            /\bsocial media check\b/i,
+            /\bsocial media screening\b/i,
+            /\bonline presence review\b/i,
+            /\badverse media check\b/i,
         ],
-        negativePatterns: [/\bno drug test\b/i],
+        negativePatterns: [/\bno social media check\b/i],
     },
     {
         key: 'drivingRecordCheck',
@@ -209,18 +205,33 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         negativePatterns: [/\bno driving required\b/i],
     },
     {
-        key: 'socialMediaCheck',
-        label: 'Social Media & Online Presence Check',
-        shortLabel: 'Social Media Check',
-        icon: '🌐',
-        description: 'Review of public social media activity, open-source conduct, and online reputation.',
+        key: 'creditBankruptcyCheck',
+        label: 'Credit & Bankruptcy Check',
+        shortLabel: 'Bankruptcy Check',
+        icon: '💳',
+        description: 'Financial history, bankruptcy filings, debt-to-income ratio, or credit bureau check.',
         positivePatterns: [
-            /\bsocial media check\b/i,
-            /\bsocial media screening\b/i,
-            /\bonline presence review\b/i,
-            /\badverse media check\b/i,
+            /\bbankruptcy check\b/i,
+            /\bcredit check\b/i,
+            /\bcredit history\b/i,
+            /\bfinancial background check\b/i,
+            /\binsolvency check\b/i,
         ],
-        negativePatterns: [/\bno social media check\b/i],
+        negativePatterns: [/\bno credit check\b/i, /\bno bankruptcy check\b/i],
+    },
+    {
+        key: 'globalSanctionsCheck',
+        label: 'Global Watchlist & Sanctions Check',
+        shortLabel: 'Sanctions Check',
+        icon: '🛂',
+        description: 'OFAC, Interpol, Politically Exposed Person (PEP), export-control, and counter-terrorism watchlists.',
+        positivePatterns: [
+            /\bsanctions check\b/i,
+            /\bofac\b/i,
+            /\bwatchlist screening\b/i,
+            /\bexport control\b/i,
+        ],
+        negativePatterns: [/\bno sanctions check\b/i],
     },
     {
         key: 'civilLitigationCheck',
@@ -236,18 +247,25 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         negativePatterns: [/\bno civil check\b/i],
     },
     {
-        key: 'globalSanctionsCheck',
-        label: 'Global Watchlist & Sanctions Check',
-        shortLabel: 'Sanctions Check',
-        icon: '🛂',
-        description: 'OFAC, Interpol, Politically Exposed Person (PEP), export-control, and counter-terrorism watchlists.',
+        key: 'psychologyCheck',
+        label: 'Psychology & Personality Evaluation',
+        shortLabel: 'Psychology Check',
+        icon: '🧠',
+        description: 'Pre-employment psychology, psychometric, personality, or cognitive stability evaluation.',
         positivePatterns: [
-            /\bsanctions check\b/i,
-            /\bofac\b/i,
-            /\bwatchlist screening\b/i,
-            /\bexport control\b/i,
+            /\bpsychology check\b/i,
+            /\bpsychology evaluation\b/i,
+            /\bpsychological evaluation\b/i,
+            /\bpsychological check\b/i,
+            /\bpsychometric assessment\b/i,
+            /\bcognitive stability test\b/i,
+            /\bpersonality assessment\b/i,
         ],
-        negativePatterns: [/\bno sanctions check\b/i],
+        negativePatterns: [
+            /\bno psychology check\b/i,
+            /\bno psychological evaluation\b/i,
+            /\bno psychometric\b/i,
+        ],
     },
     {
         key: 'securityClearanceCheck',
@@ -265,16 +283,14 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         negativePatterns: [/\bno clearance required\b/i, /\bclearance not required\b/i],
     },
     {
-        key: 'polygraphPsychCheck',
-        label: 'Polygraph & Psychological Evaluation',
-        shortLabel: 'Polygraph / Psych Check',
-        icon: '🧠',
-        description: 'Full-scope or counterintelligence polygraph and psychological/cognitive stability evaluation.',
+        key: 'polygraphCheck',
+        label: 'Polygraph Examination',
+        shortLabel: 'Polygraph Check',
+        icon: '📟',
+        description: 'Counterintelligence or full-scope polygraph (lie detector) examination.',
         positivePatterns: [
             /\bpolygraph\b/i,
-            /\bpsychological evaluation\b/i,
-            /\bpsychometric assessment\b/i,
-            /\bcognitive stability test\b/i,
+            /\blie detector\b/i,
         ],
         negativePatterns: [/\bno polygraph\b/i],
     },
@@ -284,20 +300,21 @@ export function createDefaultBackgroundChecks(
     overrides?: Partial<Record<BackgroundCheckCategory, tristateInteger>>,
 ): JobBackgroundChecks {
     return {
+        criminalCheck: overrides?.criminalCheck ?? 0,
         identityCheck: overrides?.identityCheck ?? 0,
         employmentCheck: overrides?.employmentCheck ?? 0,
         educationCheck: overrides?.educationCheck ?? 0,
-        criminalCheck: overrides?.criminalCheck ?? 0,
         referenceCheck: overrides?.referenceCheck ?? 0,
-        creditBankruptcyCheck: overrides?.creditBankruptcyCheck ?? 0,
-        healthCheck: overrides?.healthCheck ?? 0,
         drugCheck: overrides?.drugCheck ?? 0,
-        drivingRecordCheck: overrides?.drivingRecordCheck ?? 0,
+        healthCheck: overrides?.healthCheck ?? 0,
         socialMediaCheck: overrides?.socialMediaCheck ?? 0,
-        civilLitigationCheck: overrides?.civilLitigationCheck ?? 0,
+        drivingRecordCheck: overrides?.drivingRecordCheck ?? 0,
+        creditBankruptcyCheck: overrides?.creditBankruptcyCheck ?? 0,
         globalSanctionsCheck: overrides?.globalSanctionsCheck ?? 0,
+        civilLitigationCheck: overrides?.civilLitigationCheck ?? 0,
+        psychologyCheck: overrides?.psychologyCheck ?? 0,
         securityClearanceCheck: overrides?.securityClearanceCheck ?? 0,
-        polygraphPsychCheck: overrides?.polygraphPsychCheck ?? 0,
+        polygraphCheck: overrides?.polygraphCheck ?? 0,
     };
 }
 
@@ -408,7 +425,7 @@ export interface JobItem {
     organizationInfo?: string;
     source: 'JSearch' | 'Google Jobs' | 'Manual' | 'Demo';
     status: JobTab;
-    /** Ordered Background Check Intelligence (-1 = Confirmed No, 0 = Unknown, 1 = Confirmed Yes) */
+    /** Ordered Background Check Intelligence */
     backgroundChecks: JobBackgroundChecks;
     /** Option 1 Lock Rule: Analyzed low-match (<50%) jobs start locked until clicked or unlocked by AI Recruiter */
     isUnlocked?: boolean;
@@ -1289,9 +1306,6 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
     };
 }
 
-const LEGACY_DEFAULT_QUERIES = new Set(['Machine Learning Engineer TypeScript']);
-const LEGACY_DEFAULT_LOCATIONS = new Set(['Kuala Lumpur, Malaysia']);
-
 export async function loadPersistedJobCampaign(
     interactionData: InteractionData | null,
 ): Promise<PersistedJobCampaignData> {
@@ -1312,17 +1326,7 @@ export async function loadPersistedJobCampaign(
         if (!parsed || !Array.isArray(parsed.jobs)) {
             return createDefaultJobCampaign();
         }
-        return {
-            ...parsed,
-            lastSearchQuery:
-                parsed.lastSearchQuery && !LEGACY_DEFAULT_QUERIES.has(parsed.lastSearchQuery)
-                    ? parsed.lastSearchQuery
-                    : '',
-            lastSearchLocation:
-                parsed.lastSearchLocation && !LEGACY_DEFAULT_LOCATIONS.has(parsed.lastSearchLocation)
-                    ? parsed.lastSearchLocation
-                    : '',
-        };
+        return parsed;
     } catch {
         return createDefaultJobCampaign();
     }

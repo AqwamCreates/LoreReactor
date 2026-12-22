@@ -12,6 +12,7 @@ import type {
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
 import { useEntitiesStore } from '../../hooks/useEntitiesStore';
+import { useUIStore } from '../../hooks/useUIStore';
 import { useToast } from '../../contexts/ToastContext';
 import { chatSessionCoordinator } from '../../services/ChatSessionCoordinator';
 import {
@@ -124,9 +125,9 @@ function formatScheduleBadge(schedule: JobScheduleType): string {
 }
 
 function formatTristateStatusLabel(val: tristateInteger): string {
-    if (val === 1) return '1 • Confirmed Yes';
-    if (val === -1) return '-1 • Confirmed No';
-    return '0 • Unknown';
+    if (val === 1) return 'Present';
+    if (val === -1) return 'Not-Present';
+    return 'Unknown';
 }
 
 export const JobBrowserView = React.memo(function JobBrowserView(props: ViewModeProps) {
@@ -142,13 +143,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         onPlayVoice,
         onNavigateToBranchSource,
         parentInteractionDataName,
-        isMultiplayerClient,
-        massDeleteId,
-        setMassDeleteId,
         onMassDeleteConfirm,
-        deleteMessage,
-        branchChat,
-        cloneChat,
+        canDelete,
         pendingFiles = [],
         setPendingFiles,
     } = props;
@@ -161,6 +157,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const selectedApiKeyContainer = useChatStore(
         s => s.selectedApplicationProgrammingInterfaceKeyContainer,
     );
+    const deleteMessage = useChatStore(s => s.deleteMessage);
+    const branchChat = useChatStore(s => s.branchChat);
+    const cloneChat = useChatStore(s => s.cloneChat);
+
+    const massDeleteId = useUIStore(s => s.massDeleteId);
+    const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
+
     const modals = useEntitiesStore(s => s.modals);
 
     const isLoading = useGenerationStore(s => s.isLoading);
@@ -243,7 +246,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     // Collapsible Speech Bubble State (Auto-Reopens on New Character Messages)
     const [isSpeechBubbleHidden, setIsSpeechBubbleHidden] = useState(false);
 
-    // Inline stage filter & Scout / Search state (Initialized EMPTY)
+    // General outside search filter & detailed inside Scout / Search state
     const [stageFilterQuery, setStageFilterQuery] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
     const [searchLocation, setSearchLocation] = useState('');
@@ -504,7 +507,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         return byTab.filter(m => {
             const confirmedChecks = BACKGROUND_CHECK_DEFINITIONS.filter(
                 def => m.job.backgroundChecks?.[def.key] === 1,
-            ).map(def => def.shortLabel);
+            ).map(def => `${def.shortLabel} ${def.label}`);
             const haystack = [
                 m.job.title,
                 m.job.organization,
@@ -748,7 +751,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         computedMatches.length,
     ]);
 
-    // Timeline Snapshot Deletion / Branching / Cloning Flags
+    // Timeline Snapshot Deletion / Branching / Cloning Flags (Aligned with MessageBubble.tsx & App.tsx)
     const isStemDisplayed = Boolean(
         displayedMessage &&
             interactionData?.parentMessageId &&
@@ -758,8 +761,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         displayedMessage && massDeleteId === displayedMessage.id,
     );
     const canDeleteDisplayed =
-        !isMultiplayerClient &&
-        !isLoading &&
+        canDelete &&
         Boolean(displayedMessage) &&
         !isStemDisplayed;
 
@@ -842,7 +844,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         [activeRecruiter, isPointOnCharacter, onAvatarClick],
     );
 
-    // ── Background Check Tristate Cycling (`0` -> `1` -> `-1` -> `0`) ──
+    // ── Background Check Tristate Cycling (`Unknown` -> `Present` -> `Not-Present` -> `Unknown`) ──
     const handleCycleJobBackgroundCheck = useCallback(
         (jobId: string, checkKey: BackgroundCheckCategory) => {
             if (!campaign) return;
@@ -1067,7 +1069,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 `- **Location & Classification**: 📍 ${match.job.location} • ${formatWorkArrangementBadge(match.job.workArrangement)} • ${formatTenureBadge(match.job.tenureType)} • ${formatScheduleBadge(match.job.scheduleType)}`,
                 `- **Current Match Score**: ${match.isAnalyzed && match.matchScore !== null ? `${match.matchScore}%` : '--%'}`,
                 confirmedChecksList.length > 0
-                    ? `- **Confirmed Background Checks**: ${confirmedChecksList.join(', ')}`
+                    ? `- **Present Background Checks**: ${confirmedChecksList.join(', ')}`
                     : '',
                 `- **Job Description**: ${match.job.description.slice(0, 900)}`,
                 match.job.organizationInfo ? `- **Organization Info**: ${match.job.organizationInfo.slice(0, 400)}` : '',
@@ -1366,7 +1368,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
             {/* ─── MAIN SPLIT STAGE: LEFT (RECRUITER SHOWCASE) + RIGHT (JOB BOARD) ─── */}
             <div className="jb-main-grid">
-                {/* ═══ LEFT STAGE: Top Pills + Timeline Snapshot Bar + Centered AI Recruiter Sprite + Speech Bubble + 4-Button Dock ═══ */}
+                {/* ═══ LEFT STAGE: Top Pills + Timeline Snapshot Bar + Centered AI Recruiter Sprite + Speech Bubble + 3-Button Dock ═══ */}
                 <div className="jb-left-showcase">
                     {/* Top-Left Non-Redundant Action Pills + Full Timeline Snapshot Bar */}
                     <div className="jb-top-left-pills">
@@ -1465,7 +1467,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         disabled={isLoading}
                                         onClick={() => {
                                             setFocusedMessageId(null);
-                                            branchChat(displayedMessage.id);
+                                            void branchChat(displayedMessage.id);
                                         }}
                                         title="Branch Workspace from this Turn (Jobs + Resumes + Characters + Messages)"
                                     >
@@ -1475,7 +1477,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         type="button"
                                         className="jb-step-btn"
                                         disabled={isLoading}
-                                        onClick={() => cloneChat(displayedMessage.id)}
+                                        onClick={() => {
+                                            setFocusedMessageId(null);
+                                            void cloneChat(displayedMessage.id);
+                                        }}
                                         title="Clone Workspace up to this Turn (Jobs + Resumes + Characters + Messages)"
                                     >
                                         ⑂
@@ -1484,7 +1489,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         <button
                                             type="button"
                                             className="jb-step-btn jb-step-danger"
-                                            onClick={() => deleteMessage(displayedMessage.id)}
+                                            onClick={() => void deleteMessage(displayedMessage.id)}
                                             title="Delete this Turn"
                                         >
                                             🗑
@@ -1634,7 +1639,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             </div>
                         </div>
 
-                        {/* Full-Width Schedule / Equipped Resume Strip Above the 4-Icon Dock */}
+                        {/* Full-Width Schedule / Equipped Resume Strip Above the 3-Button Dock */}
                         <div className="jb-schedule-banner">
                             {activeResumeFile ? (
                                 <span>
@@ -1650,16 +1655,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         </div>
                     </div>
 
-                    {/* Bottom-Left Slanted 4-Button Dock (Scout Jobs | Resume | Skill Overlap | Mock Interview) */}
+                    {/* Bottom-Left Slanted 3-Button Dock (Resume | Skill Overlap | Mock Interview) */}
                     <div className="jb-bottom-dock">
-                        <button
-                            type="button"
-                            className={`jb-dock-btn ${activeModal === 'scout' ? 'active' : ''}`}
-                            onClick={() => setActiveModal('scout')}
-                        >
-                            <span className="jb-dock-icon">🔍</span>
-                            <span className="jb-dock-label">Scout Jobs</span>
-                        </button>
                         <button
                             type="button"
                             className={`jb-dock-btn ${activeModal === 'resume' ? 'active' : ''}`}
@@ -1687,13 +1684,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     </div>
                 </div>
 
-                {/* ═══ RIGHT STAGE: Inline Search Bar + Slanted-Tab Job List Panel ═══ */}
+                {/* ═══ RIGHT STAGE: Single General Search Bar + Slanted-Tab Job List Panel ═══ */}
                 <div className="jb-right-job-panel">
-                    {/* Inline Search & Quick-Scout Header Bar (Includes Role Query + Geographic Location) */}
+                    {/* Single Outside General Search Bar + Action Buttons (Detailed Search Inputs Live Inside Scout Modal) */}
                     <div className="jb-job-search-bar">
                         <div
                             className="jb-search-input-wrap"
-                            title="Filter displayed job stages by title, organization, location, arrangement, tenure, schedule, or skill"
+                            title="General search across displayed job stages (title, organization, location, arrangement, tenure, schedule, skills, or background checks)"
                         >
                             <span className="jb-search-icon">🔎</span>
                             <input
@@ -1702,14 +1699,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 value={stageFilterQuery}
                                 onChange={e => setStageFilterQuery(e.target.value)}
                                 onKeyDown={e => e.stopPropagation()}
-                                placeholder="Filter stages (title, org, location, hybrid, contract)..."
+                                placeholder="Search stages (title, org, location, hybrid, contract, skills)..."
                             />
                             {stageFilterQuery && (
                                 <button
                                     type="button"
                                     className="jb-search-clear"
                                     onClick={() => setStageFilterQuery('')}
-                                    title="Clear filter"
+                                    title="Clear search"
                                 >
                                     ×
                                 </button>
@@ -1717,42 +1714,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         </div>
 
                         <div className="jb-quick-scout-wrap">
-                            <input
-                                type="text"
-                                className="jb-quick-scout-input"
-                                value={searchQuery}
-                                onChange={e => setSearchQuery(e.target.value)}
-                                onKeyDown={e => {
-                                    e.stopPropagation();
-                                    if (e.key === 'Enter' && !isScouting) {
-                                        e.preventDefault();
-                                        void handleRunApiScout();
-                                    }
-                                }}
-                                placeholder="Role / stack (e.g. ML Engineer)..."
-                                title="Target role/stack for JSearch & Google Jobs"
-                            />
-                            <input
-                                type="text"
-                                className="jb-quick-scout-input"
-                                value={searchLocation}
-                                onChange={e => setSearchLocation(e.target.value)}
-                                onKeyDown={e => {
-                                    e.stopPropagation();
-                                    if (e.key === 'Enter' && !isScouting) {
-                                        e.preventDefault();
-                                        void handleRunApiScout();
-                                    }
-                                }}
-                                placeholder="📍 Location (e.g. Kuala Lumpur)..."
-                                title="Target geographic location for JSearch & Google Jobs"
-                            />
                             <button
                                 type="button"
                                 className="jb-quick-scout-btn"
                                 disabled={isScouting}
-                                onClick={() => void handleRunApiScout()}
-                                title="Fetch live jobs from JSearch / Google Jobs"
+                                onClick={() => setActiveModal('scout')}
+                                title="Open detailed Job Scout Radar (Role, Location, Arrangement, Tenure, Schedule & API filters)"
                             >
                                 {isScouting ? '⏳' : '🛰️ Scout'}
                             </button>
@@ -1879,7 +1846,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             {confirmedYesCheckCount > 0 && (
                                                 <span
                                                     className="jb-stage-mock-tag"
-                                                    title="Confirmed Background Checks required for this stage"
+                                                    title="Present Background Checks required for this stage"
                                                 >
                                                     ⚖️ {confirmedYesCheckCount} Check{confirmedYesCheckCount > 1 ? 's' : ''}
                                                 </span>
@@ -1967,7 +1934,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ) : (
                                         <>
                                             {activeTab === 'scouted' &&
-                                                'No scouted jobs in this tab. Use the search bar above or click "🔍 Scout Jobs" to summon new listings!'}
+                                                'No scouted jobs in this tab. Click "🛰️ Scout" in the top bar to summon new listings!'}
                                             {activeTab === 'suggested' &&
                                                 'No Suggested jobs yet. Analyze stages or ask your AI Recruiter to evaluate a stage!'}
                                             {activeTab === 'applied' &&
@@ -1993,7 +1960,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     >
                                         {activeTab === 'applied'
                                             ? '📊 View Skill Overlap'
-                                            : '🔍 Scout New Jobs'}
+                                            : '🛰️ Scout New Jobs'}
                                     </button>
                                 )}
                             </div>
@@ -2047,10 +2014,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 </div>
                                 <div className="jb-briefing-card">
                                     <span className="jb-section-title">
-                                        3. ⚖️ Background Check Intelligence (Tristate: 1 / 0 / -1)
+                                        3. ⚖️ Background Check Intelligence (Present / Unknown / Not-Present)
                                     </span>
                                     <p style={{ fontSize: '0.8rem', lineHeight: 1.55 }}>
-                                        Every job stage tracks 14 ordered background check categories using <code>tristateInteger</code>: <strong>1 (Confirmed Yes)</strong>, <strong>0 (Unknown)</strong>, and <strong>-1 (Confirmed No)</strong>. Click any check inside a Job Briefing to toggle its status!
+                                        Every job stage tracks 15 ordered background check categories (ordered from highest real-world likelihood to lowest): <strong>Present</strong>, <strong>Unknown</strong>, and <strong>Not-Present</strong>. Click any check inside a Job Briefing to toggle its status!
                                     </p>
                                 </div>
                                 <div className="jb-briefing-card">
@@ -2208,10 +2175,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     </div>
                                 </div>
 
-                                {/* Ordered Background Check Intelligence Panel (Tristate: 1 = Yes, 0 = Unknown, -1 = No) */}
+                                {/* Ordered Background Check Intelligence Panel (Present • Unknown • Not-Present) */}
                                 <div className="jb-briefing-card">
                                     <span className="jb-section-title">
-                                        🛡️ Background Check Intelligence (1 = Yes • 0 = Unknown • -1 = No)
+                                        🛡️ Background Check Intelligence
                                     </span>
                                     <div className="jb-bg-check-grid">
                                         {BACKGROUND_CHECK_DEFINITIONS.map((def, orderIdx) => {
@@ -2240,7 +2207,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                         {def.icon} {def.shortLabel}
                                                     </span>
                                                     <span className="jb-bg-check-state">
-                                                        {val === 1 ? 'Yes (1)' : val === -1 ? 'No (-1)' : 'Unknown (0)'}
+                                                        {formatTristateStatusLabel(val)}
                                                     </span>
                                                 </button>
                                             );
@@ -2322,7 +2289,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     </div>,
                 )}
 
-            {/* MODAL 2: SCOUT JOBS RADAR */}
+            {/* MODAL 2: SCOUT JOBS RADAR (Detailed Search Inputs Inside Modal) */}
             {activeModal === 'scout' &&
                 renderModalPortal(
                     <div className="modal-overlay" onClick={() => setActiveModal(null)}>
@@ -2633,11 +2600,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </div>
                                         <div className="editor-row-full">
                                             <label className="editor-label">
-                                                Background Checks (1 = Yes • 0 = Unknown • -1 = No)
+                                                Background Checks
                                             </label>
                                             <div className="jb-bg-check-grid">
-                                                {BACKGROUND_CHECK_DEFINITIONS.map(def => {
-                                                    const val = customBackgroundChecks[def.key] ?? 0;
+                                                {BACKGROUND_CHECK_DEFINITIONS.map((def, orderIdx) => {
+                                                    const val: tristateInteger =
+                                                        customBackgroundChecks[def.key] ?? 0;
                                                     const stateClass =
                                                         val === 1
                                                             ? 'is-yes'
@@ -2657,16 +2625,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                                     ),
                                                                 }))
                                                             }
+                                                            title={`${orderIdx + 1}. ${def.label}: ${def.description} (${formatTristateStatusLabel(val)})`}
                                                         >
                                                             <span>
                                                                 {def.icon} {def.shortLabel}
                                                             </span>
                                                             <span className="jb-bg-check-state">
-                                                                {val === 1
-                                                                    ? 'Yes (1)'
-                                                                    : val === -1
-                                                                      ? 'No (-1)'
-                                                                      : 'Unknown (0)'}
+                                                                {formatTristateStatusLabel(val)}
                                                             </span>
                                                         </button>
                                                     );
