@@ -223,7 +223,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const isLoading = useGenerationStore(s => s.isLoading);
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
-    const streamingText = useGenerationStore(s => s.streamingText);
     const stopGeneration = useGenerationStore(s => s.stopGeneration);
 
     // ── Timeline Snapshot Playhead Resolution ──────────────────────────
@@ -293,7 +292,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [activeModal, setActiveModal] = useState<ActiveOverlayModal>(null);
     const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
     const [selectedRecruiterKey, setSelectedRecruiterKey] = useState<string | null>(null);
-    const [justClearedJobId, setJustClearedJobId] = useState<string | null>(null);
     const [isAnalyzingJobId, setIsAnalyzingJobId] = useState<string | null>(null);
     const [isBatchAnalyzing, setIsBatchAnalyzing] = useState(false);
 
@@ -356,7 +354,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             setActiveModal(null);
             setSelectedJobId(null);
             setSelectedRecruiterKey(null);
-            setJustClearedJobId(null);
             setIsAnalyzingJobId(null);
             setIsBatchAnalyzing(false);
             setIsSpeechBubbleHidden(false);
@@ -799,7 +796,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         ) as TextMessage | undefined;
     }, [displayMessages, currentIndex, protagonistId]);
 
-    // Auto-open the speech bubble whenever a new message arrives from another character or streaming begins
+    // Auto-open the speech bubble when a completed message arrives from another character
     const prevRecruiterMsgIdRef = useRef<string | undefined>(lastRecruiterMessage?.id);
     useEffect(() => {
         const currentMsgId = lastRecruiterMessage?.id;
@@ -808,17 +805,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             setIsSpeechBubbleHidden(false);
         }
     }, [lastRecruiterMessage?.id]);
-
-    useEffect(() => {
-        if (
-            !isViewingPastSnapshot &&
-            isLoading &&
-            streamingCharacter &&
-            streamingCharacter.id !== protagonistId
-        ) {
-            setIsSpeechBubbleHidden(false);
-        }
-    }, [isViewingPastSnapshot, isLoading, streamingCharacter, protagonistId]);
 
     const activeRecruiter = useMemo(() => {
         if (!recruiters.length) return null;
@@ -879,13 +865,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     }, [selectedJobMatch?.job.characterVerdicts, activeRecruiter?.character.id, interactionData?.participants]);
 
     const speechBubbleText = useMemo(() => {
-        if (!isViewingPastSnapshot && isLoading && streamingText) {
-            return compileMessageDisplayText(
-                streamingText,
-                streamingCharacter ?? activeRecruiter?.character,
-                undefined,
-                activeRecruiter?.timelineId,
-            );
+        if (!isViewingPastSnapshot && isLoading) {
+            return '';
         }
         if (compiledMsgText && compiledMsgText.trim()) {
             return compiledMsgText;
@@ -893,24 +874,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         if (compiledActiveRecruiterVerdict && compiledActiveRecruiterVerdict.trim()) {
             return compiledActiveRecruiterVerdict;
         }
-        if (!activeResumeFile) {
-            return 'Sensei! Upload or drop your resume (PDF, Word, or Markdown) in [Resume] below, or talk with me and analyze any job to compute your match!';
-        }
-        return `Is there a job you'd like to tackle, Sensei? You have ${tabCounts.suggested} Suggested roles and ${analyzedJobsCount}/${computedMatches.length} jobs analyzed!`;
+        return '';
     }, [
         isViewingPastSnapshot,
         isLoading,
-        streamingText,
-        streamingCharacter,
-        activeRecruiter?.character,
-        activeRecruiter?.timelineId,
         compiledMsgText,
         compiledActiveRecruiterVerdict,
-        activeResumeFile,
-        tabCounts.suggested,
-        analyzedJobsCount,
-        computedMatches.length,
     ]);
+
+    const hasSpeechBubbleContent = !isLoading && Boolean(speechBubbleText && speechBubbleText.trim());
 
     // Timeline Snapshot Deletion / Branching / Cloning Flags (Aligned with MessageBubble.tsx & App.tsx)
     const isStemDisplayed = Boolean(
@@ -1156,10 +1128,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 ...campaign,
                 jobs: updatedJobs,
             });
-            if (targetTab === 'applied') {
-                setJustClearedJobId(jobId);
-                setTimeout(() => setJustClearedJobId(null), 1800);
-            }
         },
         [campaign, persistCampaign],
     );
@@ -1341,7 +1309,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 window.open(match.job.applyUrl, '_blank', 'noopener,noreferrer');
             }
             handleMoveJobToTab(match.job.id, 'applied');
-            addToast(`Job Cleared! Marked "${match.job.title}" at ${match.job.organization} as Applied!`, 'success');
+            addToast(`Marked "${match.job.title}" at ${match.job.organization} as Applied!`, 'success');
         },
         [handleMoveJobToTab, addToast],
     );
@@ -1748,80 +1716,82 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     </div>
                                 </div>
 
-                                {/* Speech Bubble (1/10 Character Overlap + Hideable + Auto-Reopens on New Message) */}
-                                {!isSpeechBubbleHidden ? (
-                                    <div className="jb-speech-bubble">
-                                        <div className="jb-speech-bubble-header">
-                                            <span className="jb-speech-speaker">
-                                                {activeRecruiter?.name || 'AI Recruiter'}
-                                            </span>
-                                            <div className="jb-speech-actions">
-                                                {isLoading ? (
+                                {/* Speech Bubble (Only shown when not generating and actual message content exists) */}
+                                {hasSpeechBubbleContent && (
+                                    !isSpeechBubbleHidden ? (
+                                        <div className="jb-speech-bubble">
+                                            <div className="jb-speech-bubble-header">
+                                                <span className="jb-speech-speaker">
+                                                    {activeRecruiter?.name || 'AI Recruiter'}
+                                                </span>
+                                                <div className="jb-speech-actions">
+                                                    {isLoading ? (
+                                                        <button
+                                                            type="button"
+                                                            className="jb-speech-btn jb-speech-btn-stop"
+                                                            onClick={stopGeneration}
+                                                            title="Stop generation"
+                                                        >
+                                                            ⏹
+                                                        </button>
+                                                    ) : (
+                                                        <>
+                                                            {lastRecruiterMessage && onPlayVoice && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="jb-speech-btn"
+                                                                    onClick={() =>
+                                                                        onPlayVoice(
+                                                                            lastRecruiterMessage.text,
+                                                                            lastRecruiterMessage.character,
+                                                                        )
+                                                                    }
+                                                                    title="Play Recruiter Voice"
+                                                                >
+                                                                    🔊
+                                                                </button>
+                                                            )}
+                                                            {lastRecruiterMessage && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="jb-speech-btn"
+                                                                    onClick={() =>
+                                                                        onRegenerateFromMessage(
+                                                                            lastRecruiterMessage.id,
+                                                                            interactionData?.protagonistIds || [],
+                                                                        )
+                                                                    }
+                                                                    title="Regenerate Recruiter Advice"
+                                                                >
+                                                                    ↻
+                                                                </button>
+                                                            )}
+                                                        </>
+                                                    )}
                                                     <button
                                                         type="button"
-                                                        className="jb-speech-btn jb-speech-btn-stop"
-                                                        onClick={stopGeneration}
-                                                        title="Stop generation"
+                                                        className="jb-speech-btn"
+                                                        onClick={() => setIsSpeechBubbleHidden(true)}
+                                                        title="Hide dialogue bubble (automatically re-opens when a new message arrives)"
                                                     >
-                                                        ⏹
+                                                        ✕
                                                     </button>
-                                                ) : (
-                                                    <>
-                                                        {lastRecruiterMessage && onPlayVoice && (
-                                                            <button
-                                                                type="button"
-                                                                className="jb-speech-btn"
-                                                                onClick={() =>
-                                                                    onPlayVoice(
-                                                                        lastRecruiterMessage.text,
-                                                                        lastRecruiterMessage.character,
-                                                                    )
-                                                                }
-                                                                title="Play Recruiter Voice"
-                                                            >
-                                                                🔊
-                                                            </button>
-                                                        )}
-                                                        {lastRecruiterMessage && (
-                                                            <button
-                                                                type="button"
-                                                                className="jb-speech-btn"
-                                                                onClick={() =>
-                                                                    onRegenerateFromMessage(
-                                                                        lastRecruiterMessage.id,
-                                                                        interactionData?.protagonistIds || [],
-                                                                    )
-                                                                }
-                                                                title="Regenerate Recruiter Advice"
-                                                            >
-                                                                ↻
-                                                            </button>
-                                                        )}
-                                                    </>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    className="jb-speech-btn"
-                                                    onClick={() => setIsSpeechBubbleHidden(true)}
-                                                    title="Hide dialogue bubble (automatically re-opens when a new message arrives)"
-                                                >
-                                                    ✕
-                                                </button>
+                                                </div>
+                                            </div>
+                                            <div className="jb-speech-bubble-body message-text">
+                                                {formatDisplayMessageText(speechBubbleText)}
                                             </div>
                                         </div>
-                                        <div className="jb-speech-bubble-body message-text">
-                                            {formatDisplayMessageText(speechBubbleText)}
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        className="jb-speech-reopen-pill"
-                                        onClick={() => setIsSpeechBubbleHidden(false)}
-                                        title={`Show ${activeRecruiter?.name || 'AI Recruiter'}'s dialogue bubble`}
-                                    >
-                                        <span>💬</span>
-                                    </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className="jb-speech-reopen-pill"
+                                            onClick={() => setIsSpeechBubbleHidden(false)}
+                                            title={`Show ${activeRecruiter?.name || 'AI Recruiter'}'s dialogue bubble`}
+                                        >
+                                            <span>💬</span>
+                                        </button>
+                                    )
                                 )}
                             </div>
                         </div>
@@ -1969,8 +1939,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         {filteredMatchesForTab.map((match, idx) => {
                             const jobNumber = String(idx + 1).padStart(2, '0');
                             const { job, isAnalyzed, matchScore, matchedSkills, missingSkills, isLockedJob } = match;
-                            const isCleared = job.status === 'applied';
-                            const isJustCleared = justClearedJobId === job.id;
                             const hasCurrentRecruiterVerdict = Boolean(
                                 activeRecruiter && job.characterVerdicts?.[activeRecruiter.character.id],
                             );
@@ -1987,10 +1955,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             return (
                                 <div
                                     key={job.id}
-                                    className={`jb-job-card ${isLockedJob ? 'is-locked' : ''} ${
-                                        isCleared ? 'is-cleared' : ''
-                                    } ${isJustCleared ? 'just-cleared-anim' : ''}`}
-                                    onClick={() => handleUnlockOrEnterJob(match)}
+                                    className={`jb-job-card ${isLockedJob ? 'is-locked' : ''}`}
                                 >
                                     {/* Left Job Number Block */}
                                     <div className="jb-job-num-col">
@@ -2079,35 +2044,23 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         )}
                                     </div>
 
-                                    {/* Right Slanted Action Button (Enter / 🔒 Lock / CLEAR!) */}
-                                    <div
-                                        className="jb-job-action-col"
-                                        onClick={e => {
-                                            e.stopPropagation();
-                                            handleUnlockOrEnterJob(match);
-                                        }}
-                                    >
+                                    {/* Right Slanted Action Button (Strictly only this button opens the Job Briefing) */}
+                                    <div className="jb-job-action-col">
                                         {isLockedJob ? (
                                             <button
                                                 type="button"
                                                 className="jb-enter-btn locked"
+                                                onClick={() => handleUnlockOrEnterJob(match)}
                                                 title="Low Match (<50%) — Click to unlock and inspect job!"
                                             >
                                                 <span className="jb-enter-btn-bg">Enter</span>
                                                 <span className="jb-lock-overlay">🔒</span>
                                             </button>
-                                        ) : isCleared ? (
-                                            <button
-                                                type="button"
-                                                className="jb-enter-btn cleared"
-                                                title="Job Applied / Cleared! Click to view dossier."
-                                            >
-                                                <span>CLEAR!</span>
-                                            </button>
                                         ) : (
                                             <button
                                                 type="button"
                                                 className="jb-enter-btn"
+                                                onClick={() => handleUnlockOrEnterJob(match)}
                                                 title="Enter Job Briefing"
                                             >
                                                 <span>Enter</span>

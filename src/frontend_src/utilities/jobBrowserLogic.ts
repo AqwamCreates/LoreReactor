@@ -825,7 +825,7 @@ async function inflateRawBytes(
     try {
         const ds = new DecompressionStream(format);
         const writer = ds.writable.getWriter();
-        void writer.write(compressed).catch(() => {});
+        void writer.write(compressed as unknown as BufferSource).catch(() => {});
         void writer.close().catch(() => {});
         const response = new Response(ds.readable);
         const ab = await response.arrayBuffer();
