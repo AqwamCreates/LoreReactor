@@ -49,6 +49,7 @@ export type BackgroundCheckCategory =
     | 'employmentCheck'
     | 'educationCheck'
     | 'referenceCheck'
+    | 'licenseCheck'
     | 'drugCheck'
     | 'healthCheck'
     | 'socialMediaCheck'
@@ -125,7 +126,7 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
         label: 'Degree & Academic Check',
         shortLabel: 'Degree Check',
         icon: '🎓',
-        description: 'Verification of university degrees, transcripts, diplomas, and professional certifications.',
+        description: 'Verification of university degrees, academic transcripts, and school diplomas.',
         positivePatterns: [
             /\bdegree verification\b/i,
             /\beducation(?:al)? check\b/i,
@@ -147,6 +148,25 @@ export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] 
             /\bsupervisor reference(?:s)?\b/i,
         ],
         negativePatterns: [/\bno references required\b/i],
+    },
+    {
+        key: 'licenseCheck',
+        label: 'Professional License & Certification Check',
+        shortLabel: 'License Check',
+        icon: '📜',
+        description: 'Verification of professional, trade, medical, tactical, or practitioner licenses and regulatory certifications.',
+        positivePatterns: [
+            /\blicense(?:d| check| verification)?\b/i,
+            /\blicensing exam(?:ination)?\b/i,
+            /\bprofessional certification(?:s)?\b/i,
+            /\bpractitioner license\b/i,
+            /\bcertified\b/i,
+        ],
+        negativePatterns: [
+            /\bunlicensed\b/i,
+            /\bno license required\b/i,
+            /\blicense not required\b/i,
+        ],
     },
     {
         key: 'drugCheck',
@@ -307,6 +327,7 @@ export function createDefaultBackgroundChecks(
         employmentCheck: overrides?.employmentCheck ?? 0,
         educationCheck: overrides?.educationCheck ?? 0,
         referenceCheck: overrides?.referenceCheck ?? 0,
+        licenseCheck: overrides?.licenseCheck ?? 0,
         drugCheck: overrides?.drugCheck ?? 0,
         healthCheck: overrides?.healthCheck ?? 0,
         socialMediaCheck: overrides?.socialMediaCheck ?? 0,
@@ -547,11 +568,9 @@ export function parseCompensationAndWorkDetails(
     let compensationAmount: string | undefined;
     let compensationCurrency: string | undefined;
 
-    // 1. Leading currency code or symbol: e.g. "USD 120,000 – 150,000", "$120K–$150K", "RM 12,000"
     const leadingCurrencyMatch = compPart.match(
         /^([A-Za-z]{2,10}|\$|€|£|¥|₩|₹|₽|₺|₫|฿|₴|₦|₱)\s*([0-9][0-9,.\s–—\-KkMmBb+]*)$/,
     );
-    // 2. Trailing currency name or code: e.g. "250,000 T-Creds", "500 Gold Coins", "140,000 USD"
     const trailingCurrencyMatch = !leadingCurrencyMatch
         ? compPart.match(/^([0-9][0-9,.\s–—\-KkMmBb+]*?)\s+([A-Za-z$€£¥₩₹][A-Za-z0-9\s\-']*)$/)
         : null;

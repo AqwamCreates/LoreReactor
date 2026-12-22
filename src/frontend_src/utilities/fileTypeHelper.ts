@@ -1,26 +1,15 @@
 // src/frontend_src/utilities/fileTypeHelper.ts
 
-export type AcceptedFileCategory =
-    | 'image'
-    | 'audio'
-    | 'video'
-    | 'json'
-    | 'lorepack'
-    | 'zip'
-    | 'text'
-    | 'code'
-    | `.${string}`;
-
 export const IMAGE_EXTENSIONS = [
-    '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.avif',
+    '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.avif', '.apng', '.jfif',
 ] as const;
 
 export const AUDIO_EXTENSIONS = [
-    '.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac', '.opus',
+    '.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac', '.opus', '.oga', '.weba',
 ] as const;
 
 export const VIDEO_EXTENSIONS = [
-    '.mp4', '.webm', '.mov', '.mkv', '.avi',
+    '.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.ogv',
 ] as const;
 
 export const JSON_EXTENSIONS = [
@@ -30,6 +19,7 @@ export const JSON_EXTENSIONS = [
 export const TEXT_EXTENSIONS = [
     '.txt', '.md', '.markdown', '.csv', '.tsv', '.log',
     '.ini', '.cfg', '.conf', '.env', '.yaml', '.yml', '.toml', '.xml',
+    '.rst', '.tex',
 ] as const;
 
 export const CODE_EXTENSIONS = [
@@ -40,6 +30,52 @@ export const CODE_EXTENSIONS = [
     '.html', '.htm', '.css', '.scss', '.sass', '.less',
     '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd',
     '.sql', '.graphql', '.gql', '.vue', '.svelte', '.wgsl', '.glsl', '.hlsl',
+    '.php', '.rb', '.dart', '.scala', '.pl', '.r', '.zig', '.ex', '.exs', '.astro',
+    '.vert', '.frag', '.json5', '.jsonc',
+] as const;
+
+export const DOCUMENT_EXTENSIONS = [
+    '.pdf', '.doc', '.docx', '.docm', '.dotx', '.odt', '.rtf', '.pages',
+] as const;
+
+export const SPREADSHEET_EXTENSIONS = [
+    '.xls', '.xlsx', '.xlsm', '.xlsb', '.ods', '.numbers', '.csv', '.tsv',
+] as const;
+
+export const PRESENTATION_EXTENSIONS = [
+    '.ppt', '.pptx', '.pptm', '.pps', '.ppsx', '.odp', '.key',
+] as const;
+
+export const EBOOK_EXTENSIONS = [
+    '.epub', '.mobi', '.azw', '.azw3', '.fb2',
+] as const;
+
+export const SUBTITLE_EXTENSIONS = [
+    '.srt', '.vtt', '.ass', '.ssa', '.sbv', '.lrc',
+] as const;
+
+export const FONT_EXTENSIONS = [
+    '.ttf', '.otf', '.ttc', '.woff', '.woff2', '.eot',
+] as const;
+
+export const MODEL_3D_EXTENSIONS = [
+    '.glb', '.gltf', '.vrm', '.obj', '.fbx', '.stl', '.dae', '.ply', '.usdz', '.blend',
+] as const;
+
+export const DESIGN_EXTENSIONS = [
+    '.psd', '.psb', '.ai', '.xd', '.fig', '.sketch', '.kra', '.clip', '.xcf', '.aseprite',
+] as const;
+
+export const ARCHIVE_EXTENSIONS = [
+    '.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.xz', '.zst',
+] as const;
+
+export const CONFIG_EXTENSIONS = [
+    '.ini', '.cfg', '.conf', '.env', '.yaml', '.yml', '.toml', '.xml',
+] as const;
+
+export const DATABASE_EXTENSIONS = [
+    '.db', '.sqlite', '.sqlite3',
 ] as const;
 
 export const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
@@ -53,6 +89,12 @@ export const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
     svg: 'image/svg+xml',
     ico: 'image/x-icon',
     avif: 'image/avif',
+    apng: 'image/apng',
+    jfif: 'image/jpeg',
+    tif: 'image/tiff',
+    tiff: 'image/tiff',
+    heic: 'image/heic',
+    heif: 'image/heif',
 
     // Audio
     mp3: 'audio/mpeg',
@@ -62,6 +104,8 @@ export const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
     m4a: 'audio/mp4',
     aac: 'audio/aac',
     opus: 'audio/opus',
+    oga: 'audio/ogg',
+    weba: 'audio/webm',
 
     // Video
     mp4: 'video/mp4',
@@ -69,11 +113,99 @@ export const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
     mov: 'video/quicktime',
     mkv: 'video/x-matroska',
     avi: 'video/x-msvideo',
+    m4v: 'video/mp4',
+    ogv: 'video/ogg',
 
-    // Archives & Documents
+    // Documents
     pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    docm: 'application/vnd.ms-word.document.macroenabled.12',
+    dotx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+    odt: 'application/vnd.oasis.opendocument.text',
+    rtf: 'application/rtf',
+    pages: 'application/vnd.apple.pages',
+
+    // Spreadsheets
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xlsm: 'application/vnd.ms-excel.sheet.macroenabled.12',
+    xlsb: 'application/vnd.ms-excel.sheet.binary.macroenabled.12',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    numbers: 'application/vnd.apple.numbers',
+
+    // Presentations
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    pptm: 'application/vnd.ms-powerpoint.presentation.macroenabled.12',
+    pps: 'application/vnd.ms-powerpoint',
+    ppsx: 'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+    odp: 'application/vnd.oasis.opendocument.presentation',
+    key: 'application/vnd.apple.keynote',
+
+    // E-books
+    epub: 'application/epub+zip',
+    mobi: 'application/x-mobipocket-ebook',
+    azw: 'application/vnd.amazon.ebook',
+    azw3: 'application/vnd.amazon.ebook',
+    fb2: 'application/x-fictionbook+xml',
+
+    // Subtitles & lyrics
+    srt: 'application/x-subrip',
+    vtt: 'text/vtt',
+    ass: 'text/x-ssa',
+    ssa: 'text/x-ssa',
+    sbv: 'text/plain',
+    lrc: 'text/plain',
+
+    // Fonts
+    ttf: 'font/ttf',
+    otf: 'font/otf',
+    ttc: 'font/collection',
+    woff: 'font/woff',
+    woff2: 'font/woff2',
+    eot: 'application/vnd.ms-fontobject',
+
+    // 3D models
+    glb: 'model/gltf-binary',
+    gltf: 'model/gltf+json',
+    vrm: 'model/gltf-binary',
+    obj: 'model/obj',
+    fbx: 'application/octet-stream',
+    stl: 'model/stl',
+    dae: 'model/vnd.collada+xml',
+    ply: 'application/octet-stream',
+    usdz: 'model/vnd.usdz+zip',
+    blend: 'application/x-blender',
+
+    // Design sources (psd deliberately avoids an image/* type)
+    psd: 'application/x-photoshop',
+    psb: 'application/x-photoshop',
+    ai: 'application/postscript',
+    xd: 'application/octet-stream',
+    fig: 'application/octet-stream',
+    sketch: 'application/octet-stream',
+    kra: 'application/x-krita',
+    clip: 'application/octet-stream',
+    xcf: 'application/x-xcf',
+    aseprite: 'application/octet-stream',
+
+    // Archives
     zip: 'application/zip',
     lorepack: 'application/zip',
+    rar: 'application/vnd.rar',
+    '7z': 'application/x-7z-compressed',
+    tar: 'application/x-tar',
+    gz: 'application/gzip',
+    tgz: 'application/gzip',
+    bz2: 'application/x-bzip2',
+    xz: 'application/x-xz',
+    zst: 'application/zstd',
+
+    // Databases
+    db: 'application/octet-stream',
+    sqlite: 'application/vnd.sqlite3',
+    sqlite3: 'application/vnd.sqlite3',
 
     // Data & Config (Text)
     txt: 'text/plain',
@@ -92,6 +224,8 @@ export const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
     xml: 'application/xml',
     json: 'application/json',
     jsonl: 'application/jsonl',
+    rst: 'text/x-rst',
+    tex: 'application/x-tex',
 
     // Code
     ts: 'application/typescript',
@@ -137,6 +271,20 @@ export const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
     wgsl: 'text/wgsl',
     glsl: 'text/plain',
     hlsl: 'text/plain',
+    php: 'application/x-httpd-php',
+    rb: 'text/x-ruby',
+    dart: 'text/x-dart',
+    scala: 'text/x-scala',
+    pl: 'text/x-perl',
+    r: 'text/x-r',
+    zig: 'text/plain',
+    ex: 'text/plain',
+    exs: 'text/plain',
+    astro: 'text/plain',
+    vert: 'text/plain',
+    frag: 'text/plain',
+    json5: 'application/json5',
+    jsonc: 'text/plain',
 };
 
 export const MIME_TO_EXTENSION: Readonly<Record<string, string>> = {
@@ -198,6 +346,77 @@ export const MIME_TO_EXTENSION: Readonly<Record<string, string>> = {
     'application/pdf': 'pdf',
     'application/zip': 'zip',
     'application/x-zip-compressed': 'zip',
+    'image/apng': 'apng',
+    'image/tiff': 'tiff',
+    'image/heic': 'heic',
+    'image/heif': 'heif',
+    'audio/webm': 'weba',
+    'video/ogg': 'ogv',
+    'video/x-matroska': 'mkv',
+    'video/x-msvideo': 'avi',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.template': 'dotx',
+    'application/vnd.ms-word.document.macroenabled.12': 'docm',
+    'application/vnd.oasis.opendocument.text': 'odt',
+    'application/rtf': 'rtf',
+    'text/rtf': 'rtf',
+    'application/vnd.apple.pages': 'pages',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsm',
+    'application/vnd.ms-excel.sheet.binary.macroenabled.12': 'xlsb',
+    'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+    'application/vnd.apple.numbers': 'numbers',
+    'application/vnd.ms-powerpoint': 'ppt',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+    'application/vnd.openxmlformats-officedocument.presentationml.slideshow': 'ppsx',
+    'application/vnd.ms-powerpoint.presentation.macroenabled.12': 'pptm',
+    'application/vnd.oasis.opendocument.presentation': 'odp',
+    'application/vnd.apple.keynote': 'key',
+    'application/epub+zip': 'epub',
+    'application/x-mobipocket-ebook': 'mobi',
+    'application/vnd.amazon.ebook': 'azw',
+    'application/x-fictionbook+xml': 'fb2',
+    'application/x-subrip': 'srt',
+    'text/vtt': 'vtt',
+    'text/x-ssa': 'ass',
+    'font/ttf': 'ttf',
+    'font/otf': 'otf',
+    'font/collection': 'ttc',
+    'font/woff': 'woff',
+    'font/woff2': 'woff2',
+    'application/vnd.ms-fontobject': 'eot',
+    'model/gltf-binary': 'glb',
+    'model/gltf+json': 'gltf',
+    'model/obj': 'obj',
+    'model/stl': 'stl',
+    'model/vnd.collada+xml': 'dae',
+    'model/vnd.usdz+zip': 'usdz',
+    'application/x-photoshop': 'psd',
+    'image/vnd.adobe.photoshop': 'psd',
+    'application/postscript': 'ai',
+    'application/x-krita': 'kra',
+    'application/x-xcf': 'xcf',
+    'application/x-blender': 'blend',
+    'application/vnd.rar': 'rar',
+    'application/x-rar-compressed': 'rar',
+    'application/x-7z-compressed': '7z',
+    'application/x-tar': 'tar',
+    'application/gzip': 'gz',
+    'application/x-bzip2': 'bz2',
+    'application/x-xz': 'xz',
+    'application/zstd': 'zst',
+    'application/vnd.sqlite3': 'sqlite',
+    'text/x-rst': 'rst',
+    'application/x-tex': 'tex',
+    'application/x-httpd-php': 'php',
+    'text/x-ruby': 'rb',
+    'text/x-dart': 'dart',
+    'text/x-scala': 'scala',
+    'text/x-perl': 'pl',
+    'text/x-r': 'r',
+    'application/json5': 'json5',
 };
 
 export const TEXT_AND_CODE_MIME_TYPES: ReadonlySet<string> = new Set([
@@ -221,7 +440,7 @@ export const TEXT_AND_CODE_MIME_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 const ALL_TEXT_AND_CODE_EXTENSIONS: ReadonlySet<string> = new Set(
-    [...JSON_EXTENSIONS, ...TEXT_EXTENSIONS, ...CODE_EXTENSIONS].map(ext => ext.slice(1).toLowerCase())
+    [...JSON_EXTENSIONS, ...TEXT_EXTENSIONS, ...CODE_EXTENSIONS, ...SUBTITLE_EXTENSIONS].map(ext => ext.slice(1).toLowerCase())
 );
 
 export function getFileExtension(pathOrName: string): string {
@@ -242,6 +461,20 @@ export function hasFileExtension(pathOrName: string, extensions: readonly string
 export function inferMimeTypeFromPath(filePath: string, fallback = 'image/png'): string {
     const ext = getFileExtension(filePath);
     return EXTENSION_TO_MIME[ext] || fallback;
+}
+
+/**
+ * Like getFileExtension, but for real file names, where '#' and '?' are ordinary
+ * characters (e.g. "Episode #3.mp4"). Use getFileExtension for URLs.
+ */
+export function getFileNameExtension(fileName: string): string {
+    const base = fileName.split(/[\\/]/).pop() ?? '';
+    const lastDot = base.lastIndexOf('.');
+    return lastDot === -1 ? '' : base.slice(lastDot + 1).toLowerCase();
+}
+
+export function inferMimeTypeFromFileName(fileName: string, fallback = 'application/octet-stream'): string {
+    return EXTENSION_TO_MIME[getFileNameExtension(fileName)] || fallback;
 }
 
 export function inferExtensionFromMimeType(mimeType: string, fallback = 'bin'): string {
@@ -265,67 +498,201 @@ export function isTextOrCodeMimeOrPath(mimeType?: string, pathOrName?: string): 
     return false;
 }
 
+interface FileCategoryRule {
+    /** Matched against the end of the file name, case-insensitively. */
+    extensions: readonly string[];
+    /** Exact MIME types that also count. */
+    mimeTypes?: readonly string[];
+    /** MIME type prefixes that also count, e.g. 'image/'. */
+    mimePrefixes?: readonly string[];
+    /** File names with these extensions never count, whatever their MIME type says. */
+    excludeExtensions?: readonly string[];
+}
+
+/** To add a category, add one entry here. The types update automatically. */
+export const FILE_CATEGORY_RULES = {
+    image: {
+        extensions: IMAGE_EXTENSIONS,
+        mimePrefixes: ['image/'],
+        excludeExtensions: DESIGN_EXTENSIONS,
+    },
+    audio: { extensions: AUDIO_EXTENSIONS, mimePrefixes: ['audio/'] },
+    video: { extensions: VIDEO_EXTENSIONS, mimePrefixes: ['video/'] },
+    json: { extensions: JSON_EXTENSIONS, mimeTypes: ['application/json'] },
+    lorepack: { extensions: ['.lorepack'] },
+    zip: {
+        extensions: ['.zip'],
+        mimeTypes: ['application/zip', 'application/x-zip-compressed'],
+    },
+    text: {
+        extensions: TEXT_EXTENSIONS,
+        mimeTypes: [
+            'text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values',
+            'application/xml', 'text/xml', 'application/x-yaml', 'application/yaml',
+            'application/toml',
+        ],
+    },
+    code: {
+        extensions: CODE_EXTENSIONS,
+        mimeTypes: [
+            'application/javascript', 'text/javascript', 'application/typescript',
+            'text/typescript', 'text/tsx', 'text/jsx', 'application/x-python',
+            'text/x-python', 'application/sql', 'application/x-sh', 'text/html', 'text/css',
+        ],
+    },
+    document: {
+        extensions: DOCUMENT_EXTENSIONS,
+        mimeTypes: [
+            'application/pdf', 'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+            'application/vnd.oasis.opendocument.text', 'application/rtf', 'text/rtf',
+        ],
+    },
+    spreadsheet: {
+        extensions: SPREADSHEET_EXTENSIONS,
+        mimeTypes: [
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.oasis.opendocument.spreadsheet',
+            'text/csv', 'text/tab-separated-values',
+        ],
+    },
+    presentation: {
+        extensions: PRESENTATION_EXTENSIONS,
+        mimeTypes: [
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'application/vnd.oasis.opendocument.presentation',
+        ],
+    },
+    ebook: {
+        extensions: EBOOK_EXTENSIONS,
+        mimeTypes: ['application/epub+zip', 'application/x-mobipocket-ebook'],
+    },
+    subtitle: {
+        extensions: SUBTITLE_EXTENSIONS,
+        mimeTypes: ['text/vtt', 'application/x-subrip'],
+    },
+    font: { extensions: FONT_EXTENSIONS, mimePrefixes: ['font/'] },
+    model3d: { extensions: MODEL_3D_EXTENSIONS, mimePrefixes: ['model/'] },
+    design: { extensions: DESIGN_EXTENSIONS },
+    archive: {
+        extensions: ARCHIVE_EXTENSIONS,
+        mimeTypes: [
+            'application/zip', 'application/x-zip-compressed', 'application/vnd.rar',
+            'application/x-rar-compressed', 'application/x-7z-compressed',
+            'application/x-tar', 'application/gzip', 'application/x-bzip2',
+            'application/x-xz', 'application/zstd',
+        ],
+    },
+    config: { extensions: CONFIG_EXTENSIONS },
+    database: { extensions: DATABASE_EXTENSIONS, mimeTypes: ['application/vnd.sqlite3'] },
+} satisfies Record<string, FileCategoryRule>;
+
+export type FileCategory = keyof typeof FILE_CATEGORY_RULES;
+
+/** A named category, or a custom extension such as '.vrm'. */
+export type AcceptedFileCategory = FileCategory | `.${string}`;
+
+/** Matches against a real file name, so '#' and '?' are not treated as URL syntax. */
+function fileNameHasExtension(fileName: string, extensions: readonly string[]): boolean {
+    const lowerName = fileName.toLowerCase();
+    return extensions.some(ext => {
+        const normalizedExt = ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`;
+        return lowerName.endsWith(normalizedExt);
+    });
+}
+
+export function isFileInCategory(file: Pick<File, 'name' | 'type'>, category: FileCategory): boolean {
+    const rule: FileCategoryRule = FILE_CATEGORY_RULES[category];
+    if (rule.excludeExtensions && fileNameHasExtension(file.name, rule.excludeExtensions)) {
+        return false;
+    }
+    if (fileNameHasExtension(file.name, rule.extensions)) return true;
+
+    const mime = file.type.toLowerCase().split(';')[0].trim();
+    if (!mime) return false;
+    return Boolean(
+        rule.mimeTypes?.includes(mime) ||
+        rule.mimePrefixes?.some(prefix => mime.startsWith(prefix)),
+    );
+}
+
 export function isImageFile(file: Pick<File, 'name' | 'type'>): boolean {
-    return file.type.startsWith('image/') || hasFileExtension(file.name, IMAGE_EXTENSIONS);
+    return isFileInCategory(file, 'image');
 }
 
 export function isAudioFile(file: Pick<File, 'name' | 'type'>): boolean {
-    return file.type.startsWith('audio/') || hasFileExtension(file.name, AUDIO_EXTENSIONS);
+    return isFileInCategory(file, 'audio');
 }
 
 export function isVideoFile(file: Pick<File, 'name' | 'type'>): boolean {
-    return file.type.startsWith('video/') || hasFileExtension(file.name, VIDEO_EXTENSIONS);
+    return isFileInCategory(file, 'video');
 }
 
 export function isJsonFile(file: Pick<File, 'name' | 'type'>): boolean {
-    return file.type === 'application/json' || hasFileExtension(file.name, JSON_EXTENSIONS);
+    return isFileInCategory(file, 'json');
 }
 
 export function isLorePackFile(file: Pick<File, 'name' | 'type'>): boolean {
-    return hasFileExtension(file.name, ['.lorepack']);
+    return isFileInCategory(file, 'lorepack');
 }
 
 export function isZipFile(file: Pick<File, 'name' | 'type'>): boolean {
-    return (
-        file.type === 'application/zip' ||
-        file.type === 'application/x-zip-compressed' ||
-        hasFileExtension(file.name, ['.zip'])
-    );
+    return isFileInCategory(file, 'zip');
 }
 
 export function isTextFile(file: Pick<File, 'name' | 'type'>): boolean {
-    const cleanMime = file.type.toLowerCase().split(';')[0].trim();
-    return (
-        cleanMime === 'text/plain' ||
-        cleanMime === 'text/markdown' ||
-        cleanMime === 'text/csv' ||
-        cleanMime === 'text/tab-separated-values' ||
-        cleanMime === 'application/xml' ||
-        cleanMime === 'text/xml' ||
-        cleanMime === 'application/x-yaml' ||
-        cleanMime === 'application/yaml' ||
-        cleanMime === 'application/toml' ||
-        hasFileExtension(file.name, TEXT_EXTENSIONS)
-    );
+    return isFileInCategory(file, 'text');
 }
 
 export function isCodeFile(file: Pick<File, 'name' | 'type'>): boolean {
-    const cleanMime = file.type.toLowerCase().split(';')[0].trim();
-    return (
-        cleanMime === 'application/javascript' ||
-        cleanMime === 'text/javascript' ||
-        cleanMime === 'application/typescript' ||
-        cleanMime === 'text/typescript' ||
-        cleanMime === 'text/tsx' ||
-        cleanMime === 'text/jsx' ||
-        cleanMime === 'application/x-python' ||
-        cleanMime === 'text/x-python' ||
-        cleanMime === 'application/sql' ||
-        cleanMime === 'application/x-sh' ||
-        cleanMime === 'text/html' ||
-        cleanMime === 'text/css' ||
-        hasFileExtension(file.name, CODE_EXTENSIONS)
-    );
+    return isFileInCategory(file, 'code');
+}
+
+export function isDocumentFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'document');
+}
+
+export function isSpreadsheetFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'spreadsheet');
+}
+
+export function isPresentationFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'presentation');
+}
+
+export function isEbookFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'ebook');
+}
+
+export function isSubtitleFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'subtitle');
+}
+
+export function isFontFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'font');
+}
+
+export function isModel3dFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'model3d');
+}
+
+export function isDesignFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'design');
+}
+
+export function isArchiveFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'archive');
+}
+
+export function isConfigFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'config');
+}
+
+export function isDatabaseFile(file: Pick<File, 'name' | 'type'>): boolean {
+    return isFileInCategory(file, 'database');
 }
 
 export function filterFilesByAcceptedTypes(
@@ -336,18 +703,11 @@ export function filterFilesByAcceptedTypes(
         return [...files];
     }
 
-    const customExtensions = acceptedTypes.filter((t): t is `.${string}` => t.startsWith('.'));
-
-    return files.filter(f => {
-        if (acceptedTypes.includes('image') && isImageFile(f)) return true;
-        if (acceptedTypes.includes('audio') && isAudioFile(f)) return true;
-        if (acceptedTypes.includes('video') && isVideoFile(f)) return true;
-        if (acceptedTypes.includes('json') && isJsonFile(f)) return true;
-        if (acceptedTypes.includes('lorepack') && isLorePackFile(f)) return true;
-        if (acceptedTypes.includes('zip') && isZipFile(f)) return true;
-        if (acceptedTypes.includes('text') && isTextFile(f)) return true;
-        if (acceptedTypes.includes('code') && isCodeFile(f)) return true;
-        if (customExtensions.length > 0 && hasFileExtension(f.name, customExtensions)) return true;
-        return false;
-    });
+    return files.filter(file =>
+        acceptedTypes.some(type =>
+            type.startsWith('.')
+                ? fileNameHasExtension(file.name, [type])
+                : isFileInCategory(file, type as FileCategory),
+        ),
+    );
 }

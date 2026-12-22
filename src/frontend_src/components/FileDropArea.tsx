@@ -7,7 +7,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import {
     type AcceptedFileCategory,
     filterFilesByAcceptedTypes,
-    inferMimeTypeFromPath,
+    inferMimeTypeFromFileName,
 } from '../utilities/fileTypeHelper';
 
 export type { AcceptedFileCategory };
@@ -140,7 +140,9 @@ function matchFullPathForFile(
  */
 async function createFileFromTauriNativePath(fullOsPath: string): Promise<FileWithPath | null> {
     const fileName = fullOsPath.split(/[\\/]/).pop() || fullOsPath;
-    const mimeType = inferMimeTypeFromPath(fileName);
+    // '' rather than a default type, so unknown files aren't mislabelled and the
+    // fallbacks below can apply.
+    const mimeType = inferMimeTypeFromFileName(fileName, '');
 
     // Strategy 1: Tauri asset protocol via convertFileSrc
     try {
@@ -233,16 +235,34 @@ async function traverseFileSystemEntry(
     return [];
 }
 
-async function extractDroppedFilesWithFullPaths(dataTransfer: DataTransfer): Promise<FileWithPath[]> {
-    const rawFiles = Array.from(dataTransfer.files || []);
-    const dtPaths = extractFullPathsFromDataTransfer(dataTransfer);
-    const candidatePaths = [...dtPaths, ...recentNativeDropPaths];
-    const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
+interface DropSnapshot {
+    rawFiles: File[];
+    dtPaths: string[];
+    entries: any[];
+}
 
-    const entries = items
-        .filter((item) => item.kind === 'file' && typeof (item as any).webkitGetAsEntry === 'function')
-        .map((item) => (item as any).webkitGetAsEntry())
-        .filter(Boolean);
+/**
+ * Must be called synchronously inside the drop handler: the browser empties the
+ * DataTransfer (files, items and getData) as soon as the handler yields.
+ */
+function snapshotDataTransfer(dataTransfer: DataTransfer): DropSnapshot {
+    const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
+    return {
+        rawFiles: Array.from(dataTransfer.files || []),
+        dtPaths: extractFullPathsFromDataTransfer(dataTransfer),
+        entries: items
+            .filter((item) => item.kind === 'file' && typeof (item as any).webkitGetAsEntry === 'function')
+            .map((item) => (item as any).webkitGetAsEntry())
+            .filter(Boolean),
+    };
+}
+
+async function extractDroppedFilesWithFullPaths({
+    rawFiles,
+    dtPaths,
+    entries,
+}: DropSnapshot): Promise<FileWithPath[]> {
+    const candidatePaths = [...dtPaths, ...recentNativeDropPaths];
 
     if (entries.length > 0) {
         const hasDirectory = entries.some((e: any) => e.isDirectory);
@@ -478,10 +498,13 @@ export function FileDropArea({
 
         if (disabled || !isOsFileDrag(e)) return;
 
+        // Read the DataTransfer before any await, or it will be empty.
+        const snapshot = snapshotDataTransfer(e.dataTransfer);
+
         // Wait 15ms so Tauri's onDragDropEvent (if active alongside HTML5 drop) can populate recentNativeDropPaths
         await new Promise((r) => setTimeout(r, 15));
 
-        const rawFiles = await extractDroppedFilesWithFullPaths(e.dataTransfer);
+        const rawFiles = await extractDroppedFilesWithFullPaths(snapshot);
         recentNativeDropPaths = [];
         if (rawFiles.length === 0) return;
 
