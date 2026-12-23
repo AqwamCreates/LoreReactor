@@ -647,7 +647,7 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
 	* Anthropic's Sonnet 5.5 (Extra Effort): For the last mile coding and tasks that requires extremely high quality problem-solving.
 
- 	* Google's Gemini 4 Argon: For the middle-to-last mile coding tasks for high quality output despite slow throughput.
+ 	* Google's Gemini 4 Argon: For the middle-to-last mile coding tasks for high quality output despite slow throughput. Apparently, this model got taken away at 24 December 2026, presumably because I was using it excessively.
 
 	* Google's Gemini 4 Hydrogen (Extra Reasoning) and Flash (High Reasoning): For quick and simple tasks.
 
