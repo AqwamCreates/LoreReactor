@@ -1230,10 +1230,101 @@ export function findCandidateResumeFiles(
   );
 }
 
+const BACKEND_CLOUD_PROXY_URL =
+  typeof window !== 'undefined' &&
+  window.location.protocol.startsWith('http') &&
+  window.location.hostname
+    ? `${window.location.protocol}//${window.location.hostname}:8448/api/cloud/proxy`
+    : 'http://127.0.0.1:8448/api/cloud/proxy';
+
+const LOCATION_COUNTRY_ISO_RULES: ReadonlyArray<{ pattern: RegExp; iso: string }> = [
+  { pattern: /\b(?:malaysia|kuala lumpur|selangor|penang|johor|cyberjaya|putrajaya)\b/i, iso: 'my' },
+  { pattern: /\bsingapore\b/i, iso: 'sg' },
+  { pattern: /\b(?:united kingdom|england|scotland|wales|london|\buk\b)\b/i, iso: 'gb' },
+  { pattern: /\b(?:united states|usa|\bu\.s\.a?\b)\b/i, iso: 'us' },
+  { pattern: /\b(?:canada|toronto|vancouver|montreal)\b/i, iso: 'ca' },
+  { pattern: /\b(?:australia|sydney|melbourne|brisbane)\b/i, iso: 'au' },
+  { pattern: /\b(?:new zealand|auckland|wellington)\b/i, iso: 'nz' },
+  { pattern: /\b(?:germany|deutschland|berlin|munich|frankfurt)\b/i, iso: 'de' },
+  { pattern: /\b(?:france|paris)\b/i, iso: 'fr' },
+  { pattern: /\b(?:netherlands|amsterdam|rotterdam)\b/i, iso: 'nl' },
+  { pattern: /\b(?:switzerland|zurich|geneva)\b/i, iso: 'ch' },
+  { pattern: /\b(?:ireland|dublin)\b/i, iso: 'ie' },
+  { pattern: /\b(?:spain|madrid|barcelona)\b/i, iso: 'es' },
+  { pattern: /\b(?:italy|milan|rome)\b/i, iso: 'it' },
+  { pattern: /\b(?:poland|warsaw|krakow)\b/i, iso: 'pl' },
+  { pattern: /\b(?:sweden|stockholm)\b/i, iso: 'se' },
+  { pattern: /\b(?:japan|tokyo|osaka)\b/i, iso: 'jp' },
+  { pattern: /\b(?:south korea|korea|seoul)\b/i, iso: 'kr' },
+  { pattern: /\b(?:india|bengaluru|bangalore|mumbai|hyderabad|pune)\b/i, iso: 'in' },
+  { pattern: /\b(?:indonesia|jakarta)\b/i, iso: 'id' },
+  { pattern: /\b(?:philippines|manila)\b/i, iso: 'ph' },
+  { pattern: /\b(?:thailand|bangkok)\b/i, iso: 'th' },
+  { pattern: /\b(?:vietnam|ho chi minh|hanoi)\b/i, iso: 'vn' },
+  { pattern: /\b(?:taiwan|taipei)\b/i, iso: 'tw' },
+  { pattern: /\b(?:hong kong)\b/i, iso: 'hk' },
+  { pattern: /\b(?:united arab emirates|\buae\b|dubai|abu dhabi)\b/i, iso: 'ae' },
+  { pattern: /\b(?:brazil|brasil|são paulo|sao paulo)\b/i, iso: 'br' },
+  { pattern: /\b(?:mexico|mexico city)\b/i, iso: 'mx' },
+];
+
+function inferIsoCountryCodeFromLocation(
+  locationText: string,
+  explicitCountryCode?: string,
+): string | undefined {
+  if (explicitCountryCode && /^[a-z]{2}$/i.test(explicitCountryCode.trim())) {
+    return explicitCountryCode.trim().toLowerCase();
+  }
+  if (!locationText) return undefined;
+  for (const rule of LOCATION_COUNTRY_ISO_RULES) {
+    if (rule.pattern.test(locationText)) return rule.iso;
+  }
+  return undefined;
+}
+
+async function fetchJsonViaCloudProxy(
+  targetUrl: string,
+  headers: Record<string, string> = { Accept: 'application/json' },
+  signal?: AbortSignal,
+): Promise<any> {
+  const resp = await fetch(BACKEND_CLOUD_PROXY_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      targetUrl,
+      method: 'GET',
+      headers,
+    }),
+    signal,
+  });
+
+  const rawText = await resp.text();
+  let data: any = null;
+  try {
+    data = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    // Upstream returned non-JSON body
+  }
+
+  if (!resp.ok) {
+    const detail =
+      data?.error?.message ||
+      data?.error ||
+      data?.message ||
+      data?.details ||
+      `HTTP ${resp.status}`;
+    const err = new Error(String(detail)) as Error & { status?: number };
+    err.status = resp.status;
+    throw err;
+  }
+
+  return data;
+}
+
 /**
  * Queries real-world job search APIs (OpenWeb Ninja JSearch & SerpApi Google Jobs)
- * using the keys configured in `ApplicationProgrammingInterfaceKeyContainer` via
- * `getApplicationProgrammingInterfaceKeys`.
+ * through LoreReactor's `/api/cloud/proxy` backend route using the keys configured in
+ * `ApplicationProgrammingInterfaceKeyContainer` via `getApplicationProgrammingInterfaceKeys`.
  */
 export async function searchJobsFromApis(params: {
   query: string;
@@ -1246,6 +1337,8 @@ export async function searchJobsFromApis(params: {
   experienceMonthsFilter: number | null;
   provider: 'auto' | 'JSearch' | 'Google Jobs';
   apiKeyContainer: ApplicationProgrammingInterfaceKeyContainer | null;
+  countryCode?: string;
+  signal?: AbortSignal;
 }): Promise<{
   jobs: JobItem[];
   usedProviders: string[];
@@ -1262,6 +1355,8 @@ export async function searchJobsFromApis(params: {
     experienceMonthsFilter,
     provider,
     apiKeyContainer,
+    countryCode,
+    signal,
   } = params;
 
   const jsearchKeys = apiKeyContainer
@@ -1272,9 +1367,17 @@ export async function searchJobsFromApis(params: {
     : [];
 
   const results: JobItem[] = [];
+  const seenJobFingerprints = new Set<string>();
   const usedProviders: string[] = [];
   const warnings: string[] = [];
   const now = Date.now();
+
+  const pushDeduplicated = (job: JobItem) => {
+    const fingerprint = `${job.title.toLowerCase().trim()}|${job.organization.toLowerCase().trim()}|${job.location.toLowerCase().trim()}`;
+    if (seenJobFingerprints.has(fingerprint)) return;
+    seenJobFingerprints.add(fingerprint);
+    results.push(job);
+  };
 
   const tryJSearch =
     (provider === 'auto' || provider === 'JSearch') && jsearchKeys.length > 0;
@@ -1296,36 +1399,43 @@ export async function searchJobsFromApis(params: {
   else if (workArrangementFilter === 'onsite') queryModifiers.push('on-site');
   if (tenureFilter === 'contract') queryModifiers.push('contract');
   if (scheduleFilter === 'part-time') queryModifiers.push('part-time');
-  if (experienceYearsFilter !== null && experienceYearsFilter > 0) {
-    queryModifiers.push(`${experienceYearsFilter} years experience`);
-  } else if (experienceMonthsFilter !== null && experienceMonthsFilter > 0) {
-    queryModifiers.push(`${experienceMonthsFilter} months experience`);
-  }
 
   const augmentedQuery = [query.trim(), ...queryModifiers].filter(Boolean).join(' ');
   const cleanSearchLocation = location.trim();
+  const resolvedCountryIso = inferIsoCountryCodeFromLocation(cleanSearchLocation, countryCode);
+
+  const totalFilterMonths =
+    experienceYearsFilter !== null || experienceMonthsFilter !== null
+      ? (experienceYearsFilter ?? 0) * 12 + (experienceMonthsFilter ?? 0)
+      : null;
 
   if (!augmentedQuery && !cleanSearchLocation) {
     warnings.push('Please enter a target role/stack or location to search.');
     return { jobs: [], usedProviders: [], warnings };
   }
 
-  // 1. OpenWeb Ninja JSearch API
+  // 1. OpenWeb Ninja JSearch API (/search-v2 via backend proxy)
   if (tryJSearch) {
     let jsearchSucceeded = false;
     let lastJSearchError = '';
+
     for (const jsearchKey of jsearchKeys) {
       try {
         const fullQuery = cleanSearchLocation
           ? `${augmentedQuery || 'Jobs'} in ${cleanSearchLocation}`
           : augmentedQuery;
-        const url = new URL('https://api.openwebninja.com/jsearch/search');
+
+        const url = new URL('https://api.openwebninja.com/jsearch/search-v2');
         url.searchParams.set('query', fullQuery);
-        url.searchParams.set('page', '1');
         url.searchParams.set('num_pages', '1');
-        if (workArrangementFilter === 'remote') {
-          url.searchParams.set('remote_jobs_only', 'true');
+
+        if (resolvedCountryIso) {
+          url.searchParams.set('country', resolvedCountryIso);
         }
+        if (workArrangementFilter === 'remote') {
+          url.searchParams.set('work_from_home', 'true');
+        }
+
         const empTypes: string[] = [];
         if (tenureFilter === 'contract') empTypes.push('CONTRACTOR');
         if (scheduleFilter === 'full-time') empTypes.push('FULLTIME');
@@ -1334,42 +1444,74 @@ export async function searchJobsFromApis(params: {
           url.searchParams.set('employment_types', empTypes.join(','));
         }
 
-        const resp = await fetch(url.toString(), {
-          method: 'GET',
-          headers: {
+        if (totalFilterMonths !== null) {
+          url.searchParams.set(
+            'job_requirements',
+            totalFilterMonths === 0
+              ? 'no_experience'
+              : totalFilterMonths < 36
+                ? 'under_3_years_experience'
+                : 'more_than_3_years_experience',
+          );
+        }
+
+        const data = await fetchJsonViaCloudProxy(
+          url.toString(),
+          {
             'x-api-key': jsearchKey.trim(),
             Accept: 'application/json',
           },
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
+          signal,
+        );
+
+        if (data?.status && data.status !== 'OK') {
+          throw new Error(data?.error?.message || data?.message || `Status ${data.status}`);
+        }
+
         const rawList = Array.isArray(data?.data) ? data.data : [];
         usedProviders.push('JSearch');
         jsearchSucceeded = true;
 
-        for (const item of rawList.slice(0, 12)) {
+        for (const item of rawList) {
           const salaryMin = item.job_min_salary;
           const salaryMax = item.job_max_salary;
-          const salaryCurrency = item.job_salary_currency ? String(item.job_salary_currency) : undefined;
-          const salaryPeriod = item.job_salary_period ? String(item.job_salary_period) : undefined;
+          const salaryCurrency = item.job_salary_currency
+            ? String(item.job_salary_currency)
+            : undefined;
+          const salaryPeriod = item.job_salary_period
+            ? String(item.job_salary_period)
+            : undefined;
+
           const compensationAmount =
-            salaryMin && salaryMax
+            salaryMin != null && salaryMax != null
               ? `${Number(salaryMin).toLocaleString()} – ${Number(salaryMax).toLocaleString()}`
-              : salaryMin
+              : salaryMin != null
                 ? `${Number(salaryMin).toLocaleString()}`
-                : undefined;
-          const compensationCurrency = compensationAmount ? (salaryCurrency || 'USD') : undefined;
+                : salaryMax != null
+                  ? `Up to ${Number(salaryMax).toLocaleString()}`
+                  : undefined;
+
+          const compensationCurrency = compensationAmount
+            ? salaryCurrency || 'USD'
+            : undefined;
           const workMetric = normalizeWorkMetric(salaryPeriod);
           const workAmount = workMetric ? '1' : undefined;
 
           const titleStr = String(item.job_title || 'Software Engineer');
-          const rawGeoParts = [item.job_city, item.job_state, item.job_country]
-            .map(p => (p ? String(p).trim() : ''))
-            .filter(Boolean)
-            .join(', ');
+          const rawGeoParts =
+            (item.job_location ? String(item.job_location).trim() : '') ||
+            [item.job_city, item.job_state, item.job_country]
+              .map(p => (p ? String(p).trim() : ''))
+              .filter(Boolean)
+              .join(', ');
           const locStr = normalizeJobLocation(rawGeoParts, cleanSearchLocation);
           const descStr = String(item.job_description || 'No description provided.');
-          const rawEmpType = String(item.job_employment_type || '');
+          const rawEmpType = [
+            item.job_employment_type,
+            ...(Array.isArray(item.job_employment_types) ? item.job_employment_types : []),
+          ]
+            .filter(Boolean)
+            .join(' ');
           const combinedMeta = `${titleStr} ${rawGeoParts} ${rawEmpType} ${descStr}`;
 
           const workArrangement = inferWorkArrangement({
@@ -1381,17 +1523,16 @@ export async function searchJobsFromApis(params: {
           });
           const tenureType = inferJobTenureType(combinedMeta);
           const scheduleType = inferJobScheduleType(combinedMeta);
-          const seniorityLevel =
-            seniorityFilter !== 'all'
-              ? seniorityFilter
-              : inferJobSeniorityLevel(`${titleStr} ${descStr}`);
+          const seniorityLevel = inferJobSeniorityLevel(`${titleStr} ${descStr}`);
           const inferredDuration = inferWorkExperienceDuration(descStr);
-          const experienceYears =
-            experienceYearsFilter !== null ? experienceYearsFilter : inferredDuration.years;
-          const experienceMonths =
-            experienceMonthsFilter !== null ? experienceMonthsFilter : inferredDuration.months;
 
-          results.push({
+          const applyLink =
+            item.job_apply_link ||
+            item.apply_options?.[0]?.apply_link ||
+            item.job_google_link ||
+            'https://google.com';
+
+          pushDeduplicated({
             id: `jsearch-${item.job_id || uuidv4()}`,
             title: titleStr,
             organization: String(item.employer_name || 'Confidential Organization'),
@@ -1400,18 +1541,20 @@ export async function searchJobsFromApis(params: {
             tenureType,
             scheduleType,
             seniorityLevel,
-            experienceYears,
-            experienceMonths,
+            experienceYears: inferredDuration.years,
+            experienceMonths: inferredDuration.months,
             compensationAmount,
             compensationCurrency,
             workAmount,
             workMetric,
             postedAt: String(item.job_posted_at || 'Recently'),
-            applyUrl: String(item.job_apply_link || item.job_google_link || 'https://google.com'),
+            applyUrl: String(applyLink),
             description: descStr,
             organizationInfo: item.employer_company_type
               ? `Organization Type: ${item.employer_company_type}${item.employer_website ? ` • Website: ${item.employer_website}` : ''}`
-              : undefined,
+              : item.employer_website
+                ? `Website: ${item.employer_website}`
+                : undefined,
             source: 'JSearch',
             status: 'scouted',
             backgroundChecks: inferBackgroundChecksFromText(descStr),
@@ -1421,37 +1564,77 @@ export async function searchJobsFromApis(params: {
         }
         break;
       } catch (err) {
+        if (signal?.aborted) throw err;
         lastJSearchError = (err as Error).message;
       }
     }
+
     if (!jsearchSucceeded && lastJSearchError) {
       warnings.push(`JSearch request failed (${lastJSearchError}).`);
     }
   }
 
-  // 2. SerpApi Google Jobs
+  // 2. SerpApi Google Jobs (via backend proxy to bypass browser CORS)
   if (trySerpApi) {
     let serpSucceeded = false;
     let lastSerpError = '';
+
+    const buildSerpUrl = (serpApiKey: string, useExplicitLocationParam: boolean): string => {
+      const url = new URL('https://serpapi.com/search.json');
+      url.searchParams.set('engine', 'google_jobs');
+      const qParts = [
+        augmentedQuery || 'Jobs',
+        workArrangementFilter === 'remote' ? 'remote' : '',
+        !useExplicitLocationParam && cleanSearchLocation ? cleanSearchLocation : '',
+      ].filter(Boolean);
+      url.searchParams.set('q', qParts.join(' '));
+      if (useExplicitLocationParam && cleanSearchLocation) {
+        url.searchParams.set('location', cleanSearchLocation);
+      }
+      if (resolvedCountryIso) {
+        url.searchParams.set('gl', resolvedCountryIso);
+      }
+      url.searchParams.set('hl', 'en');
+      url.searchParams.set('api_key', serpApiKey.trim());
+      return url.toString();
+    };
+
     for (const serpApiKey of serpApiKeys) {
       try {
-        const url = new URL('https://serpapi.com/search.json');
-        url.searchParams.set('engine', 'google_jobs');
-        url.searchParams.set(
-          'q',
-          `${augmentedQuery || 'Jobs'}${workArrangementFilter === 'remote' ? ' remote' : ''}${cleanSearchLocation ? ` ${cleanSearchLocation}` : ''}`,
-        );
-        url.searchParams.set('hl', 'en');
-        url.searchParams.set('api_key', serpApiKey.trim());
+        let data: any;
+        try {
+          data = await fetchJsonViaCloudProxy(
+            buildSerpUrl(serpApiKey, Boolean(cleanSearchLocation)),
+            { Accept: 'application/json' },
+            signal,
+          );
+        } catch (locErr: any) {
+          // Retry with location embedded in `q` if SerpApi rejects a free-form location string with HTTP 400
+          if (cleanSearchLocation && locErr?.status === 400) {
+            data = await fetchJsonViaCloudProxy(
+              buildSerpUrl(serpApiKey, false),
+              { Accept: 'application/json' },
+              signal,
+            );
+          } else {
+            throw locErr;
+          }
+        }
 
-        const resp = await fetch(url.toString());
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
+        if (data?.error && !Array.isArray(data?.jobs_results)) {
+          if (/hasn't returned any results/i.test(String(data.error))) {
+            usedProviders.push('Google Jobs');
+            serpSucceeded = true;
+            break;
+          }
+          throw new Error(String(data.error));
+        }
+
         const rawJobs = Array.isArray(data?.jobs_results) ? data.jobs_results : [];
         usedProviders.push('Google Jobs');
         serpSucceeded = true;
 
-        for (const item of rawJobs.slice(0, 12)) {
+        for (const item of rawJobs) {
           const applyLink =
             item.apply_options?.[0]?.link ||
             item.related_links?.[0]?.link ||
@@ -1475,15 +1658,8 @@ export async function searchJobsFromApis(params: {
           });
           const tenureType = inferJobTenureType(combinedMeta);
           const scheduleType = inferJobScheduleType(combinedMeta);
-          const seniorityLevel =
-            seniorityFilter !== 'all'
-              ? seniorityFilter
-              : inferJobSeniorityLevel(`${titleStr} ${descStr}`);
+          const seniorityLevel = inferJobSeniorityLevel(`${titleStr} ${descStr}`);
           const inferredDuration = inferWorkExperienceDuration(descStr);
-          const experienceYears =
-            experienceYearsFilter !== null ? experienceYearsFilter : inferredDuration.years;
-          const experienceMonths =
-            experienceMonthsFilter !== null ? experienceMonthsFilter : inferredDuration.months;
 
           const rawSalaryField = item.detected_extensions?.salary
             ? String(item.detected_extensions.salary)
@@ -1495,7 +1671,7 @@ export async function searchJobsFromApis(params: {
             workMetric,
           } = parseCompensationAndWorkDetails(rawSalaryField);
 
-          results.push({
+          pushDeduplicated({
             id: `serp-${item.job_id || uuidv4()}`,
             title: titleStr,
             organization: String(item.company_name || 'Organization'),
@@ -1504,8 +1680,8 @@ export async function searchJobsFromApis(params: {
             tenureType,
             scheduleType,
             seniorityLevel,
-            experienceYears,
-            experienceMonths,
+            experienceYears: inferredDuration.years,
+            experienceMonths: inferredDuration.months,
             compensationAmount,
             compensationCurrency,
             workAmount,
@@ -1523,9 +1699,11 @@ export async function searchJobsFromApis(params: {
         }
         break;
       } catch (err) {
+        if (signal?.aborted) throw err;
         lastSerpError = (err as Error).message;
       }
     }
+
     if (!serpSucceeded && lastSerpError) {
       warnings.push(`SerpApi Google Jobs request failed (${lastSerpError}).`);
     }
