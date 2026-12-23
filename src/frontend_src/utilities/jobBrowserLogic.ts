@@ -67,8 +67,41 @@ export type WorkArrangement = 'remote' | 'hybrid' | 'onsite';
 export type JobTenureType = 'permanent' | 'contract';
 export type JobScheduleType = 'full-time' | 'part-time';
 export type JobSeniorityLevel = 'junior' | 'mid' | 'senior';
+export type JobSearchProvider = 'auto' | 'JSearch' | 'Google Jobs';
 
 export type JobBackgroundChecks = Record<BackgroundCheckCategory, tristateInteger>;
+
+export const JOB_SEARCH_COUNTRIES: ReadonlyArray<{ code: string; label: string }> = [
+  { code: '', label: '🌐 Auto-Detect from Location' },
+  { code: 'my', label: '🇲🇾 Malaysia (MY)' },
+  { code: 'sg', label: '🇸🇬 Singapore (SG)' },
+  { code: 'us', label: '🇺🇸 United States (US)' },
+  { code: 'gb', label: '🇬🇧 United Kingdom (GB)' },
+  { code: 'au', label: '🇦🇺 Australia (AU)' },
+  { code: 'ca', label: '🇨🇦 Canada (CA)' },
+  { code: 'jp', label: '🇯🇵 Japan (JP)' },
+  { code: 'kr', label: '🇰🇷 South Korea (KR)' },
+  { code: 'de', label: '🇩🇪 Germany (DE)' },
+  { code: 'nl', label: '🇳🇱 Netherlands (NL)' },
+  { code: 'fr', label: '🇫🇷 France (FR)' },
+  { code: 'ch', label: '🇨🇭 Switzerland (CH)' },
+  { code: 'ie', label: '🇮🇪 Ireland (IE)' },
+  { code: 'se', label: '🇸🇪 Sweden (SE)' },
+  { code: 'pl', label: '🇵🇱 Poland (PL)' },
+  { code: 'es', label: '🇪🇸 Spain (ES)' },
+  { code: 'it', label: '🇮🇹 Italy (IT)' },
+  { code: 'in', label: '🇮🇳 India (IN)' },
+  { code: 'id', label: '🇮🇩 Indonesia (ID)' },
+  { code: 'ph', label: '🇵🇭 Philippines (PH)' },
+  { code: 'th', label: '🇹🇭 Thailand (TH)' },
+  { code: 'vn', label: '🇻🇳 Vietnam (VN)' },
+  { code: 'tw', label: '🇹🇼 Taiwan (TW)' },
+  { code: 'hk', label: '🇭🇰 Hong Kong (HK)' },
+  { code: 'nz', label: '🇳🇿 New Zealand (NZ)' },
+  { code: 'ae', label: '🇦🇪 UAE (AE)' },
+  { code: 'br', label: '🇧🇷 Brazil (BR)' },
+  { code: 'mx', label: '🇲🇽 Mexico (MX)' },
+];
 
 export function createDefaultBackgroundChecks(
   overrides?: Partial<Record<BackgroundCheckCategory, tristateInteger>>,
@@ -233,6 +266,26 @@ export function normalizeWorkMetric(rawMetric?: string | null): string | undefin
     .replace(/\bhrs?\b/gi, 'hour');
 }
 
+export function formatCompensationAndWorkBadge(
+  compensationAmount?: string,
+  compensationCurrency?: string,
+  workAmount?: string,
+  workMetric?: string,
+): string | null {
+  const amount = compensationAmount?.trim();
+  const currency = compensationCurrency?.trim();
+  const wAmount = workAmount?.trim();
+  const wMetric = workMetric?.trim();
+
+  const compPart = [amount, currency].filter(Boolean).join(' ');
+  const workPart = [wAmount, wMetric].filter(Boolean).join(' ');
+
+  if (compPart && workPart) return `${compPart} per ${workPart}`;
+  if (compPart) return compPart;
+  if (workPart) return `per ${workPart}`;
+  return null;
+}
+
 export function parseCompensationAndWorkDetails(
   rawSalaryText?: string | null,
   rawPeriodText?: string | null,
@@ -326,11 +379,17 @@ export interface JobItem {
   lastUpdatedTimestamp: number;
 }
 
+export function getJobFingerprint(job: Pick<JobItem, 'title' | 'organization' | 'location'>): string {
+  return `${job.title.toLowerCase().trim()}|${job.organization.toLowerCase().trim()}|${job.location.toLowerCase().trim()}`;
+}
+
 export interface PersistedJobCampaignData {
-  version: 3;
+  version: 4;
   campaignTitle: string;
   lastSearchQuery: string;
   lastSearchLocation: string;
+  lastSearchCountry: string;
+  lastSearchProvider: JobSearchProvider;
   workArrangementFilter: 'all' | WorkArrangement;
   tenureFilter: 'all' | JobTenureType;
   scheduleFilter: 'all' | JobScheduleType;
@@ -915,7 +974,7 @@ export async function analyzeJob(params: {
   recruiterCharacter?: Character | null;
   recruiterTimelineId?: number;
   recordRecruiterVerdict?: boolean;
-  lockThresholdPercent?: number;
+  lockThresholdPercent: number;
   signal?: AbortSignal;
 }): Promise<JobItem> {
   const {
@@ -925,6 +984,7 @@ export async function analyzeJob(params: {
     recruiterCharacter,
     recruiterTimelineId,
     recordRecruiterVerdict = false,
+    lockThresholdPercent,
     signal,
   } = params;
 
@@ -1000,15 +1060,15 @@ export async function analyzeJob(params: {
     activeCategoryWeightSum += catWeight;
   }
 
-  const finalMatchedCompetencies = hasAnyCategorizedCompetencies(matchedCompetencies)
-    ? matchedCompetencies
-    : hasAnyCategorizedCompetencies(job.matchedCompetencies)
-      ? cloneCategorizedCompetencies(job.matchedCompetencies)
-      : matchedCompetencies;
+  const finalMatchedCompetencies =
+    activeCategoryWeightSum > 0
+      ? matchedCompetencies
+      : hasAnyCategorizedCompetencies(job.matchedCompetencies)
+        ? cloneCategorizedCompetencies(job.matchedCompetencies)
+        : matchedCompetencies;
 
   const finalMissingCompetencies =
-    hasAnyCategorizedCompetencies(missingCompetencies) ||
-    hasAnyCategorizedCompetencies(finalMatchedCompetencies)
+    activeCategoryWeightSum > 0
       ? missingCompetencies
       : hasAnyCategorizedCompetencies(job.missingCompetencies)
         ? cloneCategorizedCompetencies(job.missingCompetencies)
@@ -1037,15 +1097,14 @@ export async function analyzeJob(params: {
 
   const inferredChecks = inferBackgroundChecksFromText(jobFullText, job.backgroundChecks);
 
-  // Option A: When Decision Model is active, feed [Resume + Job + Categorized Overlap + Conversation] into DecisionModelEngine
   if (isDecisionSystemActive() && !signal?.aborted) {
     try {
-      const compPart = [job.compensationAmount, job.compensationCurrency].filter(Boolean).join(' ');
-      const workPart = [job.workAmount, job.workMetric].filter(Boolean).join(' ');
-      const fullCompLine =
-        compPart && workPart
-          ? `${compPart} per ${workPart}`
-          : compPart || (workPart ? `per ${workPart}` : '');
+      const fullCompLine = formatCompensationAndWorkBadge(
+        job.compensationAmount,
+        job.compensationCurrency,
+        job.workAmount,
+        job.workMetric,
+      );
 
       const matchedFlat = flattenCategorizedLabels(finalMatchedCompetencies);
       const missingFlat = flattenCategorizedLabels(finalMissingCompetencies);
@@ -1108,6 +1167,7 @@ export async function analyzeJob(params: {
         }
       }
     } catch (err) {
+      if (signal?.aborted) throw err;
       console.warn('[jobBrowserLogic] Decision Model job evaluation failed, using weighted competency score:', err);
     }
   }
@@ -1129,7 +1189,7 @@ export async function analyzeJob(params: {
     matchedCompetencies: finalMatchedCompetencies,
     missingCompetencies: finalMissingCompetencies,
     analyzedAt: now,
-    isUnlocked: job.isUnlocked || computedScore >= (params.lockThresholdPercent ?? 50),
+    isUnlocked: job.isUnlocked || computedScore >= lockThresholdPercent,
     isAiRecommended: recommendedByModel ?? computedScore >= 80,
     status: shouldPromoteToSuggested ? 'suggested' : job.status,
     characterVerdicts: Object.keys(updatedVerdicts).length > 0 ? updatedVerdicts : undefined,
@@ -1151,10 +1211,12 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
   }));
 
   return {
-    version: 3,
+    version: 4,
     campaignTitle: 'OPERATION: MULTI-WORLD RECRUITMENT',
     lastSearchQuery: '',
     lastSearchLocation: '',
+    lastSearchCountry: '',
+    lastSearchProvider: 'auto',
     workArrangementFilter: 'all',
     tenureFilter: 'all',
     scheduleFilter: 'all',
@@ -1183,7 +1245,7 @@ export async function loadPersistedJobCampaign(
     const raw = await readFileContentSafe(campaignFile);
     if (!raw) return createDefaultJobCampaign();
     const parsed = JSON.parse(raw) as PersistedJobCampaignData;
-    if (!parsed || parsed.version !== 3 || !Array.isArray(parsed.jobs)) {
+    if (!parsed || parsed.version !== 4 || !Array.isArray(parsed.jobs)) {
       return createDefaultJobCampaign();
     }
     return parsed;
@@ -1200,7 +1262,7 @@ export function savePersistedJobCampaignToHistories(
   const serialized = JSON.stringify(
     {
       ...campaign,
-      version: 3,
+      version: 4,
       updatedAt: timestamp,
     },
     null,
@@ -1228,6 +1290,24 @@ export function findCandidateResumeFiles(
       f.path !== JOB_CAMPAIGN_STORAGE_PATH &&
       isResumeDocumentEntry(f.path, f.mimeType),
   );
+}
+
+export async function readEquippedResumeText(
+  interactionData: InteractionData | null,
+  activeResumeFileIndex: string | null,
+): Promise<string> {
+  const candidates = findCandidateResumeFiles(interactionData);
+  if (candidates.length === 0) return '';
+  const target =
+    (activeResumeFileIndex
+      ? candidates.find(f => f.fileIndex === activeResumeFileIndex)
+      : undefined) ??
+    candidates.find(f => /resume|cv/i.test(f.path)) ??
+    candidates[0];
+  if (!target) return '';
+  const raw = await readFileContentSafe(target);
+  if (!raw) return '';
+  return extractReadableTextFromStoredResume(raw, target.path, target.mimeType);
 }
 
 const BACKEND_CLOUD_PROXY_URL =
@@ -1268,13 +1348,12 @@ const LOCATION_COUNTRY_ISO_RULES: ReadonlyArray<{ pattern: RegExp; iso: string }
   { pattern: /\b(?:mexico|mexico city)\b/i, iso: 'mx' },
 ];
 
-function inferIsoCountryCodeFromLocation(
+function resolveSearchCountryIso(
   locationText: string,
-  explicitCountryCode?: string,
+  explicitCountryCode: string,
 ): string | undefined {
-  if (explicitCountryCode && /^[a-z]{2}$/i.test(explicitCountryCode.trim())) {
-    return explicitCountryCode.trim().toLowerCase();
-  }
+  const trimmedCode = explicitCountryCode.trim().toLowerCase();
+  if (/^[a-z]{2}$/.test(trimmedCode)) return trimmedCode;
   if (!locationText) return undefined;
   for (const rule of LOCATION_COUNTRY_ISO_RULES) {
     if (rule.pattern.test(locationText)) return rule.iso;
@@ -1284,7 +1363,7 @@ function inferIsoCountryCodeFromLocation(
 
 async function fetchJsonViaCloudProxy(
   targetUrl: string,
-  headers: Record<string, string> = { Accept: 'application/json' },
+  headers: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<any> {
   const resp = await fetch(BACKEND_CLOUD_PROXY_URL, {
@@ -1303,7 +1382,7 @@ async function fetchJsonViaCloudProxy(
   try {
     data = rawText ? JSON.parse(rawText) : null;
   } catch {
-    // Upstream returned non-JSON body
+    // Non-JSON upstream error body
   }
 
   if (!resp.ok) {
@@ -1321,23 +1400,18 @@ async function fetchJsonViaCloudProxy(
   return data;
 }
 
-/**
- * Queries real-world job search APIs (OpenWeb Ninja JSearch & SerpApi Google Jobs)
- * through LoreReactor's `/api/cloud/proxy` backend route using the keys configured in
- * `ApplicationProgrammingInterfaceKeyContainer` via `getApplicationProgrammingInterfaceKeys`.
- */
 export async function searchJobsFromApis(params: {
   query: string;
   location: string;
+  countryCode: string;
   workArrangementFilter: 'all' | WorkArrangement;
   tenureFilter: 'all' | JobTenureType;
   scheduleFilter: 'all' | JobScheduleType;
   seniorityFilter: 'all' | JobSeniorityLevel;
   experienceYearsFilter: number | null;
   experienceMonthsFilter: number | null;
-  provider: 'auto' | 'JSearch' | 'Google Jobs';
+  provider: JobSearchProvider;
   apiKeyContainer: ApplicationProgrammingInterfaceKeyContainer | null;
-  countryCode?: string;
   signal?: AbortSignal;
 }): Promise<{
   jobs: JobItem[];
@@ -1347,6 +1421,7 @@ export async function searchJobsFromApis(params: {
   const {
     query,
     location,
+    countryCode,
     workArrangementFilter,
     tenureFilter,
     scheduleFilter,
@@ -1355,7 +1430,6 @@ export async function searchJobsFromApis(params: {
     experienceMonthsFilter,
     provider,
     apiKeyContainer,
-    countryCode,
     signal,
   } = params;
 
@@ -1373,9 +1447,9 @@ export async function searchJobsFromApis(params: {
   const now = Date.now();
 
   const pushDeduplicated = (job: JobItem) => {
-    const fingerprint = `${job.title.toLowerCase().trim()}|${job.organization.toLowerCase().trim()}|${job.location.toLowerCase().trim()}`;
-    if (seenJobFingerprints.has(fingerprint)) return;
-    seenJobFingerprints.add(fingerprint);
+    const fp = getJobFingerprint(job);
+    if (seenJobFingerprints.has(fp)) return;
+    seenJobFingerprints.add(fp);
     results.push(job);
   };
 
@@ -1402,7 +1476,7 @@ export async function searchJobsFromApis(params: {
 
   const augmentedQuery = [query.trim(), ...queryModifiers].filter(Boolean).join(' ');
   const cleanSearchLocation = location.trim();
-  const resolvedCountryIso = inferIsoCountryCodeFromLocation(cleanSearchLocation, countryCode);
+  const resolvedCountryIso = resolveSearchCountryIso(cleanSearchLocation, countryCode);
 
   const totalFilterMonths =
     experienceYearsFilter !== null || experienceMonthsFilter !== null
@@ -1564,17 +1638,17 @@ export async function searchJobsFromApis(params: {
         }
         break;
       } catch (err) {
-        if (signal?.aborted) throw err;
+        if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
         lastJSearchError = (err as Error).message;
       }
     }
 
     if (!jsearchSucceeded && lastJSearchError) {
-      warnings.push(`JSearch request failed (${lastJSearchError}).`);
+      warnings.push(`JSearch failed: ${lastJSearchError}`);
     }
   }
 
-  // 2. SerpApi Google Jobs (via backend proxy to bypass browser CORS)
+  // 2. SerpApi Google Jobs (via backend proxy)
   if (trySerpApi) {
     let serpSucceeded = false;
     let lastSerpError = '';
@@ -1609,7 +1683,6 @@ export async function searchJobsFromApis(params: {
             signal,
           );
         } catch (locErr: any) {
-          // Retry with location embedded in `q` if SerpApi rejects a free-form location string with HTTP 400
           if (cleanSearchLocation && locErr?.status === 400) {
             data = await fetchJsonViaCloudProxy(
               buildSerpUrl(serpApiKey, false),
@@ -1699,13 +1772,13 @@ export async function searchJobsFromApis(params: {
         }
         break;
       } catch (err) {
-        if (signal?.aborted) throw err;
+        if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
         lastSerpError = (err as Error).message;
       }
     }
 
     if (!serpSucceeded && lastSerpError) {
-      warnings.push(`SerpApi Google Jobs request failed (${lastSerpError}).`);
+      warnings.push(`SerpApi failed: ${lastSerpError}`);
     }
   }
 
