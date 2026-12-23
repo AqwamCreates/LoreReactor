@@ -1,5 +1,4 @@
 // src/frontend_src/components/views/JobBrowserView.tsx
-
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { v4 as uuidv4 } from 'uuid';
@@ -44,7 +43,18 @@ import {
     upsertFileInHistories,
 } from '../../utilities/fileHistoryLogic';
 import {
+    COMPETENCY_CATEGORY_META,
+    COMPETENCY_CATEGORY_ORDER,
+    type CategorizedCompetencies,
+    type CompetencyCategory,
+    getCompetencyCategoryByLabel,
+} from '../../dictionaries/jobCompetencyTaxonomy';
+import {
     BACKGROUND_CHECK_DEFINITIONS,
+    INTERVIEW_FOCUS_MODES,
+    type InterviewFocusModeId,
+} from '../../dictionaries/jobParsingPatterns';
+import {
     JOB_CAMPAIGN_STORAGE_PATH,
     type ComputedJobMatch,
     type JobBackgroundChecks,
@@ -60,9 +70,9 @@ import {
     computeMarketSkillOverlap,
     createDefaultBackgroundChecks,
     cycleTristateInteger,
+    extractCompetenciesFromText,
     extractReadableTextFromResumeFile,
     extractReadableTextFromStoredResume,
-    extractSkillsFromText,
     findCandidateResumeFiles,
     inferBackgroundChecksFromText,
     loadPersistedJobCampaign,
@@ -84,33 +94,7 @@ type ActiveOverlayModal =
     | null;
 
 const RESUME_ACCEPTED_FILE_CATEGORIES: AcceptedFileCategory[] = ['text', 'code', 'document'];
-
-const INTERVIEW_FOCUS_MODES = [
-    {
-        id: 'overlap',
-        icon: '⚡',
-        label: 'Top Overlapping Tech & Skills',
-        desc: 'Drills you on the most common overlapping skills between your resume and analyzed jobs.',
-    },
-    {
-        id: 'job_specific',
-        icon: '🎯',
-        label: 'Selected Job Deep-Dive',
-        desc: 'Role-specific technical, architecture, and organization fit questions for the selected job.',
-    },
-    {
-        id: 'gap_defense',
-        icon: '🛡️',
-        label: 'Missing Skill / Gap Defense',
-        desc: 'Practices how to pivot and defend missing job requirements using your transferable projects.',
-    },
-    {
-        id: 'behavioral_star',
-        icon: '🌟',
-        label: 'Behavioral & Project Architecture (STAR)',
-        desc: 'Grills your past engineering decisions, trade-offs, and leadership under pressure.',
-    },
-] as const;
+const NEW_RESUME_SELECT_VALUE = '__new_resume__';
 
 function formatWorkArrangementBadge(arrangement: WorkArrangement): string {
     if (arrangement === 'remote') return '🌐 Remote';
@@ -162,10 +146,8 @@ function formatCompensationAndWorkBadge(
     const currency = compensationCurrency?.trim();
     const wAmount = workAmount?.trim();
     const wMetric = workMetric?.trim();
-
     const compPart = [amount, currency].filter(Boolean).join(' ');
     const workPart = [wAmount, wMetric].filter(Boolean).join(' ');
-
     if (compPart && workPart) return `${compPart} per ${workPart}`;
     if (compPart) return compPart;
     if (workPart) return `per ${workPart}`;
@@ -182,6 +164,50 @@ function formatJobStatusBadge(status: JobTab): string {
     if (status === 'applied') return '🏆 Applied';
     if (status === 'suggested') return '⭐ Suggested';
     return '🔍 Scouted';
+}
+
+function formatCategorizedPromptSummary(competencies: CategorizedCompetencies): string {
+    const chunks: string[] = [];
+    for (const cat of COMPETENCY_CATEGORY_ORDER) {
+        const list = competencies[cat];
+        if (list.length > 0) {
+            const formattedItems = list.map(item =>
+                item.requirement === 'preferred' ? `${item.label} (Preferred)` : item.label
+            );
+            chunks.push(`${COMPETENCY_CATEGORY_META[cat].shortLabel}: ${formattedItems.join(', ')}`);
+        }
+    }
+    return chunks.join(' | ');
+}
+
+function formatCategorizedCountBreakdown(competencies: CategorizedCompetencies): string {
+    const parts: string[] = [];
+    for (const cat of COMPETENCY_CATEGORY_ORDER) {
+        const len = competencies[cat].length;
+        if (len > 0) {
+            parts.push(`${len} ${COMPETENCY_CATEGORY_META[cat].shortLabel}`);
+        }
+    }
+    return parts.join(', ');
+}
+
+/**
+ * Ensures a newly added resume path does not collide with an existing file path in `fileHistories`,
+ * so `upsertFileInHistories` creates a distinct new fileIndex instead of overwriting an existing resume.
+ */
+function buildUniqueResumePath(desiredPath: string, existingPaths: Set<string>): string {
+    const trimmed = desiredPath.trim() || 'Resume.md';
+    if (!existingPaths.has(trimmed.toLowerCase())) {
+        return trimmed;
+    }
+    const dotIdx = trimmed.lastIndexOf('.');
+    const base = dotIdx > 0 ? trimmed.slice(0, dotIdx) : trimmed;
+    const ext = dotIdx > 0 ? trimmed.slice(dotIdx) : '';
+    let counter = 2;
+    while (existingPaths.has(`${base} (${counter})${ext}`.toLowerCase())) {
+        counter++;
+    }
+    return `${base} (${counter})${ext}`;
 }
 
 export const JobBrowserView = React.memo(function JobBrowserView(props: ViewModeProps) {
@@ -204,7 +230,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     } = props;
 
     const { addToast } = useToast();
-
     const interactionData = useChatStore(s => s.interactionData);
     const setInteractionData = useChatStore(s => s.setInteractionData);
     const localProtagonist = useChatStore(s => s.localProtagonist);
@@ -214,12 +239,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
     const cloneChat = useChatStore(s => s.cloneChat);
-
     const massDeleteId = useUIStore(s => s.massDeleteId);
     const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
-
     const modals = useEntitiesStore(s => s.modals);
-
     const isLoading = useGenerationStore(s => s.isLoading);
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
@@ -294,6 +316,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [selectedRecruiterKey, setSelectedRecruiterKey] = useState<string | null>(null);
     const [isAnalyzingJobId, setIsAnalyzingJobId] = useState<string | null>(null);
     const [isBatchAnalyzing, setIsBatchAnalyzing] = useState(false);
+    const [overlapCategoryFilter, setOverlapCategoryFilter] = useState<'all' | CompetencyCategory>('all');
 
     // Collapsible Speech Bubble State (Auto-Reopens on New Character Messages)
     const [isSpeechBubbleHidden, setIsSpeechBubbleHidden] = useState(false);
@@ -311,10 +334,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [searchProvider, setSearchProvider] = useState<'auto' | 'JSearch' | 'Google Jobs'>('auto');
     const [isScouting, setIsScouting] = useState(false);
 
-    // Resume file content state
+    // Resume file content & multi-resume slot state
     const [resumeContent, setResumeContent] = useState<string>('');
     const [resumeDraft, setResumeDraft] = useState<string>('');
     const [isEditingResume, setIsEditingResume] = useState(false);
+    const [isCreatingNewResume, setIsCreatingNewResume] = useState(false);
+    const [newResumeFileName, setNewResumeFileName] = useState<string>('Resume.md');
     const resumeUploadInputRef = useRef<HTMLInputElement | null>(null);
 
     // Custom manual job creation state
@@ -340,7 +365,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     );
 
     // Mock Interview configuration state
-    const [mockFocusMode, setMockFocusMode] = useState<(typeof INTERVIEW_FOCUS_MODES)[number]['id']>('overlap');
+    const [mockFocusMode, setMockFocusMode] = useState<InterviewFocusModeId>('overlap');
     const [mockQuestionCount, setMockQuestionCount] = useState<number>(3);
 
     const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -356,11 +381,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             setSelectedRecruiterKey(null);
             setIsAnalyzingJobId(null);
             setIsBatchAnalyzing(false);
+            setOverlapCategoryFilter('all');
             setIsSpeechBubbleHidden(false);
             setJobFilterQuery('');
             setResumeContent('');
             setResumeDraft('');
             setIsEditingResume(false);
+            setIsCreatingNewResume(false);
+            setNewResumeFileName('Resume.md');
             setShowCustomJobForm(false);
             setCustomTitle('');
             setCustomOrganization('');
@@ -437,7 +465,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     }, [snapshotInteractionData]);
 
     const activeResumeFile = useMemo(() => {
-        if (!candidateResumeFiles.length) return null;
+        if (isCreatingNewResume || !candidateResumeFiles.length) return null;
         if (campaign?.activeResumeFileIndex) {
             const matched = candidateResumeFiles.find(
                 f => f.fileIndex === campaign.activeResumeFileIndex,
@@ -449,10 +477,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             candidateResumeFiles[0] ??
             null
         );
-    }, [candidateResumeFiles, campaign?.activeResumeFileIndex]);
+    }, [isCreatingNewResume, candidateResumeFiles, campaign?.activeResumeFileIndex]);
 
     useEffect(() => {
-        if (!activeResumeFile) {
+        if (isCreatingNewResume || !activeResumeFile) {
             setResumeContent('');
             setResumeDraft('');
             return;
@@ -472,11 +500,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         return () => {
             cancelled = true;
         };
-    }, [activeResumeFile?.id, activeResumeFile?.path, activeResumeFile?.mimeType]);
+    }, [isCreatingNewResume, activeResumeFile?.id, activeResumeFile?.path, activeResumeFile?.mimeType]);
 
-    // Unified Resume File Handler (Supports Text, Markdown, PDF, Word DOCX/DOC, RTF, ODT)
     const handleEquipResumeFiles = useCallback(
-        async (incomingFiles: File[]) => {
+        async (incomingFiles: File[], forceAddNew = false) => {
             const latestData = useChatStore.getState().interactionData ?? interactionData;
             if (!incomingFiles.length || !latestData) return;
 
@@ -484,23 +511,45 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             let lastFileIndex: string | null = null;
             let lastReadableText = '';
             let lastFileName = '';
+            let replacedExistingSlot = false;
             let seqNow = Date.now();
 
-            for (const file of incomingFiles) {
+            const targetReplaceFileIndex =
+                !forceAddNew && !isCreatingNewResume && activeResumeFile
+                    ? activeResumeFile.fileIndex
+                    : undefined;
+
+            const existingPaths = new Set(
+                getActiveFiles(workingData).map(f => f.path.toLowerCase()),
+            );
+
+            for (let idx = 0; idx < incomingFiles.length; idx++) {
+                const file = incomingFiles[idx];
                 try {
-                    const resolvedPath = getFileFullPath(file) || file.name || 'Resume.md';
+                    const rawPath = getFileFullPath(file) || file.name || 'Resume.md';
                     const { storedPayload, readableText } = await extractReadableTextFromResumeFile(file);
+
+                    const fileIndexToReplace = idx === 0 ? targetReplaceFileIndex : undefined;
+                    const resolvedPath = fileIndexToReplace
+                        ? rawPath
+                        : buildUniqueResumePath(rawPath, existingPaths);
+                    existingPaths.add(resolvedPath.toLowerCase());
+
                     const { updatedData, fileIndex } = upsertFileInHistories(
                         workingData,
                         resolvedPath,
                         storedPayload,
-                        undefined,
+                        fileIndexToReplace,
                         seqNow++,
                     );
                     workingData = updatedData;
                     lastFileIndex = fileIndex;
                     lastReadableText = readableText;
                     lastFileName = getFileBaseName(resolvedPath);
+
+                    if (fileIndexToReplace) {
+                        replacedExistingSlot = true;
+                    }
                 } catch (err) {
                     addToast(`Failed to import "${file.name}": ${(err as Error).message}`, 'error');
                 }
@@ -519,15 +568,25 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 updatedAt: Date.now(),
             };
             const finalData = savePersistedJobCampaignToHistories(workingData, nextCampaign);
+
+            setIsCreatingNewResume(false);
             setCampaign(nextCampaign);
             setResumeContent(lastReadableText);
             setResumeDraft(lastReadableText);
             setInteractionData(finalData);
             await saveRawInteractionData(finalData);
-            addToast(`Equipped resume "${lastFileName}" (#${lastFileIndex})!`, 'success');
+
+            addToast(
+                replacedExistingSlot && incomingFiles.length === 1
+                    ? `Replaced Resume #${lastFileIndex} with "${lastFileName}"!`
+                    : `Equipped resume "${lastFileName}" (#${lastFileIndex})!`,
+                'success',
+            );
         },
         [
             interactionData,
+            isCreatingNewResume,
+            activeResumeFile,
             isViewingPastSnapshot,
             setFocusedMessageId,
             campaign,
@@ -557,39 +616,78 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         [handleEquipResumeFiles],
     );
 
+    const handleStartCreateNewResumeSlot = useCallback(() => {
+        const nextNum = candidateResumeFiles.length + 1;
+        setIsCreatingNewResume(true);
+        setNewResumeFileName(`Resume_${nextNum}.md`);
+        setResumeContent('');
+        setResumeDraft('');
+        setIsEditingResume(true);
+    }, [candidateResumeFiles.length]);
+
     const handleSaveResumeDraft = useCallback(async () => {
         const latestData = useChatStore.getState().interactionData ?? interactionData;
         if (!latestData) return;
+
         const activeCampaign = campaign ?? (await loadPersistedJobCampaign(latestData));
-        const targetPath = activeResumeFile?.path || 'Resume.md';
+        const existingPaths = new Set(
+            getActiveFiles(latestData).map(f => f.path.toLowerCase()),
+        );
+
+        const isReplacingExisting = !isCreatingNewResume && Boolean(activeResumeFile);
+        const targetPath = isReplacingExisting
+            ? activeResumeFile!.path
+            : buildUniqueResumePath(newResumeFileName || 'Resume.md', existingPaths);
+
         const { updatedData, fileIndex } = upsertFileInHistories(
             latestData,
             targetPath,
             resumeDraft,
-            activeResumeFile?.fileIndex,
+            isReplacingExisting ? activeResumeFile!.fileIndex : undefined,
             Date.now(),
         );
+
         const nextCampaign: PersistedJobCampaignData = {
             ...activeCampaign,
             activeResumeFileIndex: fileIndex,
             updatedAt: Date.now(),
         };
         const finalData = savePersistedJobCampaignToHistories(updatedData, nextCampaign);
+
+        setIsCreatingNewResume(false);
         setCampaign(nextCampaign);
         setResumeContent(resumeDraft);
         setIsEditingResume(false);
         setInteractionData(finalData);
         await saveRawInteractionData(finalData);
-        addToast(`Saved "${getFileBaseName(targetPath)}" (#${fileIndex}).`, 'success');
-    }, [interactionData, campaign, activeResumeFile, resumeDraft, setInteractionData, addToast]);
 
-    // ── Extracted Resume Skills & On-Demand Computed Job Matches ───────
+        addToast(
+            isReplacingExisting
+                ? `Updated "${getFileBaseName(targetPath)}" (#${fileIndex}).`
+                : `Created & equipped "${getFileBaseName(targetPath)}" (#${fileIndex}).`,
+            'success',
+        );
+    }, [
+        interactionData,
+        campaign,
+        isCreatingNewResume,
+        activeResumeFile,
+        newResumeFileName,
+        resumeDraft,
+        setInteractionData,
+        addToast,
+    ]);
+
+    // ── Extracted Resume Competencies & On-Demand Computed Job Matches ──
     const extractedResume = useMemo(
-        () => extractSkillsFromText(resumeContent),
+        () => extractCompetenciesFromText(resumeContent),
         [resumeContent],
     );
-    const totalEquippedSkillsCount =
-        extractedResume.skills.length + extractedResume.experienceKeywords.length;
+
+    const resumeBreakdownText = useMemo(
+        () => formatCategorizedCountBreakdown(extractedResume.byCategory),
+        [extractedResume.byCategory],
+    );
 
     const computedMatches = useMemo<ComputedJobMatch[]>(() => {
         const jobs = campaign?.jobs || [];
@@ -598,6 +696,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             match: computeJobMatch(job, threshold),
             originalIdx,
         }));
+
         indexedList.sort((a, b) => {
             if (a.match.isAnalyzed !== b.match.isAnalyzed) {
                 return a.match.isAnalyzed ? -1 : 1;
@@ -612,6 +711,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             }
             return a.originalIdx - b.originalIdx;
         });
+
         return indexedList.map(item => item.match);
     }, [campaign?.jobs, campaign?.lockThresholdPercent]);
 
@@ -624,10 +724,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const byTab = computedMatches.filter(m => m.job.status === activeTab);
         const q = jobFilterQuery.trim().toLowerCase();
         if (!q) return byTab;
+
         return byTab.filter(m => {
             const confirmedChecks = BACKGROUND_CHECK_DEFINITIONS.filter(
                 def => m.job.backgroundChecks?.[def.key] === 1,
             ).map(def => `${def.shortLabel} ${def.label}`);
+
             const expBadge = formatWorkExperienceBadge(m.job.experienceYears, m.job.experienceMonths);
             const compBadge =
                 formatCompensationAndWorkBadge(
@@ -636,6 +738,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     m.job.workAmount,
                     m.job.workMetric,
                 ) || '';
+
             const haystack = [
                 m.job.title,
                 m.job.organization,
@@ -651,12 +754,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 m.job.workAmount || '',
                 m.job.workMetric || '',
                 m.job.source,
-                ...m.matchedSkills,
-                ...m.missingSkills,
+                ...m.allMatchedLabels,
+                ...m.allMissingLabels,
                 ...confirmedChecks,
             ]
                 .join(' ')
                 .toLowerCase();
+
             return haystack.includes(q);
         });
     }, [computedMatches, activeTab, jobFilterQuery]);
@@ -673,18 +777,26 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         return { scouted, suggested, applied };
     }, [computedMatches]);
 
-    const marketOverlapList = useMemo(
-        () => computeMarketSkillOverlap(campaign?.jobs || []),
+    const fullMarketOverlapList = useMemo(
+        () => computeMarketSkillOverlap(campaign?.jobs || [], 'all'),
         [campaign?.jobs],
     );
 
+    const marketOverlapList = useMemo(
+        () =>
+            overlapCategoryFilter === 'all'
+                ? fullMarketOverlapList
+                : fullMarketOverlapList.filter(item => item.category === overlapCategoryFilter),
+        [fullMarketOverlapList, overlapCategoryFilter],
+    );
+
     const topOverlappingSkills = useMemo(
-        () => marketOverlapList.filter(i => i.inResume).slice(0, 8),
+        () => marketOverlapList.filter(i => i.inResume).slice(0, 10),
         [marketOverlapList],
     );
 
     const topMissingSkills = useMemo(
-        () => marketOverlapList.filter(i => !i.inResume).slice(0, 6),
+        () => marketOverlapList.filter(i => !i.inResume).slice(0, 8),
         [marketOverlapList],
     );
 
@@ -719,6 +831,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const resolvedLocationBackgroundUrl = useMemo(() => {
         if (locationBackgroundUrl) return locationBackgroundUrl;
         if (!protagonistLocation || !protagonistLocation.images?.length) return null;
+
         const weights = protagonistLocation.backgroundImageWeights || {};
         const weightedIdx = protagonistLocation.images.findIndex(
             (_, idx) => (weights[idx] ?? 1) > 0,
@@ -726,6 +839,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const chosenImage =
             protagonistLocation.images[weightedIdx !== -1 ? weightedIdx : 0];
         if (!chosenImage) return null;
+
         return getLocationImageUrl(protagonistLocation.id, chosenImage);
     }, [locationBackgroundUrl, protagonistLocation]);
 
@@ -739,6 +853,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
     const recruiters = useMemo(() => {
         if (!interactionData) return [];
+
         const sliceUpToView = displayMessages.slice(0, currentIndex + 1);
         const hasLocations = Boolean(interactionData.locations && interactionData.locations.length > 0);
         const protagLocId = protagonistLocation?.id;
@@ -808,18 +923,22 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
     const activeRecruiter = useMemo(() => {
         if (!recruiters.length) return null;
+
         if (!isViewingPastSnapshot && isLoading && streamingCharacter) {
             const streamingMatch = recruiters.find(r => r.character.id === streamingCharacter.id);
             if (streamingMatch) return streamingMatch;
         }
+
         if (selectedRecruiterKey) {
             const manual = recruiters.find(r => r.key === selectedRecruiterKey);
             if (manual) return manual;
         }
+
         if (lastRecruiterMessage) {
             const lastMatch = recruiters.find(r => r.character.id === lastRecruiterMessage.character.id);
             if (lastMatch) return lastMatch;
         }
+
         return recruiters[0];
     }, [recruiters, isViewingPastSnapshot, isLoading, streamingCharacter, selectedRecruiterKey, lastRecruiterMessage]);
 
@@ -846,11 +965,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const otherCharacterVerdictsForSelectedJob = useMemo(() => {
         const map = selectedJobMatch?.job.characterVerdicts;
         if (!map) return [];
+
         const entries: Array<{
             characterId: string;
             characterName: string;
             compiledVerdict: string;
         }> = [];
+
         for (const [charId, verdict] of Object.entries(map)) {
             if (!verdict || charId === activeRecruiter?.character.id) continue;
             const participant = interactionData?.participants.find(p => p.id === charId);
@@ -884,15 +1005,16 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
     const hasSpeechBubbleContent = !isLoading && Boolean(speechBubbleText && speechBubbleText.trim());
 
-    // Timeline Snapshot Deletion / Branching / Cloning Flags (Aligned with MessageBubble.tsx & App.tsx)
     const isStemDisplayed = Boolean(
         displayedMessage &&
             interactionData?.parentMessageId &&
             displayedMessage.id === interactionData.parentMessageId,
     );
+
     const isMassDeletingDisplayed = Boolean(
         displayedMessage && massDeleteId === displayedMessage.id,
     );
+
     const canDeleteDisplayed =
         canDelete &&
         Boolean(displayedMessage) &&
@@ -902,12 +1024,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const isPointOnCharacter = useCallback(
         (img: HTMLImageElement, clientX: number, clientY: number): boolean => {
             if (!img.naturalWidth || !img.naturalHeight) return true;
+
             const rect = img.getBoundingClientRect();
             const clickX = clientX - rect.left;
             const clickY = clientY - rect.top;
             const elemWidth = rect.width;
             const elemHeight = rect.height;
-
             const imgRatio = img.naturalWidth / img.naturalHeight;
             const elemRatio = elemWidth / elemHeight;
 
@@ -981,17 +1103,21 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const dispatchRecruiterPrompt = useCallback(
         async (promptText: string) => {
             if (!interactionData) return;
+
             const protag =
                 protagonistChar ||
                 interactionData.participants.find(p =>
                     interactionData.protagonistIds?.includes(p.id),
                 ) ||
                 interactionData.participants[0];
+
             if (!protag) {
                 addToast('Add a protagonist character to interact with your AI Recruiter.', 'error');
                 return;
             }
+
             setIsSpeechBubbleHidden(false);
+
             if (activeRecruiter) {
                 await chatSessionCoordinator.sendDirectedAction(
                     promptText,
@@ -1011,6 +1137,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         async (targetJob: JobItem, recordVerdict = false) => {
             const latestData = useChatStore.getState().interactionData ?? interactionData;
             if (!latestData) return;
+
             setIsAnalyzingJobId(targetJob.id);
             try {
                 const latestCampaign = await loadPersistedJobCampaign(latestData);
@@ -1030,6 +1157,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 const updatedJobs = latestCampaign.jobs.map(j =>
                     j.id === analyzedJob.id ? analyzedJob : j,
                 );
+
                 persistCampaign(
                     {
                         ...latestCampaign,
@@ -1038,6 +1166,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     },
                     latestData,
                 );
+
                 addToast(
                     `Analyzed "${analyzedJob.title}": ${analyzedJob.matchScore ?? 0}% Match!`,
                     'success',
@@ -1054,10 +1183,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const handleAnalyzeAllJobs = useCallback(async () => {
         const latestData = useChatStore.getState().interactionData ?? interactionData;
         if (!latestData || !campaign) return;
+
         setIsBatchAnalyzing(true);
         try {
             const latestCampaign = await loadPersistedJobCampaign(latestData);
             const updatedJobs: JobItem[] = [];
+
             for (const job of latestCampaign.jobs) {
                 const analyzed = await analyzeJob({
                     job,
@@ -1070,6 +1201,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 });
                 updatedJobs.push(analyzed);
             }
+
             persistCampaign(
                 {
                     ...latestCampaign,
@@ -1162,12 +1294,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const confirmedChecksList = BACKGROUND_CHECK_DEFINITIONS.filter(
                 def => match.job.backgroundChecks?.[def.key] === 1,
             ).map(def => def.shortLabel);
+
             const compSummary = formatCompensationAndWorkBadge(
                 match.job.compensationAmount,
                 match.job.compensationCurrency,
                 match.job.workAmount,
                 match.job.workMetric,
             );
+            const matchedSummary = formatCategorizedPromptSummary(match.matchedCompetencies);
+            const missingSummary = formatCategorizedPromptSummary(match.missingCompetencies);
 
             const prompt = [
                 `*[Job Briefing Evaluation Request — Job ID: "${match.job.id}"]*`,
@@ -1178,12 +1313,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 `- **Location & Classification**: 📍 ${match.job.location} • ${formatWorkArrangementBadge(match.job.workArrangement)} • ${formatTenureBadge(match.job.tenureType)} • ${formatScheduleBadge(match.job.scheduleType)} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)}`,
                 compSummary ? `- **Compensation & Work Basis**: 💰 ${compSummary}` : '',
                 `- **Current Match Score**: ${match.isAnalyzed && match.matchScore !== null ? `${match.matchScore}%` : '--%'}`,
+                matchedSummary ? `- **Matched Competencies**: ${matchedSummary}` : '',
+                missingSummary ? `- **Missing / Stretch Competencies**: ${missingSummary}` : '',
                 confirmedChecksList.length > 0
                     ? `- **Present Background Checks**: ${confirmedChecksList.join(', ')}`
                     : '',
                 `- **Job Description**: ${match.job.description.slice(0, 900)}`,
                 match.job.organizationInfo ? `- **Organization Info**: ${match.job.organizationInfo.slice(0, 400)}` : '',
-                `Give me your honest in-character recruiter verdict: Is this a strong match for me, what background checks or requirements should I watch out for, and how should we position my resume? (If you edit ${campaignRef}, store your verdict under \`characterVerdicts["${recruiterCharId}"]\` and update \`matchScore\`, \`matchedSkills\`, \`missingSkills\`, and \`backgroundChecks\` for job \`${match.job.id}\`.)`,
+                `Give me your honest in-character recruiter verdict: Is this a strong match for me, what background checks or requirements should I watch out for, and how should we position my resume? (If you edit ${campaignRef}, store your verdict under \`characterVerdicts["${recruiterCharId}"]\` and update \`matchScore\`, \`matchedCompetencies\`, \`missingCompetencies\`, and \`backgroundChecks\` for job \`${match.job.id}\`.)`,
             ]
                 .filter(Boolean)
                 .join('\n');
@@ -1208,14 +1345,18 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 setActiveModal('resume');
                 return;
             }
+
+            const matchedSummary = formatCategorizedPromptSummary(match.matchedCompetencies);
+            const missingSummary = formatCategorizedPromptSummary(match.missingCompetencies);
+
             const prompt = [
                 `*[Resume Tailoring Request for ${match.job.title} @ ${match.job.organization}]*`,
                 `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) against this job:`,
                 `- **Role**: ${match.job.title} at ${match.job.organization} (${match.job.location} • ${match.job.workArrangement} • ${match.job.tenureType} • ${match.job.scheduleType} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)})`,
-                `- **Matched Skills**: ${match.matchedSkills.join(', ') || 'Analyze from description'}`,
-                `- **Missing Keywords to Weave In (Truthfully)**: ${match.missingSkills.join(', ') || 'Analyze from description'}`,
+                `- **Matched Competencies**: ${matchedSummary || 'Analyze from description'}`,
+                `- **Missing Competencies to Weave In (Truthfully)**: ${missingSummary || 'Analyze from description'}`,
                 `- **Job Description**: ${match.job.description.slice(0, 700)}`,
-                `Suggest targeted bullet-point improvements (or apply difference commands to File #${activeResumeFile.fileIndex}) to highlight my overlapping experience without fabricating any credentials.`,
+                `Suggest targeted bullet-point improvements (or apply difference commands to File #${activeResumeFile.fileIndex}) to highlight my overlapping technical, tool, methodology, and soft-skill experience without fabricating any credentials.`,
             ].join('\n');
 
             setActiveModal(null);
@@ -1229,11 +1370,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         async (targetJobMatch?: ComputedJobMatch | null) => {
             const topOverlapNames =
                 topOverlappingSkills.map(s => s.skill).join(', ') ||
-                extractedResume.skills.slice(0, 5).join(', ') ||
-                'Core Technical & Domain Skills';
+                extractedResume.allLabels.slice(0, 6).join(', ') ||
+                'Core Technical, Tool & Soft Competencies';
             const topGapNames =
                 topMissingSkills.map(s => s.skill).join(', ') ||
                 'Stretch Role Requirements';
+
             const resumeRef = activeResumeFile
                 ? `[File #${activeResumeFile.fileIndex}] (${activeResumeFile.path})`
                 : 'my background and our conversation';
@@ -1244,26 +1386,26 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     `*[🎤 Mock Interview Battle — Job: ${targetJobMatch.job.title} @ ${targetJobMatch.job.organization}]*`,
                     `Act as my interviewer and personal recruiter for **${targetJobMatch.job.title}** at **${targetJobMatch.job.organization}** (${targetJobMatch.job.location} • ${targetJobMatch.job.workArrangement} • ${targetJobMatch.job.tenureType} • ${targetJobMatch.job.scheduleType} • ${formatSeniorityBadge(targetJobMatch.job.seniorityLevel)} • ${formatWorkExperienceBadge(targetJobMatch.job.experienceYears, targetJobMatch.job.experienceMonths)}).`,
                     `- **Candidate Resume**: ${resumeRef}`,
-                    `- **Overlapping Technologies & Skills**: ${targetJobMatch.matchedSkills.join(', ') || topOverlapNames}`,
-                    `- **Gap / Stretch Technologies**: ${targetJobMatch.missingSkills.join(', ') || topGapNames}`,
+                    `- **Overlapping Competencies**: ${targetJobMatch.allMatchedLabels.join(', ') || topOverlapNames}`,
+                    `- **Gap / Stretch Competencies**: ${targetJobMatch.allMissingLabels.join(', ') || topGapNames}`,
                     `- **Job Description**: ${targetJobMatch.job.description.slice(0, 650)}`,
                     `Conduct a ${mockQuestionCount}-question mock interview with me one question at a time. Start with Question 1 right now, wait for my response, and critique my answer after each turn!`,
                 ].join('\n');
             } else if (mockFocusMode === 'gap_defense') {
                 prompt = [
-                    `*[🎤 Mock Interview Battle — Skill Gap Defense Mode]*`,
-                    `Based on my resume (${resumeRef}) and the jobs I'm targeting, my strongest overlapping skills are **${topOverlapNames}**, while the most common missing skills in job descriptions are **${topGapNames}**.`,
+                    `*[🎤 Mock Interview Battle — Competency Gap Defense Mode]*`,
+                    `Based on my resume (${resumeRef}) and the jobs I'm targeting, my strongest overlapping competencies are **${topOverlapNames}**, while the most common missing competencies in job descriptions are **${topGapNames}**.`,
                     `Conduct a ${mockQuestionCount}-question mock interview where you challenge me on how I would handle or quickly ramp up on **${topGapNames}** by leveraging my existing experience in **${topOverlapNames}**. Ask Question 1 now!`,
                 ].join('\n');
             } else if (mockFocusMode === 'behavioral_star') {
                 prompt = [
-                    `*[🎤 Mock Interview Battle — Behavioral & Architecture STAR Mode]*`,
-                    `Based on my resume (${resumeRef}) and core stack (**${topOverlapNames}**), conduct a ${mockQuestionCount}-question behavioral and architectural deep-dive interview using the STAR method (Situation, Task, Action, Result). Ask Question 1 now!`,
+                    `*[🎤 Mock Interview Battle — Behavioral, Soft Skills & Architecture STAR Mode]*`,
+                    `Based on my resume (${resumeRef}) and core competencies (**${topOverlapNames}**), conduct a ${mockQuestionCount}-question behavioral, leadership, and architectural deep-dive interview using the STAR method (Situation, Task, Action, Result). Ask Question 1 now!`,
                 ].join('\n');
             } else {
                 prompt = [
-                    `*[🎤 Mock Interview Battle — Top Overlapping Technologies & Experience]*`,
-                    `Based on my resume (${resumeRef}) and analyzed job listings, the most common and overlapping technologies, skills, and experiences are: **${topOverlapNames}**.`,
+                    `*[🎤 Mock Interview Battle — Top Overlapping Competencies]*`,
+                    `Based on my resume (${resumeRef}) and analyzed job listings, the most common overlapping competencies are: **${topOverlapNames}**.`,
                     `Act as my personal recruiter and technical interviewer. Conduct a ${mockQuestionCount}-question mock interview focused specifically on **${topOverlapNames}** one question at a time. Ask Question 1 now!`,
                 ].join('\n');
             }
@@ -1292,7 +1434,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         [
             topOverlappingSkills,
             topMissingSkills,
-            extractedResume.skills,
+            extractedResume.allLabels,
             activeResumeFile,
             mockFocusMode,
             mockQuestionCount,
@@ -1318,6 +1460,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const handleRunApiScout = useCallback(async () => {
         if (!campaign) return;
         setIsScouting(true);
+
         const parsedYearsFilter =
             experienceYearsFilter.trim() !== ''
                 ? Math.max(0, Number.parseInt(experienceYearsFilter, 10) || 0)
@@ -1364,6 +1507,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     jobs: mergedJobs,
                     updatedAt: Date.now(),
                 };
+
                 persistCampaign(nextCampaign);
                 addToast(
                     `Scouted ${dedupedNew.length} new jobs via ${usedProviders.join(' & ')}!`,
@@ -1395,6 +1539,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             addToast('Please enter both a Job Title and Organization Name.', 'error');
             return;
         }
+
         const now = Date.now();
         const descText = customDescription.trim() || 'Custom job added by user.';
         const mergedChecks = inferBackgroundChecksFromText(
@@ -1444,7 +1589,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             jobs: [newJob, ...campaign.jobs],
             updatedAt: now,
         };
+
         persistCampaign(nextCampaign);
+
         setCustomTitle('');
         setCustomOrganization('');
         setCustomLocation('');
@@ -1459,9 +1606,11 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         setCustomDescription('');
         setCustomOrganizationInfo('');
         setCustomBackgroundChecks(createDefaultBackgroundChecks());
+
         setShowCustomJobForm(false);
         setActiveModal(null);
         setActiveTab('scouted');
+
         addToast(`Added Job "${newJob.title}" at ${newJob.organization}!`, 'success');
     }, [
         campaign,
@@ -1506,6 +1655,52 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         return createPortal(node, document.body);
     };
 
+    const renderCategorizedCompetencyBlocks = (
+        competencies: CategorizedCompetencies,
+        variant: 'matched' | 'missing',
+    ) => {
+        const nonEmptyCategories = COMPETENCY_CATEGORY_ORDER.filter(
+            cat => competencies[cat].length > 0,
+        );
+        if (nonEmptyCategories.length === 0) {
+            return <span className="jb-muted-hint">—</span>;
+        }
+        return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {nonEmptyCategories.map(cat => {
+                    const meta = COMPETENCY_CATEGORY_META[cat];
+                    const items = competencies[cat];
+                    return (
+                        <div key={cat}>
+                            <div
+                                style={{
+                                    fontSize: '0.72rem',
+                                    fontWeight: 600,
+                                    opacity: 0.85,
+                                    marginBottom: '4px',
+                                }}
+                            >
+                                {meta.icon} {meta.shortLabel} ({items.length})
+                            </div>
+                            <div className="jb-chip-cloud">
+                                {items.map(item => (
+                                    <span
+                                        key={`${cat}-${item.label}`}
+                                        className={`jb-skill-chip ${variant} ${item.requirement}`}
+                                        title={item.requirement === 'required' ? 'Hard Requirement' : 'Preferred / Nice-to-have'}
+                                    >
+                                        {variant === 'matched' ? '✓' : '+'} {item.label}
+                                        {item.requirement === 'preferred' && <span className="jb-chip-req-badge">★</span>}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    };
+
     return (
         <div className="jb-job-root" style={bgStyle}>
             {/* Decorative Halftone & Angled Glass Ribbons */}
@@ -1516,6 +1711,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             <input
                 ref={resumeUploadInputRef}
                 type="file"
+                multiple
                 accept=".pdf,.doc,.docx,.rtf,.odt,.txt,.md,.json,.csv,.tex,.html,.log,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 style={{ display: 'none' }}
                 onChange={handleUploadResumeFile}
@@ -1538,7 +1734,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 <span>Campaign Guide</span>
                             </span>
                         </button>
-
                         <button
                             type="button"
                             className="jb-slanted-info-pill"
@@ -1800,8 +1995,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         <div className="jb-schedule-banner">
                             {activeResumeFile ? (
                                 <span>
-                                    📄 Equipped: <strong>{getFileBaseName(activeResumeFile.path)}</strong> •{' '}
-                                    {totalEquippedSkillsCount} Skills ({extractedResume.skills.slice(0, 4).join(', ') || 'Ready'}) •{' '}
+                                    📄 Equipped (#{activeResumeFile.fileIndex}/{candidateResumeFiles.length}):{' '}
+                                    <strong>{getFileBaseName(activeResumeFile.path)}</strong> •{' '}
+                                    {extractedResume.totalCount} Competencies (
+                                    {resumeBreakdownText || 'Ready'}) •{' '}
                                     {analyzedJobsCount}/{computedMatches.length} Jobs Analyzed
                                 </span>
                             ) : (
@@ -1843,11 +2040,11 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
                 {/* ═══ RIGHT PANEL: Single General Search Bar + Slanted-Tab Job List Panel ═══ */}
                 <div className="jb-right-job-panel">
-                    {/* Single Outside General Search Bar + Action Buttons (Detailed Search Inputs Live Inside Scout Modal) */}
+                    {/* Single Outside General Search Bar + Action Buttons */}
                     <div className="jb-job-search-bar">
                         <div
                             className="jb-search-input-wrap"
-                            title="General search across displayed jobs (title, organization, location, arrangement, tenure, schedule, seniority, experience, compensation, currency, work amount, work metric, skills, or background checks)"
+                            title="General search across displayed jobs (title, organization, location, arrangement, tenure, schedule, seniority, experience, compensation, currency, work amount, work metric, competencies, or background checks)"
                         >
                             <span className="jb-search-icon">🔎</span>
                             <input
@@ -1856,7 +2053,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 value={jobFilterQuery}
                                 onChange={e => setJobFilterQuery(e.target.value)}
                                 onKeyDown={e => e.stopPropagation()}
-                                placeholder="Search jobs (title, organization, location, seniority, experience, currency, metric, skills)..."
+                                placeholder="Search jobs (title, org, location, seniority, currency, tech/soft skills)..."
                             />
                             {jobFilterQuery && (
                                 <button
@@ -1869,7 +2066,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 </button>
                             )}
                         </div>
-
                         <div className="jb-quick-scout-wrap">
                             <button
                                 type="button"
@@ -1938,13 +2134,23 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     <div className="jb-job-list">
                         {filteredMatchesForTab.map((match, idx) => {
                             const jobNumber = String(idx + 1).padStart(2, '0');
-                            const { job, isAnalyzed, matchScore, matchedSkills, missingSkills, isLockedJob } = match;
+                            const {
+                                job,
+                                isAnalyzed,
+                                matchScore,
+                                allMatchedItems,
+                                allMissingItems,
+                                isLockedJob,
+                            } = match;
+
                             const hasCurrentRecruiterVerdict = Boolean(
                                 activeRecruiter && job.characterVerdicts?.[activeRecruiter.character.id],
                             );
+
                             const confirmedYesCheckCount = BACKGROUND_CHECK_DEFINITIONS.filter(
                                 def => job.backgroundChecks?.[def.key] === 1,
                             ).length;
+
                             const compBadge = formatCompensationAndWorkBadge(
                                 job.compensationAmount,
                                 job.compensationCurrency,
@@ -2027,24 +2233,38 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             )}
                                         </div>
 
-                                        {/* Mini Skill Overlap Chips (Only rendered when analyzed skills exist) */}
-                                        {isAnalyzed && (matchedSkills.length > 0 || missingSkills.length > 0) && (
+                                        {/* Mini Competency Overlap Chips (Ordered by priority: Technical -> Tools -> Certs -> Methods -> Soft -> Languages) */}
+                                        {isAnalyzed && (allMatchedItems.length > 0 || allMissingItems.length > 0) && (
                                             <div className="jb-job-skills-row">
-                                                {matchedSkills.slice(0, 4).map(skill => (
-                                                    <span key={skill} className="jb-skill-chip matched">
-                                                        ✓ {skill}
-                                                    </span>
-                                                ))}
-                                                {missingSkills.slice(0, 2).map(skill => (
-                                                    <span key={skill} className="jb-skill-chip missing">
-                                                        + {skill}
-                                                    </span>
-                                                ))}
+                                                {allMatchedItems.slice(0, 4).map(item => {
+                                                    const catIcon =
+                                                        COMPETENCY_CATEGORY_META[
+                                                            getCompetencyCategoryByLabel(item.label)
+                                                        ].icon;
+                                                    return (
+                                                        <span key={item.label} className={`jb-skill-chip matched ${item.requirement}`} title={item.requirement === 'preferred' ? 'Preferred' : 'Required'}>
+                                                            ✓ {catIcon} {item.label}
+                                                            {item.requirement === 'preferred' && <span className="jb-chip-req-badge">★</span>}
+                                                        </span>
+                                                    );
+                                                })}
+                                                {allMissingItems.slice(0, 2).map(item => {
+                                                    const catIcon =
+                                                        COMPETENCY_CATEGORY_META[
+                                                            getCompetencyCategoryByLabel(item.label)
+                                                        ].icon;
+                                                    return (
+                                                        <span key={item.label} className={`jb-skill-chip missing ${item.requirement}`} title={item.requirement === 'preferred' ? 'Preferred' : 'Required'}>
+                                                            + {catIcon} {item.label}
+                                                            {item.requirement === 'preferred' && <span className="jb-chip-req-badge">★</span>}
+                                                        </span>
+                                                    );
+                                                })}
                                             </div>
                                         )}
                                     </div>
 
-                                    {/* Right Slanted Action Button (Strictly only this button opens the Job Briefing) */}
+                                    {/* Right Slanted Action Button */}
                                     <div className="jb-job-action-col">
                                         {isLockedJob ? (
                                             <button
@@ -2122,8 +2342,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             </div>
 
             {/* ═══════════════════════════════════════════════════════════════════════
-               PORTAL MODALS
-               ═══════════════════════════════════════════════════════════════════════ */}
+                PORTAL MODALS
+            ════════════════════════════════════════════════════════════════════════ */}
 
             {/* MODAL 0: CAMPAIGN PLAY GUIDE */}
             {activeModal === 'guide' &&
@@ -2153,15 +2373,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         1. 📄 Equip Your Resume & Talk with Your Recruiter
                                     </span>
                                     <p style={{ fontSize: '0.8rem', lineHeight: 1.55 }}>
-                                        Drop or upload your resume (PDF, Word, RTF, Markdown, or Text) in <code>interactionData.fileHistories</code> and converse with your AI Recruiter. Both your resume and your conversation history with the protagonist are used when evaluating job fit!
+                                        Drop or upload your resumes (PDF, Word, RTF, Markdown, or Text) in <code>interactionData.fileHistories</code> and converse with your AI Recruiter. Selecting an existing resume and uploading a file replaces that resume, or choose <strong>＋ Add New Resume...</strong> to add another resume!
                                     </p>
                                 </div>
                                 <div className="jb-briefing-card">
                                     <span className="jb-section-title">
-                                        2. ⚡ On-Demand Job Analysis (Option B + Option A Decision Model)
+                                        2. ⚡ Multi-Category Competency Analysis (Option B + Option A Decision Model)
                                     </span>
                                     <p style={{ fontSize: '0.8rem', lineHeight: 1.55 }}>
-                                        All scouted jobs start unanalyzed (<code>--%</code>). Click <strong>⚡ Analyze Job</strong>, <strong>⚡ Analyze All</strong>, or <strong>🔍 Ask Recruiter Verdict</strong> to compute real skill overlap, infer background checks, and—when a Decision Model is active—evaluate your fit score from your resume and conversation!
+                                        All scouted jobs start unanalyzed (<code>--%</code>). Click <strong>⚡ Analyze Job</strong>, <strong>⚡ Analyze All</strong>, or <strong>🔍 Ask Recruiter Verdict</strong> to compute weighted overlap across 12 categories (⚙️ Technical, 🧰 Tools, 🏅 Certifications, 🏗️ Methodologies, 👑 Leadership, 🤝 Collaboration, 🧠 Cognitive, 🚀 Execution, 🌱 Adaptability, ✍️ Written, 🗣️ Verbal, 🌐 Languages), infer background checks, and—when a Decision Model is active—evaluate your fit score!
                                     </p>
                                 </div>
                                 <div className="jb-briefing-card">
@@ -2177,7 +2397,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         4. 👤 Per-Character Recruiter Verdicts & 🎤 Mock Interviews
                                     </span>
                                     <p style={{ fontSize: '0.8rem', lineHeight: 1.55 }}>
-                                        Each AI Character stores their own independent verdict on every job under <code>characterVerdicts[characterId]</code> in <code>.lorereactor/job_campaign.json</code>. Launch a <strong>Mock Interview</strong> to drill your top overlapping skills!
+                                        Each AI Character stores their own independent verdict on every job under <code>characterVerdicts[characterId]</code> in <code>.lorereactor/job_campaign.json</code>. Launch a <strong>Mock Interview</strong> to drill your top overlapping competencies!
                                     </p>
                                 </div>
                             </div>
@@ -2251,7 +2471,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ×
                                 </button>
                             </div>
-
                             <div className="modal-body jb-modal-body">
                                 <div className="jb-job-status-bar">
                                     <span className="jb-status-label">
@@ -2291,41 +2510,26 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     <div className="jb-briefing-card">
                                         <span className="jb-section-title">
                                             🟢 Overlapping Strengths (
-                                            {selectedJobMatch.matchedSkills.length})
+                                            {selectedJobMatch.allMatchedLabels.length})
                                         </span>
-                                        <div className="jb-chip-cloud">
-                                            {selectedJobMatch.matchedSkills.length > 0 ? (
-                                                selectedJobMatch.matchedSkills.map(s => (
-                                                    <span key={s} className="jb-skill-chip matched">
-                                                        ✓ {s}
-                                                    </span>
-                                                ))
-                                            ) : (
-                                                <span className="jb-muted-hint">—</span>
-                                            )}
-                                        </div>
+                                        {renderCategorizedCompetencyBlocks(
+                                            selectedJobMatch.matchedCompetencies,
+                                            'matched',
+                                        )}
                                     </div>
-
                                     <div className="jb-briefing-card">
                                         <span className="jb-section-title">
                                             🟡 Missing / Stretch Requirements (
-                                            {selectedJobMatch.missingSkills.length})
+                                            {selectedJobMatch.allMissingLabels.length})
                                         </span>
-                                        <div className="jb-chip-cloud">
-                                            {selectedJobMatch.missingSkills.length > 0 ? (
-                                                selectedJobMatch.missingSkills.map(s => (
-                                                    <span key={s} className="jb-skill-chip missing">
-                                                        + {s}
-                                                    </span>
-                                                ))
-                                            ) : (
-                                                <span className="jb-muted-hint">—</span>
-                                            )}
-                                        </div>
+                                        {renderCategorizedCompetencyBlocks(
+                                            selectedJobMatch.missingCompetencies,
+                                            'missing',
+                                        )}
                                     </div>
                                 </div>
 
-                                {/* Read-Only Ordered Background Check Intelligence Panel (Present • Unknown • Not-Present) */}
+                                {/* Read-Only Ordered Background Check Intelligence Panel */}
                                 <div className="jb-briefing-card">
                                     <span className="jb-section-title">
                                         🛡️ Background Check Intelligence
@@ -2398,10 +2602,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     </div>
                                 </div>
                             </div>
-
-                            {/* 2-Row Symmetrical Briefing Footer:
-                                Row 1: Ask Recruiter Verdict + Tailor Resume
-                                Row 2 (Own Row): Mock Interview Job + Apply Now */}
                             <div className="jb-modal-footer jb-briefing-footer">
                                 <div className="jb-briefing-footer-row">
                                     <button
@@ -2443,7 +2643,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     </div>,
                 )}
 
-            {/* MODAL 2: SCOUT JOBS RADAR (Detailed Search Inputs Inside Modal) */}
+            {/* MODAL 2: SCOUT JOBS RADAR */}
             {activeModal === 'scout' &&
                 renderModalPortal(
                     <div className="modal-overlay" onClick={() => setActiveModal(null)}>
@@ -2465,7 +2665,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ×
                                 </button>
                             </div>
-
                             <div className="modal-body jb-modal-body">
                                 <div className="jb-briefing-section">
                                     <div className="editor-row">
@@ -2492,7 +2691,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             />
                                         </div>
                                     </div>
-
                                     <div className="editor-row">
                                         <div>
                                             <label className="editor-label">Work Arrangement</label>
@@ -2528,7 +2726,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             </select>
                                         </div>
                                     </div>
-
                                     <div className="editor-row">
                                         <div>
                                             <label className="editor-label">Schedule Category</label>
@@ -2564,8 +2761,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             </select>
                                         </div>
                                     </div>
-
-                                    {/* Separate Work Experience Category: Number Of Years + Number Of Months */}
                                     <div className="editor-row">
                                         <div>
                                             <label className="editor-label">
@@ -2596,7 +2791,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             />
                                         </div>
                                     </div>
-
                                     <div className="editor-row-full">
                                         <div>
                                             <label className="editor-label">API Provider</label>
@@ -2624,7 +2818,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             </select>
                                         </div>
                                     </div>
-
                                     <div className="jb-api-status-strip">
                                         <span>
                                             🔑 Active API Key Container:{' '}
@@ -2643,7 +2836,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             Configure
                                         </button>
                                     </div>
-
                                     <div className="jb-scout-actions-row">
                                         <button
                                             type="button"
@@ -2784,8 +2976,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 </select>
                                             </div>
                                         </div>
-
-                                        {/* Separate Work Experience Category: Number Of Years + Number Of Months */}
                                         <div className="editor-row">
                                             <div>
                                                 <label className="editor-label">
@@ -2816,8 +3006,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 />
                                             </div>
                                         </div>
-
-                                        {/* Separate Compensation Amount + Compensation Currency */}
                                         <div className="editor-row">
                                             <div>
                                                 <label className="editor-label">
@@ -2844,8 +3032,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 />
                                             </div>
                                         </div>
-
-                                        {/* Separate Work Amount + Work Metric */}
                                         <div className="editor-row">
                                             <div>
                                                 <label className="editor-label">
@@ -2872,7 +3058,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 />
                                             </div>
                                         </div>
-
                                         <div className="editor-row-full">
                                             <label className="editor-label">
                                                 Job Description & Requirements
@@ -2882,7 +3067,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 rows={4}
                                                 value={customDescription}
                                                 onChange={e => setCustomDescription(e.target.value)}
-                                                placeholder="Paste full job description here so your AI Recruiter can analyze skill overlap and background checks..."
+                                                placeholder="Paste full job description here so your AI Recruiter can analyze competency overlap and background checks..."
                                             />
                                         </div>
                                         <div className="editor-row-full">
@@ -2952,7 +3137,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     </div>,
                 )}
 
-            {/* MODAL 3: RESUME LOADOUT & EDITOR (Wrapped in FileDropArea for PDF, Word, RTF, ODT, Markdown & Text) */}
+            {/* MODAL 3: RESUME LOADOUT & EDITOR */}
             {activeModal === 'resume' &&
                 renderModalPortal(
                     <div className="modal-overlay" onClick={() => setActiveModal(null)}>
@@ -2966,16 +3151,20 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     void handleEquipResumeFiles(files);
                                 }}
                                 acceptedTypes={RESUME_ACCEPTED_FILE_CATEGORIES}
-                                overlayTitle="Drop Resume to Equip"
+                                overlayTitle={
+                                    !isCreatingNewResume && activeResumeFile
+                                        ? `Drop File to Replace #${activeResumeFile.fileIndex} (${getFileBaseName(activeResumeFile.path)})`
+                                        : 'Drop File to Add New Resume'
+                                }
                                 overlaySubtitle="Supports PDF, Word (.docx, .doc), RTF, ODT, Markdown, Text & Code files"
                                 style={{ height: 'auto', maxHeight: 'inherit' }}
                             >
                                 <div className="jb-modal-header">
                                     <div className="jb-modal-header-title">
                                         <span className="jb-modal-tag">RESUME LOADOUT</span>
-                                        <h2>📄 Equip & Tailor Your Resume</h2>
+                                        <h2>📄 Equip & Tailor Your Resumes</h2>
                                         <p className="jb-modal-sub">
-                                            Drop any PDF, Word, Markdown, or Text resume anywhere in this modal — stored in <code>interactionData.fileHistories</code>!
+                                            Select an existing resume to replace it when uploading/dropping a file, or select <strong>＋ Add New Resume...</strong> to add another resume to <code>interactionData.fileHistories</code>!
                                         </p>
                                     </div>
                                     <button
@@ -2986,42 +3175,65 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         ×
                                     </button>
                                 </div>
-
                                 <div className="modal-body jb-modal-body">
                                     <div className="jb-resume-toolbar">
                                         <div className="jb-resume-selector-group">
-                                            <label className="editor-label">Equipped Resume File:</label>
+                                            <label className="editor-label">
+                                                Selected Resume Slot ({candidateResumeFiles.length} in workspace):
+                                            </label>
                                             <select
                                                 className="editor-select"
-                                                value={activeResumeFile?.fileIndex || ''}
+                                                value={
+                                                    isCreatingNewResume || !activeResumeFile
+                                                        ? NEW_RESUME_SELECT_VALUE
+                                                        : activeResumeFile.fileIndex
+                                                }
                                                 onChange={e => {
+                                                    const val = e.target.value;
+                                                    if (val === NEW_RESUME_SELECT_VALUE) {
+                                                        handleStartCreateNewResumeSlot();
+                                                        return;
+                                                    }
+                                                    setIsCreatingNewResume(false);
                                                     if (!campaign) return;
                                                     persistCampaign({
                                                         ...campaign,
-                                                        activeResumeFileIndex: e.target.value || null,
+                                                        activeResumeFileIndex: val || null,
                                                     });
                                                 }}
                                             >
-                                                {candidateResumeFiles.length === 0 && (
-                                                    <option value="">
-                                                        No resume files in workspace yet
-                                                    </option>
-                                                )}
                                                 {candidateResumeFiles.map(f => (
                                                     <option key={f.fileIndex} value={f.fileIndex}>
                                                         #{f.fileIndex} — {f.path}
                                                     </option>
                                                 ))}
+                                                <option value={NEW_RESUME_SELECT_VALUE}>
+                                                    ＋ Add New Resume...
+                                                </option>
                                             </select>
                                         </div>
                                         <div className="jb-resume-upload-btns">
                                             <button
                                                 type="button"
                                                 className="jb-action-btn secondary"
-                                                onClick={() => resumeUploadInputRef.current?.click()}
-                                                title="Upload PDF, Word (.docx/.doc), RTF, ODT, Markdown, or Text resume"
+                                                onClick={handleStartCreateNewResumeSlot}
+                                                title="Switch to a new resume slot so your next upload or save adds a new resume"
                                             >
-                                                📤 Upload Resume (PDF / Word / Text)
+                                                ＋ New Resume
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="jb-action-btn secondary"
+                                                onClick={() => resumeUploadInputRef.current?.click()}
+                                                title={
+                                                    !isCreatingNewResume && activeResumeFile
+                                                        ? `Upload PDF, Word, or Text file to replace #${activeResumeFile.fileIndex} (${activeResumeFile.path})`
+                                                        : 'Upload PDF, Word (.docx/.doc), RTF, ODT, Markdown, or Text file as a new resume'
+                                                }
+                                            >
+                                                {!isCreatingNewResume && activeResumeFile
+                                                    ? `📤 Upload to Replace #${activeResumeFile.fileIndex}`
+                                                    : '📤 Upload New Resume'}
                                             </button>
                                             <button
                                                 type="button"
@@ -3029,39 +3241,51 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 onClick={() => setIsEditingResume(v => !v)}
                                             >
                                                 {isEditingResume
-                                                    ? '👁️ Preview Skills'
+                                                    ? '👁️ Preview Competencies'
                                                     : '✎ Edit Resume Text'}
                                             </button>
                                         </div>
                                     </div>
 
+                                    {isCreatingNewResume && (
+                                        <div className="editor-row-full">
+                                            <label className="editor-label">
+                                                New Resume Filename (for manual text save):
+                                            </label>
+                                            <input
+                                                type="text"
+                                                className="editor-input"
+                                                value={newResumeFileName}
+                                                onChange={e => setNewResumeFileName(e.target.value)}
+                                                onKeyDown={e => e.stopPropagation()}
+                                                placeholder="e.g. Resume_2.md"
+                                            />
+                                        </div>
+                                    )}
+
                                     <div className="jb-briefing-card">
                                         <span className="jb-section-title">
-                                            ⚡ Detected Resume Skills ({totalEquippedSkillsCount})
+                                            ⚡ Detected Resume Competencies ({extractedResume.totalCount})
                                         </span>
-                                        <div className="jb-chip-cloud">
-                                            {totalEquippedSkillsCount > 0 ? (
-                                                [
-                                                    ...extractedResume.skills,
-                                                    ...extractedResume.experienceKeywords,
-                                                ].map(skill => (
-                                                    <span key={skill} className="jb-skill-chip matched">
-                                                        ⚡ {skill}
-                                                    </span>
-                                                ))
-                                            ) : (
-                                                <span className="jb-muted-hint">
-                                                    Drag & drop a PDF, Word, or text resume anywhere into this modal, or paste below, then run job analysis!
-                                                </span>
-                                            )}
-                                        </div>
+                                        {extractedResume.totalCount > 0 ? (
+                                            renderCategorizedCompetencyBlocks(
+                                                extractedResume.byCategory,
+                                                'matched',
+                                            )
+                                        ) : (
+                                            <span className="jb-muted-hint">
+                                                {!isCreatingNewResume && activeResumeFile
+                                                    ? `Drag & drop a file anywhere here to replace #${activeResumeFile.fileIndex} (${getFileBaseName(activeResumeFile.path)}), or edit below!`
+                                                    : 'Drag & drop a PDF, Word, or text resume anywhere into this modal, or paste below, to add a new resume!'}
+                                            </span>
+                                        )}
                                     </div>
 
                                     <div className="jb-briefing-section">
                                         <span className="jb-section-title">
-                                            {activeResumeFile
-                                                ? `📝 #${activeResumeFile.fileIndex} ${activeResumeFile.path}`
-                                                : '📝 New Resume.md'}
+                                            {!isCreatingNewResume && activeResumeFile
+                                                ? `📝 #${activeResumeFile.fileIndex} ${activeResumeFile.path} (Selected — Uploading/Saving Replaces This Resume)`
+                                                : `📝 New Resume Slot (${newResumeFileName || 'Resume.md'})`}
                                         </span>
                                         <textarea
                                             className="editor-textarea jb-resume-textarea"
@@ -3076,19 +3300,18 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         />
                                     </div>
                                 </div>
-
                                 <div className="jb-modal-footer">
                                     <button
                                         type="button"
                                         className="jb-action-btn secondary"
                                         onClick={async () => {
                                             if (!activeResumeFile) {
-                                                addToast('Save or upload your resume first!', 'info');
+                                                addToast('Save or select a resume first!', 'info');
                                                 return;
                                             }
                                             setActiveModal(null);
                                             await dispatchRecruiterPrompt(
-                                                `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) and critique its strengths, weak spots, and which of our scouted jobs in ${JOB_CAMPAIGN_STORAGE_PATH} I should prioritize!`,
+                                                `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) and critique its technical, tool, methodology, certification, and soft-skill strengths, weak spots, and which of our scouted jobs in ${JOB_CAMPAIGN_STORAGE_PATH} I should prioritize!`,
                                             );
                                         }}
                                     >
@@ -3099,7 +3322,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         className="jb-action-btn primary"
                                         onClick={handleSaveResumeDraft}
                                     >
-                                        💾 Save & Equip Resume
+                                        {!isCreatingNewResume && activeResumeFile
+                                            ? `💾 Save & Replace #${activeResumeFile.fileIndex}`
+                                            : '💾 Save & Add New Resume'}
                                     </button>
                                 </div>
                             </FileDropArea>
@@ -3107,7 +3332,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     </div>,
                 )}
 
-            {/* MODAL 4: MARKET SKILL OVERLAP MATRIX */}
+            {/* MODAL 4: MARKET COMPETENCY OVERLAP MATRIX */}
             {activeModal === 'overlap' &&
                 renderModalPortal(
                     <div className="modal-overlay" onClick={() => setActiveModal(null)}>
@@ -3118,8 +3343,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         >
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
-                                    <span className="jb-modal-tag">SKILL OVERLAP INTELLIGENCE</span>
-                                    <h2>📊 Most Common & Overlapping Skills</h2>
+                                    <span className="jb-modal-tag">COMPETENCY OVERLAP INTELLIGENCE</span>
+                                    <h2>📊 Most Common & Overlapping Competencies</h2>
                                     <p className="jb-modal-sub">
                                         Aggregated across {analyzedJobsCount} analyzed job(s)
                                     </p>
@@ -3132,7 +3357,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ×
                                 </button>
                             </div>
-
                             <div className="modal-body jb-modal-body">
                                 {analyzedJobsCount === 0 ? (
                                     <div className="jb-briefing-card">
@@ -3140,7 +3364,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             ⚡ No Jobs Analyzed Yet
                                         </span>
                                         <p className="jb-muted-hint" style={{ marginBottom: '12px' }}>
-                                            Skill overlap is computed strictly from analyzed jobs. Click below to analyze all current jobs using your equipped resume, conversation history, and Decision Model!
+                                            Competency overlap is computed strictly from analyzed jobs. Click below to analyze all current jobs using your equipped resume, conversation history, and Decision Model!
                                         </p>
                                         <button
                                             type="button"
@@ -3152,76 +3376,123 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </button>
                                     </div>
                                 ) : (
-                                    <div className="jb-briefing-grid">
-                                        <div className="jb-briefing-card">
-                                            <span className="jb-section-title">
-                                                🟢 Your Top Overlapping Strengths
-                                            </span>
-                                            <div className="jb-overlap-bars">
-                                                {topOverlappingSkills.length > 0 ? (
-                                                    topOverlappingSkills.map(item => (
-                                                        <div key={item.skill} className="jb-overlap-row">
-                                                            <div className="jb-overlap-row-top">
-                                                                <strong>✓ {item.skill}</strong>
-                                                                <span>
-                                                                    {item.jobCount}/{analyzedJobsCount}{' '}
-                                                                    analyzed jobs ({item.jobPercentage}%)
-                                                                </span>
-                                                            </div>
-                                                            <div className="jb-overlap-track">
-                                                                <div
-                                                                    className="jb-overlap-fill matched"
-                                                                    style={{
-                                                                        width: `${item.jobPercentage}%`,
-                                                                    }}
-                                                                />
-                                                            </div>
-                                                        </div>
-                                                    ))
-                                                ) : (
-                                                    <p className="jb-muted-hint">
-                                                        No overlapping skills matched yet across analyzed jobs.
-                                                    </p>
-                                                )}
-                                            </div>
+                                    <>
+                                        {/* Category Filter Pills */}
+                                        <div className="jb-status-pills" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
+                                            <button
+                                                type="button"
+                                                className={`jb-status-pill ${overlapCategoryFilter === 'all' ? 'active' : ''}`}
+                                                onClick={() => setOverlapCategoryFilter('all')}
+                                            >
+                                                🌐 All ({fullMarketOverlapList.length})
+                                            </button>
+                                            {COMPETENCY_CATEGORY_ORDER.map(cat => {
+                                                const meta = COMPETENCY_CATEGORY_META[cat];
+                                                const catCount = fullMarketOverlapList.filter(
+                                                    item => item.category === cat,
+                                                ).length;
+                                                return (
+                                                    <button
+                                                        key={cat}
+                                                        type="button"
+                                                        className={`jb-status-pill ${overlapCategoryFilter === cat ? 'active' : ''}`}
+                                                        onClick={() => setOverlapCategoryFilter(cat)}
+                                                    >
+                                                        {meta.icon} {meta.shortLabel} ({catCount})
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
 
-                                        <div className="jb-briefing-card">
-                                            <span className="jb-section-title">
-                                                🟡 Most Frequent Missing Skills
-                                            </span>
-                                            <div className="jb-overlap-bars">
-                                                {topMissingSkills.length > 0 ? (
-                                                    topMissingSkills.map(item => (
-                                                        <div key={item.skill} className="jb-overlap-row">
-                                                            <div className="jb-overlap-row-top">
-                                                                <strong>+ {item.skill}</strong>
-                                                                <span>
-                                                                    {item.jobCount}/{analyzedJobsCount}{' '}
-                                                                    analyzed jobs ({item.jobPercentage}%)
-                                                                </span>
+                                        <div className="jb-briefing-grid">
+                                            <div className="jb-briefing-card">
+                                                <span className="jb-section-title">
+                                                    🟢 Your Top Overlapping Strengths
+                                                </span>
+                                                <div className="jb-overlap-bars">
+                                                    {topOverlappingSkills.length > 0 ? (
+                                                        topOverlappingSkills.map(item => (
+                                                            <div key={item.skill} className="jb-overlap-row">
+                                                                <div className="jb-overlap-row-top">
+                                                                    <strong>
+                                                                        ✓ {item.categoryIcon} {item.skill}
+                                                                    </strong>
+                                                                    <span>
+                                                                        {item.jobCount}/{analyzedJobsCount}{' '}
+                                                                        analyzed jobs ({item.requiredJobCount} Req, {item.preferredJobCount} Pref)
+                                                                    </span>
+                                                                </div>
+                                                                <div className="jb-overlap-track">
+                                                                    <div
+                                                                        className={`jb-overlap-fill ${item.inResume ? 'required' : 'missing required'}`}
+                                                                        style={{
+                                                                            width: `${analyzedJobsCount > 0 ? (item.requiredJobCount / analyzedJobsCount) * 100 : 0}%`,
+                                                                            display: 'inline-block'
+                                                                        }}
+                                                                    />
+                                                                    <div
+                                                                        className={`jb-overlap-fill ${item.inResume ? 'preferred' : 'missing preferred'}`}
+                                                                        style={{
+                                                                            width: `${analyzedJobsCount > 0 ? (item.preferredJobCount / analyzedJobsCount) * 100 : 0}%`,
+                                                                            display: 'inline-block'
+                                                                        }}
+                                                                    />
+                                                                </div>
                                                             </div>
-                                                            <div className="jb-overlap-track">
-                                                                <div
-                                                                    className="jb-overlap-fill missing"
-                                                                    style={{
-                                                                        width: `${item.jobPercentage}%`,
-                                                                    }}
-                                                                />
+                                                        ))
+                                                    ) : (
+                                                        <p className="jb-muted-hint">
+                                                            No overlapping competencies matched yet in this category.
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            <div className="jb-briefing-card">
+                                                <span className="jb-section-title">
+                                                    🟡 Most Frequent Missing Competencies
+                                                </span>
+                                                <div className="jb-overlap-bars">
+                                                    {topMissingSkills.length > 0 ? (
+                                                        topMissingSkills.map(item => (
+                                                            <div key={item.skill} className="jb-overlap-row">
+                                                                <div className="jb-overlap-row-top">
+                                                                    <strong>
+                                                                        + {item.categoryIcon} {item.skill}
+                                                                    </strong>
+                                                                    <span>
+                                                                        {item.jobCount}/{analyzedJobsCount}{' '}
+                                                                        analyzed jobs ({item.requiredJobCount} Req, {item.preferredJobCount} Pref)
+                                                                    </span>
+                                                                </div>
+                                                                <div className="jb-overlap-track">
+                                                                    <div
+                                                                        className={`jb-overlap-fill ${item.inResume ? 'required' : 'missing required'}`}
+                                                                        style={{
+                                                                            width: `${analyzedJobsCount > 0 ? (item.requiredJobCount / analyzedJobsCount) * 100 : 0}%`,
+                                                                            display: 'inline-block'
+                                                                        }}
+                                                                    />
+                                                                    <div
+                                                                        className={`jb-overlap-fill ${item.inResume ? 'preferred' : 'missing preferred'}`}
+                                                                        style={{
+                                                                            width: `${analyzedJobsCount > 0 ? (item.preferredJobCount / analyzedJobsCount) * 100 : 0}%`,
+                                                                            display: 'inline-block'
+                                                                        }}
+                                                                    />
+                                                                </div>
                                                             </div>
-                                                        </div>
-                                                    ))
-                                                ) : (
-                                                    <p className="jb-muted-hint">
-                                                        No missing skills detected across analyzed jobs!
-                                                    </p>
-                                                )}
+                                                        ))
+                                                    ) : (
+                                                        <p className="jb-muted-hint">
+                                                            No missing competencies detected in this category!
+                                                        </p>
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
+                                    </>
                                 )}
                             </div>
-
                             <div className="jb-modal-footer">
                                 <button
                                     type="button"
@@ -3236,7 +3507,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     className="jb-action-btn primary"
                                     onClick={() => setActiveModal('mock')}
                                 >
-                                    🎤 Launch Mock Interview on Top Overlapping Skills →
+                                    🎤 Launch Mock Interview on Top Overlapping Competencies →
                                 </button>
                             </div>
                         </div>
@@ -3268,7 +3539,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ×
                                 </button>
                             </div>
-
                             <div className="modal-body jb-modal-body">
                                 <span className="jb-section-title">
                                     1. Select Mock Interview Mode
@@ -3347,24 +3617,23 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         {topOverlappingSkills.length > 0 ? (
                                             topOverlappingSkills.map(s => (
                                                 <span key={s.skill} className="jb-skill-chip matched">
-                                                    ⚡ {s.skill}
+                                                    {s.categoryIcon} {s.skill}
                                                 </span>
                                             ))
-                                        ) : extractedResume.skills.length > 0 ? (
-                                            extractedResume.skills.slice(0, 6).map(s => (
+                                        ) : extractedResume.allLabels.length > 0 ? (
+                                            extractedResume.allLabels.slice(0, 8).map(s => (
                                                 <span key={s} className="jb-skill-chip matched">
-                                                    ⚡ {s}
+                                                    {COMPETENCY_CATEGORY_META[getCompetencyCategoryByLabel(s)].icon} {s}
                                                 </span>
                                             ))
                                         ) : (
                                             <span className="jb-muted-hint">
-                                                Analyze jobs or equip a resume to populate specific overlapping skill tags.
+                                                Analyze jobs or equip a resume to populate overlapping competency tags.
                                             </span>
                                         )}
                                     </div>
                                 </div>
                             </div>
-
                             <div className="jb-modal-footer">
                                 <button
                                     type="button"
@@ -3400,7 +3669,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ×
                                 </button>
                             </div>
-
                             <div className="modal-body jb-modal-body">
                                 <div className="jb-recruiter-list">
                                     {recruiters.map(r => (
@@ -3441,7 +3709,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     )}
                                 </div>
                             </div>
-
                             <div className="jb-modal-footer">
                                 <button
                                     type="button"

@@ -53,7 +53,7 @@ interface UseActionMenuOptions {
     isLoading: boolean;
     isModelReady: boolean | undefined;
     stopGeneration: () => void;
-    sendActionAndGetResponse: (actionText: string, targetChar: Character, protagonist: Character) => Promise<void>;
+    sendActionAndGetResponse: (actionText: string, targetChar: Character, protagonist: Character, timelineId?: number) => Promise<void>;
     addToast: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
 
@@ -65,7 +65,7 @@ export function useActionMenu(options: UseActionMenuOptions) {
 
     const { allActions, actionsLoading, incrementActionCount, handleAddAction, handleDeleteAction } = actions;
 
-    const [actionMenuTarget, setActionMenuTarget] = useState<{ messageId: string; charId: string; x: number; y: number } | null>(null);
+    const [actionMenuTarget, setActionMenuTarget] = useState<{ messageId: string; charId: string; x: number; y: number; timelineId?: number } | null>(null);
     const [menuSearchQuery, setMenuSearchQuery] = useState('');
     const [showActionFormat, setShowActionFormat] = useState(false);
 
@@ -105,7 +105,7 @@ export function useActionMenu(options: UseActionMenuOptions) {
         });
     }, [actionWrap, actionCase, actionPunctuation, isAutoFormat]);
 
-    const handleActionInterject = useCallback(async (label: string, targetChar?: Character, protagonist?: Character) => {
+    const handleActionInterject = useCallback(async (label: string, targetChar?: Character, protagonist?: Character, timelineId?: number) => {
         setActionMenuTarget(null);
         setMenuSearchQuery('');
         setShowActionFormat(false);
@@ -170,7 +170,7 @@ export function useActionMenu(options: UseActionMenuOptions) {
         const formattedAction = formatActionString(label, targetChar.name, wrap, casing, punct);
 
         try {
-            await sendActionAndGetResponse(formattedAction, targetChar, protagonist);
+            await sendActionAndGetResponse(formattedAction, targetChar, protagonist, timelineId);
         } catch {
             addToast('Failed to interject action.', 'error');
         }
@@ -192,9 +192,9 @@ export function useActionMenu(options: UseActionMenuOptions) {
         );
     }, [allActions, menuSearchQuery]);
 
-    const handleAvatarClick = useCallback((e: React.MouseEvent, mid: string, char: Character) => {
+    const handleAvatarClick = useCallback((e: React.MouseEvent, mid: string, char: Character, timelineId?: number) => {
         e.stopPropagation();
-        setActionMenuTarget(prev => prev?.messageId === mid ? null : { messageId: mid, charId: char.id, x: e.clientX, y: e.clientY });
+        setActionMenuTarget(prev => prev?.messageId === mid ? null : { messageId: mid, charId: char.id, x: e.clientX, y: e.clientY, timelineId });
     }, []);
 
     const closeActionMenu = useCallback(() => {

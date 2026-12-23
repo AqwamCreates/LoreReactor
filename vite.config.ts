@@ -98,7 +98,7 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     target: 'esnext',
-    chunkSizeWarningLimit: 4000,
+    chunkSizeWarningLimit: 5000,
     rollupOptions: {
       onwarn(warning, defaultHandler) {
         if (warning.code === 'INEFFECTIVE_DYNAMIC_IMPORT') return;

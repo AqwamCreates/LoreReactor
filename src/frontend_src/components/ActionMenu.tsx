@@ -5,7 +5,7 @@ import type { Character } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 
 interface ActionMenuProps {
-    actionMenuTarget: { x: number; y: number; charId?: string; messageId?: string } | null;
+    actionMenuTarget: { x: number; y: number; charId?: string; messageId?: string; timelineId?: number } | null;
     interactionDataExists?: boolean;
     menuSearchQuery: string;
     setMenuSearchQuery: (q: string) => void;
@@ -24,7 +24,7 @@ interface ActionMenuProps {
     localProtagonist?: Character | null;
     onAddAction: (label: string) => void;
     onDeleteAction: (label: string) => void;
-    onActionInterject: (label: string, targetChar?: Character, protagonist?: Character) => void;
+    onActionInterject: (label: string, targetChar?: Character, protagonist?: Character, timelineId?: number) => void;
 }
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
@@ -80,7 +80,7 @@ export function ActionMenu({
 
     const handleInterject = (label: string) => {
         const tc = allCharacters.find(c => c.id === actionMenuTarget.charId);
-        onActionInterject(label, tc, localProtagonist ?? undefined);
+        onActionInterject(label, tc, localProtagonist ?? undefined, actionMenuTarget.timelineId);
     };
 
     // Find the enclosing overlay or chat container bounds
@@ -127,7 +127,7 @@ export function ActionMenu({
     const fitsRight = spaceRight >= menuWidth + edge;
     const fitsLeft = spaceLeft >= menuWidth + edge;
 
-    let placeLeft = false;
+    let placeLeft: boolean;
 
     if (!fitsRight && fitsLeft) {
         placeLeft = true;

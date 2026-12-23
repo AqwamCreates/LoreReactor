@@ -938,6 +938,36 @@
     color: #f59e0b;
 }
 
+/* Requirement Level Badges & Chip Variants */
+.jb-skill-chip.required {
+    border-width: 1.5px;
+    font-weight: 800;
+}
+
+.jb-skill-chip.preferred {
+    border-style: dashed;
+    opacity: 0.9;
+    font-weight: 600;
+}
+
+.jb-skill-chip.preferred.matched {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.42);
+    color: #38bdf8;
+}
+
+.jb-skill-chip.preferred.missing {
+    background: rgba(168, 85, 247, 0.16);
+    border-color: rgba(168, 85, 247, 0.42);
+    color: #a855f7;
+}
+
+.jb-chip-req-badge {
+    margin-left: 5px;
+    font-size: 0.65rem;
+    opacity: 0.8;
+}
+
 /* Background Check Tristate Chips (Present / Unknown / Not-Present) */
 .jb-bg-check-grid {
     display: grid;
@@ -1421,6 +1451,12 @@
 .jb-overlap-fill.missing {
     background: #f59e0b;
 }
+
+/* Overlap Modal Bar Tracks for Required vs Preferred */
+.jb-overlap-fill.required { background: #10b981; }
+.jb-overlap-fill.preferred { background: #38bdf8; }
+.jb-overlap-fill.missing.required { background: #ef4444; }
+.jb-overlap-fill.missing.preferred { background: #f59e0b; }
 
 .jb-mock-modes-grid {
     display: grid;

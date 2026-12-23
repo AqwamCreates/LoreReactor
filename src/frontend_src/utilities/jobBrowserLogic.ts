@@ -29,312 +29,47 @@ import { getLocalMessageHistory } from './timelineLogic';
 import { sanitizeThinkingSyntax, sanitizeToolSyntax } from './promptLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 import { DEMO_JOBS } from '../dictionaries/jobDemoData';
+import {
+    COMPETENCY_CATEGORY_META,
+    COMPETENCY_CATEGORY_ORDER,
+    DYNAMIC_DOMAIN_STOP_PHRASES,
+    type CategorizedCompetencies,
+    type CompetencyCategory,
+    type CompetencyItem,
+    type RequirementLevel,
+    cloneCategorizedCompetencies,
+    countCategorizedCompetencies,
+    createEmptyCategorizedCompetencies,
+    flattenCategorizedItems,
+    flattenCategorizedLabels,
+    getCompetencyCategoryByLabel,
+    hasAnyCategorizedCompetencies,
+    extractCompetenciesFromText,
+    type ExtractedCompetencyProfile,
+} from '../dictionaries/jobCompetencyTaxonomy';
+import {
+    BACKGROUND_CHECK_DEFINITIONS,
+    COMPENSATION_PARSING_PATTERNS,
+    JOB_SCHEDULE_PART_TIME_PATTERN,
+    JOB_SENIORITY_PATTERNS,
+    JOB_TENURE_CONTRACT_PATTERN,
+    LOCATION_ARRANGEMENT_STRIP_PATTERN,
+    WORK_ARRANGEMENT_PATTERNS,
+    WORK_EXPERIENCE_DURATION_PATTERNS,
+    WORK_METRIC_EXACT_RULES,
+    type BackgroundCheckCategory,
+} from '../dictionaries/jobParsingPatterns';
+
+// Re-export taxonomy utilities so existing imports from jobBrowserLogic remain intact
+export { extractCompetenciesFromText, type ExtractedCompetencyProfile };
 
 export type JobTab = 'scouted' | 'suggested' | 'applied';
-
 export type WorkArrangement = 'remote' | 'hybrid' | 'onsite';
-
 export type JobTenureType = 'permanent' | 'contract';
-
 export type JobScheduleType = 'full-time' | 'part-time';
-
 export type JobSeniorityLevel = 'junior' | 'mid' | 'senior';
 
-/**
- * Ordered from highest real-world likelihood / employer frequency to lowest.
- */
-export type BackgroundCheckCategory =
-    | 'criminalCheck'
-    | 'identityCheck'
-    | 'employmentCheck'
-    | 'educationCheck'
-    | 'referenceCheck'
-    | 'licenseCheck'
-    | 'certificateCheck'
-    | 'drugCheck'
-    | 'healthCheck'
-    | 'socialMediaCheck'
-    | 'drivingRecordCheck'
-    | 'creditBankruptcyCheck'
-    | 'globalSanctionsCheck'
-    | 'civilLitigationCheck'
-    | 'psychologyCheck'
-    | 'securityClearanceCheck'
-    | 'polygraphCheck';
-
 export type JobBackgroundChecks = Record<BackgroundCheckCategory, tristateInteger>;
-
-export interface BackgroundCheckDefinition {
-    key: BackgroundCheckCategory;
-    label: string;
-    shortLabel: string;
-    icon: string;
-    description: string;
-    positivePatterns: RegExp[];
-    negativePatterns: RegExp[];
-}
-
-/**
- * Ordered array of Background Check categories by real-world employer frequency (highest likelihood first).
- */
-export const BACKGROUND_CHECK_DEFINITIONS: readonly BackgroundCheckDefinition[] = [
-    {
-        key: 'criminalCheck',
-        label: 'Criminal Record Check',
-        shortLabel: 'Criminal Check',
-        icon: '⚖️',
-        description: 'Local, national, or international criminal history and police clearance check.',
-        positivePatterns: [
-            /\bcriminal(?: record| background)? check\b/i,
-            /\bpolice clearance\b/i,
-            /\bfelony check\b/i,
-            /\bbackground screening\b/i,
-            /\bcriminal history\b/i,
-        ],
-        negativePatterns: [/\bno criminal check\b/i, /\bfair chance\b/i, /\bban the box\b/i],
-    },
-    {
-        key: 'identityCheck',
-        label: 'Identity & Right-to-Work Check',
-        shortLabel: 'Identity Check',
-        icon: '🪪',
-        description: 'National ID, passport, visa sponsorship eligibility, or right-to-work verification.',
-        positivePatterns: [
-            /\bidentity verification\b/i,
-            /\bright to work\b/i,
-            /\bwork authorization\b/i,
-            /\bi-9\b/i,
-            /\be-verify\b/i,
-        ],
-        negativePatterns: [/\bno identity check\b/i, /\banonymous\b/i],
-    },
-    {
-        key: 'employmentCheck',
-        label: 'Employment History Check',
-        shortLabel: 'Employment Check',
-        icon: '💼',
-        description: 'Verification of past employers, titles, dates of service, and employment tenure.',
-        positivePatterns: [
-            /\bemployment verification\b/i,
-            /\bemployment check\b/i,
-            /\bwork history verification\b/i,
-            /\bverify past employment\b/i,
-        ],
-        negativePatterns: [/\bno prior employment check\b/i],
-    },
-    {
-        key: 'educationCheck',
-        label: 'Degree & Academic Check',
-        shortLabel: 'Degree Check',
-        icon: '🎓',
-        description: 'Verification of university degrees, college diplomas, and academic transcripts.',
-        positivePatterns: [
-            /\bdegree verification\b/i,
-            /\beducation(?:al)? check\b/i,
-            /\beducation(?:al)? verification\b/i,
-            /\bacademic transcript(?:s)?\b/i,
-            /\bdiploma verification\b/i,
-        ],
-        negativePatterns: [/\bno degree required\b/i, /\bdegree not required\b/i],
-    },
-    {
-        key: 'referenceCheck',
-        label: 'Professional Reference Check',
-        shortLabel: 'Reference Check',
-        icon: '🗣️',
-        description: 'Contacting former managers, peers, or academic advisors for character and performance references.',
-        positivePatterns: [
-            /\breference check(?:s)?\b/i,
-            /\bprofessional references\b/i,
-            /\bsupervisor reference(?:s)?\b/i,
-        ],
-        negativePatterns: [/\bno references required\b/i],
-    },
-    {
-        key: 'licenseCheck',
-        label: 'Professional & Regulatory License Check',
-        shortLabel: 'License Check',
-        icon: '📜',
-        description: 'Verification of government, statutory, medical, military, or regulatory licenses to practice.',
-        positivePatterns: [
-            /\blicense(?:d| check| verification)?\b/i,
-            /\blicensing exam(?:ination)?\b/i,
-            /\bpractitioner license\b/i,
-            /\bregulatory license\b/i,
-        ],
-        negativePatterns: [
-            /\bunlicensed\b/i,
-            /\bno license required\b/i,
-            /\blicense not required\b/i,
-        ],
-    },
-    {
-        key: 'certificateCheck',
-        label: 'Professional Certificate & Skill Certification Check',
-        shortLabel: 'Certificate Check',
-        icon: '🏅',
-        description: 'Verification of technical, trade, safety, or specialized skill certificates and accreditations.',
-        positivePatterns: [
-            /\bcertificate(?:s| check| verification)?\b/i,
-            /\bcertification(?:s| check| verification)?\b/i,
-            /\bcertified\b/i,
-            /\baccreditation\b/i,
-        ],
-        negativePatterns: [
-            /\bno certificate required\b/i,
-            /\bno certification required\b/i,
-            /\buncertified\b/i,
-        ],
-    },
-    {
-        key: 'drugCheck',
-        label: 'Drug & Substance Screening',
-        shortLabel: 'Drug Check',
-        icon: '🧪',
-        description: 'Pre-employment or random toxicology and controlled-substance screening.',
-        positivePatterns: [
-            /\bdrug test(?:ing)?\b/i,
-            /\bdrug screen(?:ing)?\b/i,
-            /\bsubstance abuse test\b/i,
-            /\btoxicology screen\b/i,
-        ],
-        negativePatterns: [/\bno drug test\b/i],
-    },
-    {
-        key: 'healthCheck',
-        label: 'Health & Medical Check',
-        shortLabel: 'Health Check',
-        icon: '🩺',
-        description: 'Pre-employment physical examination, medical fitness, vaccination, or infection screening.',
-        positivePatterns: [
-            /\bhealth check\b/i,
-            /\bmedical check(?:up)?\b/i,
-            /\bmedical examination\b/i,
-            /\bphysical exam(?:ination)?\b/i,
-            /\boripathy screening\b/i,
-            /\bether aptitude test\b/i,
-        ],
-        negativePatterns: [/\bno medical exam\b/i, /\bno health check\b/i],
-    },
-    {
-        key: 'socialMediaCheck',
-        label: 'Social Media & Online Presence Check',
-        shortLabel: 'Social Media Check',
-        icon: '🌐',
-        description: 'Review of public social media activity, open-source conduct, and online reputation.',
-        positivePatterns: [
-            /\bsocial media check\b/i,
-            /\bsocial media screening\b/i,
-            /\bonline presence review\b/i,
-            /\badverse media check\b/i,
-        ],
-        negativePatterns: [/\bno social media check\b/i],
-    },
-    {
-        key: 'drivingRecordCheck',
-        label: 'Driving & Motor Vehicle Check',
-        shortLabel: 'Driving Check',
-        icon: '🚗',
-        description: 'Motor Vehicle Record (MVR), license validity, and traffic violation history check.',
-        positivePatterns: [
-            /\bdriving record\b/i,
-            /\bmvr check\b/i,
-            /\bmotor vehicle record\b/i,
-            /\bclean driving license\b/i,
-        ],
-        negativePatterns: [/\bno driving required\b/i],
-    },
-    {
-        key: 'creditBankruptcyCheck',
-        label: 'Credit & Bankruptcy Check',
-        shortLabel: 'Bankruptcy Check',
-        icon: '💳',
-        description: 'Financial history, bankruptcy filings, debt-to-income ratio, or credit bureau check.',
-        positivePatterns: [
-            /\bbankruptcy check\b/i,
-            /\bcredit check\b/i,
-            /\bcredit history\b/i,
-            /\bfinancial background check\b/i,
-            /\binsolvency check\b/i,
-        ],
-        negativePatterns: [/\bno credit check\b/i, /\bno bankruptcy check\b/i],
-    },
-    {
-        key: 'globalSanctionsCheck',
-        label: 'Global Watchlist & Sanctions Check',
-        shortLabel: 'Sanctions Check',
-        icon: '🛂',
-        description: 'OFAC, Interpol, Politically Exposed Person (PEP), export-control, and counter-terrorism watchlists.',
-        positivePatterns: [
-            /\bsanctions check\b/i,
-            /\bofac\b/i,
-            /\bwatchlist screening\b/i,
-            /\bexport control\b/i,
-        ],
-        negativePatterns: [/\bno sanctions check\b/i],
-    },
-    {
-        key: 'civilLitigationCheck',
-        label: 'Civil Court & Litigation Check',
-        shortLabel: 'Civil Court Check',
-        icon: '🏛️',
-        description: 'County/federal civil court records, IP disputes, non-compete lawsuits, or restraining orders.',
-        positivePatterns: [
-            /\bcivil court check\b/i,
-            /\bcivil litigation\b/i,
-            /\blawsuit history\b/i,
-        ],
-        negativePatterns: [/\bno civil check\b/i],
-    },
-    {
-        key: 'psychologyCheck',
-        label: 'Psychology & Personality Evaluation',
-        shortLabel: 'Psychology Check',
-        icon: '🧠',
-        description: 'Pre-employment psychology, psychometric, personality, or cognitive stability evaluation.',
-        positivePatterns: [
-            /\bpsychology check\b/i,
-            /\bpsychology evaluation\b/i,
-            /\bpsychological evaluation\b/i,
-            /\bpsychological check\b/i,
-            /\bpsychometric assessment\b/i,
-            /\bcognitive stability test\b/i,
-            /\bpersonality assessment\b/i,
-        ],
-        negativePatterns: [
-            /\bno psychology check\b/i,
-            /\bno psychological evaluation\b/i,
-            /\bno psychometric\b/i,
-        ],
-    },
-    {
-        key: 'securityClearanceCheck',
-        label: 'Government / Defense Security Clearance',
-        shortLabel: 'Security Clearance',
-        icon: '🔐',
-        description: 'Active Secret, Top Secret, TS/SCI, or high-level tactical/classified clearance requirement.',
-        positivePatterns: [
-            /\bsecurity clearance\b/i,
-            /\btop secret\b/i,
-            /\bts\/sci\b/i,
-            /\bsecret clearance\b/i,
-            /\bclassified clearance\b/i,
-        ],
-        negativePatterns: [/\bno clearance required\b/i, /\bclearance not required\b/i],
-    },
-    {
-        key: 'polygraphCheck',
-        label: 'Polygraph Examination',
-        shortLabel: 'Polygraph Check',
-        icon: '📟',
-        description: 'Counterintelligence or full-scope polygraph (lie detector) examination.',
-        positivePatterns: [
-            /\bpolygraph\b/i,
-            /\blie detector\b/i,
-        ],
-        negativePatterns: [/\bno polygraph\b/i],
-    },
-];
 
 export function createDefaultBackgroundChecks(
     overrides?: Partial<Record<BackgroundCheckCategory, tristateInteger>>,
@@ -378,7 +113,6 @@ export function inferBackgroundChecksFromText(
             base[def.key] = 1;
         }
     }
-
     return base;
 }
 
@@ -399,12 +133,11 @@ export function normalizeJobLocation(
 ): string {
     const cleanCandidate = (val?: string | null): string => {
         if (!val) return '';
-        const stripped = val
-            .replace(/\b(remote|anywhere|work from home|wfh|hybrid|on[- ]?site)\b/gi, '')
+        return val
+            .replace(LOCATION_ARRANGEMENT_STRIP_PATTERN, '')
             .replace(/^[,\s•\-–—()]+|[,\s•\-–—()]+$/g, '')
             .replace(/\s{2,}/g, ' ')
             .trim();
-        return stripped;
     };
 
     const primary = cleanCandidate(rawLocation);
@@ -424,12 +157,12 @@ export function inferWorkArrangement(params: {
     scheduleHint?: string;
 }): WorkArrangement {
     const combined = `${params.title || ''} ${params.location || ''} ${params.scheduleHint || ''} ${params.description || ''}`;
-    if (/\bhybrid\b/i.test(combined)) {
+    if (WORK_ARRANGEMENT_PATTERNS.hybrid.test(combined)) {
         return 'hybrid';
     }
     if (
         params.isRemoteFlag === true ||
-        /\b(remote|work from home|wfh|distributed)\b/i.test(
+        WORK_ARRANGEMENT_PATTERNS.remote.test(
             `${params.title || ''} ${params.location || ''} ${params.scheduleHint || ''}`,
         )
     ) {
@@ -439,24 +172,24 @@ export function inferWorkArrangement(params: {
 }
 
 export function inferJobTenureType(rawText: string): JobTenureType {
-    if (/\b(contract|contractor|temp(?:orary)?|freelance|fixed[- ]term|commission|bounty)\b/i.test(rawText)) {
+    if (JOB_TENURE_CONTRACT_PATTERN.test(rawText)) {
         return 'contract';
     }
     return 'permanent';
 }
 
 export function inferJobScheduleType(rawText: string): JobScheduleType {
-    if (/\b(part[- ]time|parttime|flexible hours|fractional)\b/i.test(rawText)) {
+    if (JOB_SCHEDULE_PART_TIME_PATTERN.test(rawText)) {
         return 'part-time';
     }
     return 'full-time';
 }
 
 export function inferJobSeniorityLevel(rawText: string): JobSeniorityLevel {
-    if (/\b(senior|sr\.?|lead|principal|staff|architect|head|director|chief|vp|veteran|master|elite)\b/i.test(rawText)) {
+    if (JOB_SENIORITY_PATTERNS.senior.test(rawText)) {
         return 'senior';
     }
-    if (/\b(junior|jr\.?|entry[- ]level|graduate|intern(?:ship)?|trainee|apprentice|fresher|rookie|novice)\b/i.test(rawText)) {
+    if (JOB_SENIORITY_PATTERNS.junior.test(rawText)) {
         return 'junior';
     }
     return 'mid';
@@ -470,9 +203,7 @@ export function inferWorkExperienceDuration(rawText: string): {
         return { years: 0, months: 0 };
     }
 
-    const yearsAndMonthsMatch = rawText.match(
-        /\b(\d{1,2})\s*(?:\+|plus)?\s*years?\s*(?:and|,|\s)\s*(\d{1,2})\s*months?\b/i,
-    );
+    const yearsAndMonthsMatch = rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.yearsAndMonths);
     if (yearsAndMonthsMatch) {
         const parsedYears = Number.parseInt(yearsAndMonthsMatch[1], 10) || 0;
         const parsedMonths = Number.parseInt(yearsAndMonthsMatch[2], 10) || 0;
@@ -483,18 +214,15 @@ export function inferWorkExperienceDuration(rawText: string): {
     }
 
     const yearsRangeOrPlusMatch =
-        rawText.match(
-            /\b(\d{1,2})(?:\s*[-–—to]+\s*\d{1,2})?\s*(?:\+|plus)?\s*years?(?:\s+of)?(?:\s+(?:work|professional|relevant|industry|hands[- ]on|practical))?\s+experience\b/i,
-        ) || rawText.match(/\bminimum(?:\s+of)?\s+(\d{1,2})\s*(?:\+|plus)?\s*years?\b/i);
+        rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.yearsRangeOrPlus) ||
+        rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.minimumYears);
 
     if (yearsRangeOrPlusMatch) {
         const parsedYears = Number.parseInt(yearsRangeOrPlusMatch[1], 10) || 0;
         return { years: parsedYears, months: 0 };
     }
 
-    const monthsOnlyMatch = rawText.match(
-        /\b(\d{1,2})\s*(?:\+|plus)?\s*months?(?:\s+of)?(?:\s+(?:work|professional|relevant|industry|practical))?\s+experience\b/i,
-    );
+    const monthsOnlyMatch = rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.monthsOnly);
     if (monthsOnlyMatch) {
         const totalMonths = Number.parseInt(monthsOnlyMatch[1], 10) || 0;
         return {
@@ -520,20 +248,10 @@ export function normalizeWorkMetric(rawMetric?: string | null): string | undefin
     if (!cleaned) return undefined;
 
     const lower = cleaned.toLowerCase();
-    if (/^(yr|yrs|year|years|annum|annual|annually)$/i.test(lower)) {
-        return 'year';
-    }
-    if (/^(mo|mos|month|months|monthly)$/i.test(lower)) {
-        return 'month';
-    }
-    if (/^(wk|wks|week|weeks|weekly)$/i.test(lower)) {
-        return 'week';
-    }
-    if (/^(day|days|daily)$/i.test(lower)) {
-        return 'day';
-    }
-    if (/^(hr|hrs|hour|hours|hourly)$/i.test(lower)) {
-        return 'hour';
+    for (const rule of WORK_METRIC_EXACT_RULES) {
+        if (rule.pattern.test(lower)) {
+            return rule.normalized;
+        }
     }
 
     return cleaned
@@ -548,7 +266,7 @@ export function normalizeWorkMetric(rawMetric?: string | null): string | undefin
  * - `compensationAmount` (numeric/range value, e.g. "120,000 – 150,000")
  * - `compensationCurrency` (currency name or symbol, e.g. "USD", "T-Creds", "Gold Coins")
  * - `workAmount` (quantity of work units, e.g. "1")
- * - `workMetric` (unabbreviated unit/metric of work or time, e.g. "year", "month", "hour", "quest", "task", "object", "person")
+ * - `workMetric` (unabbreviated unit/metric of work or time, e.g. "year", "month", "hour", "quest")
  */
 export function parseCompensationAndWorkDetails(
     rawSalaryText?: string | null,
@@ -574,9 +292,7 @@ export function parseCompensationAndWorkDetails(
     let parsedWorkMetric: string | undefined = explicitMetric;
 
     if (!parsedWorkMetric) {
-        const splitMatch = compPart.match(
-            /^(.+?)\s*(?:\/|\bper\s+|\ba\s+|\ban\s+)(?:(\d+(?:\.\d+)?)\s+)?(year|yr|month|mo|week|wk|day|hour|hr|quest|task|object|person|bounty|commission|contract|mission|project|anomaly|target|unit|shift|session|delivery|operation)s?$/i,
-        );
+        const splitMatch = compPart.match(COMPENSATION_PARSING_PATTERNS.unitSplit);
         if (splitMatch) {
             compPart = splitMatch[1].trim();
             parsedWorkAmount = splitMatch[2]?.trim() || '1';
@@ -587,11 +303,9 @@ export function parseCompensationAndWorkDetails(
     let compensationAmount: string | undefined;
     let compensationCurrency: string | undefined;
 
-    const leadingCurrencyMatch = compPart.match(
-        /^([A-Za-z]{2,10}|\$|€|£|¥|₩|₹|₽|₺|₫|฿|₴|₦|₱)\s*([0-9][0-9,.\s–—\-KkMmBb+]*)$/,
-    );
+    const leadingCurrencyMatch = compPart.match(COMPENSATION_PARSING_PATTERNS.leadingCurrency);
     const trailingCurrencyMatch = !leadingCurrencyMatch
-        ? compPart.match(/^([0-9][0-9,.\s–—\-KkMmBb+]*?)\s+([A-Za-z$€£¥₩₹][A-Za-z0-9\s\-']*)$/)
+        ? compPart.match(COMPENSATION_PARSING_PATTERNS.trailingCurrency)
         : null;
 
     if (leadingCurrencyMatch) {
@@ -642,9 +356,8 @@ export interface JobItem {
     characterVerdicts?: Record<string, string>;
     /** On-demand analysis fields — undefined until analysis is actually performed */
     matchScore?: number;
-    matchedSkills?: string[];
-    missingSkills?: string[];
-    experienceKeywords?: string[];
+    matchedCompetencies?: CategorizedCompetencies;
+    missingCompetencies?: CategorizedCompetencies;
     analyzedAt?: number;
     mockInterviewCleared?: boolean;
     mockQuestionsPracticed?: number;
@@ -653,7 +366,7 @@ export interface JobItem {
 }
 
 export interface PersistedJobCampaignData {
-    version: 1;
+    version: 2;
     campaignTitle: string;
     lastSearchQuery: string;
     lastSearchLocation: string;
@@ -673,114 +386,47 @@ export interface ComputedJobMatch {
     job: JobItem;
     isAnalyzed: boolean;
     matchScore: number | null;
-    matchedSkills: string[];
-    missingSkills: string[];
-    experienceKeywords: string[];
+    matchedCompetencies: CategorizedCompetencies;
+    missingCompetencies: CategorizedCompetencies;
+    allMatchedLabels: string[];
+    allMissingLabels: string[];
+    allMatchedItems: CompetencyItem[];
+    allMissingItems: CompetencyItem[];
     isLowMatch: boolean;
     isLockedJob: boolean;
 }
 
 export interface SkillOverlapSummaryItem {
     skill: string;
+    category: CompetencyCategory;
+    categoryIcon: string;
+    categoryShortLabel: string;
     jobCount: number;
+    requiredJobCount: number;
+    preferredJobCount: number;
     jobPercentage: number;
     inResume: boolean;
 }
 
 export const JOB_CAMPAIGN_STORAGE_PATH = '.lorereactor/job_campaign.json';
 
-const TECHNICAL_SKILLS: Array<{ label: string; patterns: RegExp[] }> = [
-    { label: 'TypeScript', patterns: [/\btypescript\b/i, /\bts\b/i] },
-    { label: 'JavaScript', patterns: [/\bjavascript\b/i, /\bjs\b/i, /\bes6\b/i] },
-    { label: 'Python', patterns: [/\bpython\b/i] },
-    { label: 'React', patterns: [/\breact(?:\.js|js)?\b/i] },
-    { label: 'Node.js', patterns: [/\bnode(?:\.js|js)?\b/i] },
-    { label: 'Machine Learning', patterns: [/\bmachine learning\b/i, /\bml\b/i, /\bdeep learning\b/i] },
-    { label: 'LLM / GenAI', patterns: [/\bllm(?:s)?\b/i, /\blarge language model/i, /\bgenerative ai\b/i, /\bgenai\b/i, /\bprompt engineering\b/i] },
-    { label: 'Multi-Agent Systems', patterns: [/\bmulti[- ]agent\b/i, /\bagentic\b/i, /\bautonomous agent/i] },
-    { label: 'PyTorch', patterns: [/\bpytorch\b/i] },
-    { label: 'TensorFlow', patterns: [/\btensorflow\b/i] },
-    { label: 'Lua / Luau', patterns: [/\bluau\b/i, /\blua\b/i, /\broblox\b/i] },
-    { label: 'C++', patterns: [/\bc\+\+\b/i, /\bcpp\b/i] },
-    { label: 'C#', patterns: [/\bc#\b/i, /\bcsharp\b/i, /\b\.net\b/i] },
-    { label: 'Rust', patterns: [/\brust\b/i] },
-    { label: 'Go', patterns: [/\bgolang\b/i, /\bgo\b/i] },
-    { label: 'Java', patterns: [/\bjava\b/i] },
-    { label: 'SQL', patterns: [/\bsql\b/i, /\bpostgres(?:ql)?\b/i, /\bmysql\b/i, /\bsqlite\b/i] },
-    { label: 'NoSQL / Vector DB', patterns: [/\bnosql\b/i, /\bmongodb\b/i, /\bredis\b/i, /\bvector db\b/i, /\bpinecone\b/i, /\bfaiss\b/i] },
-    { label: 'Docker', patterns: [/\bdocker\b/i, /\bcontainer/i] },
-    { label: 'Kubernetes', patterns: [/\bkubernetes\b/i, /\bk8s\b/i] },
-    { label: 'AWS / Cloud', patterns: [/\baws\b/i, /\bgcp\b/i, /\bazure\b/i, /\bcloud\b/i] },
-    { label: 'Git / CI/CD', patterns: [/\bgit\b/i, /\bci\/cd\b/i, /\bgithub actions\b/i] },
-    { label: 'System Design', patterns: [/\bsystem(?:s)? design\b/i, /\bdistributed system/i, /\bmicroservices\b/i, /\barchitecture\b/i] },
-    { label: 'REST / GraphQL APIs', patterns: [/\brest(?:ful)?\b/i, /\bgraphql\b/i, /\bapi(?:s)?\b/i, /\bwebsocket(?:s)?\b/i] },
-    { label: 'Computer Vision', patterns: [/\bcomputer vision\b/i, /\bopencv\b/i, /\bimage processing\b/i] },
-    { label: 'NLP / Audio / TTS', patterns: [/\bnlp\b/i, /\btts\b/i, /\bspeech\b/i, /\baudio\b/i, /\bwhisper\b/i] },
-    { label: 'Data Science', patterns: [/\bdata science\b/i, /\bpandas\b/i, /\bnumpy\b/i, /\bscikit/i] },
-    { label: 'Game Development', patterns: [/\bgame dev/i, /\bgameplay\b/i, /\bunity\b/i, /\bunreal\b/i, /\broblox studio\b/i, /\bphysics\b/i] },
-    { label: 'Reinforcement Learning', patterns: [/\breinforcement learning\b/i, /\brlhf\b/i, /\bppo\b/i] },
-    { label: 'Linux / OS', patterns: [/\blinux\b/i, /\bunix\b/i, /\bbash\b/i] },
-];
-
-const EXPERIENCE_KEYWORDS: Array<{ label: string; pattern: RegExp }> = [
-    { label: 'Full-Stack Engineering', pattern: /\bfull[- ]stack\b/i },
-    { label: 'Real-Time Systems', pattern: /\breal[- ]time\b/i },
-    { label: 'Multiplayer / Networking', pattern: /\bmultiplayer\b|\bnetworking\b|\bsynchronization\b/i },
-    { label: 'AI Orchestration', pattern: /\borchestration\b|\bpipeline(?:s)?\b/i },
-    { label: 'State Machines / DAG', pattern: /\bstate machine\b|\bdag\b|\btimeline\b/i },
-    { label: 'Performance Optimization', pattern: /\boptimization\b|\blatency\b|\bhigh[- ]performance\b/i },
-    { label: 'Leadership / Mentoring', pattern: /\blead(?:er|ership)?\b|\bmentor\b|\barchitect\b/i },
-];
-
-export function extractSkillsFromText(text: string): {
-    skills: string[];
-    experienceKeywords: string[];
-} {
-    if (!text || !text.trim()) {
-        return { skills: [], experienceKeywords: [] };
-    }
-
-    const foundSkills: string[] = [];
-    for (const item of TECHNICAL_SKILLS) {
-        if (item.patterns.some(rx => rx.test(text))) {
-            foundSkills.push(item.label);
-        }
-    }
-
-    const foundExp: string[] = [];
-    for (const exp of EXPERIENCE_KEYWORDS) {
-        if (exp.pattern.test(text)) {
-            foundExp.push(exp.label);
-        }
-    }
-
-    return {
-        skills: foundSkills,
-        experienceKeywords: foundExp,
-    };
-}
-
-function extractDynamicDomainTermsFromJob(jobText: string): string[] {
+function extractDynamicDomainTermsFromJob(
+    jobText: string,
+    alreadyDetectedLower: ReadonlySet<string>,
+): string[] {
     if (!jobText || !jobText.trim()) return [];
-    const stopPhrases = new Set([
-        'Full-Time',
-        'Part-Time',
-        'Organization Type',
-        'Listed Via',
-        'No Description',
-        'Unknown Location',
-    ]);
     const matches = jobText.match(/\b[A-Z][a-zA-Z0-9-]+(?:\s+[A-Z][a-zA-Z0-9-]+){1,2}\b/g) || [];
     const unique: string[] = [];
-    const seen = new Set<string>();
+    const seen = new Set<string>(alreadyDetectedLower);
+
     for (const raw of matches) {
         const cleaned = raw.trim();
-        if (cleaned.length < 5 || stopPhrases.has(cleaned)) continue;
+        if (cleaned.length < 5 || DYNAMIC_DOMAIN_STOP_PHRASES.has(cleaned)) continue;
         const lower = cleaned.toLowerCase();
         if (seen.has(lower)) continue;
         seen.add(lower);
         unique.push(cleaned);
-        if (unique.length >= 8) break;
+        if (unique.length >= 6) break;
     }
     return unique;
 }
@@ -841,7 +487,6 @@ function parseXmlTextFromWordDocument(xml: string): string {
         .replace(/<w:br[^>]*\/?>/gi, '\n')
         .replace(/<w:tab[^>]*\/?>/gi, '\t')
         .replace(/<\/text:p>/gi, '\n');
-
     const matches = withBreaks.match(
         /<(?:w:t|text:p|text:span)(?:\s[^>]*)?>([\s\S]*?)<\/(?:w:t|text:p|text:span)>|\n|\t/gi,
     );
@@ -851,7 +496,6 @@ function parseXmlTextFromWordDocument(xml: string): string {
             .replace(/\s+/g, ' ')
             .trim();
     }
-
     let out = '';
     for (const token of matches) {
         if (token === '\n' || token === '\t') {
@@ -866,7 +510,6 @@ function parseXmlTextFromWordDocument(xml: string): string {
             .replace(/&quot;/g, '"')
             .replace(/&apos;/g, "'");
     }
-
     return out
         .replace(/[ \t]+\n/g, '\n')
         .replace(/\n{3,}/g, '\n\n')
@@ -881,7 +524,6 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
     if (bytes.length < 30 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
         return '';
     }
-
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const decoder = new TextDecoder('utf-8', { fatal: false });
 
@@ -898,7 +540,6 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
         const cdEntries = view.getUint16(eocdOffset + 10, true);
         const cdOffset = view.getUint32(eocdOffset + 16, true);
         let ptr = cdOffset;
-
         for (let idx = 0; idx < cdEntries && ptr + 46 <= bytes.length; idx++) {
             if (view.getUint32(ptr, true) !== 0x02014b50) break;
             const compressionMethod = view.getUint16(ptr + 10, true);
@@ -907,7 +548,6 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
             const extraLen = view.getUint16(ptr + 30, true);
             const commentLen = view.getUint16(ptr + 32, true);
             const localHeaderOffset = view.getUint32(ptr + 42, true);
-
             const nameBytes = bytes.subarray(ptr + 46, ptr + 46 + fileNameLen);
             const entryName = decoder.decode(nameBytes);
             ptr += 46 + fileNameLen + extraLen + commentLen;
@@ -934,7 +574,6 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
             }
         }
     }
-
     return '';
 }
 
@@ -962,7 +601,6 @@ function extractTextTokensFromPdfOperatorBlock(content: string): string[] {
             if (line.trim()) pieces.push(line);
         }
     }
-
     const singleRegex = /\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")/g;
     for (const match of content.matchAll(singleRegex)) {
         const raw = match[0];
@@ -1040,7 +678,6 @@ export async function extractReadableTextFromStoredResume(
     mimeType?: string,
 ): Promise<string> {
     if (!rawStoredContent) return '';
-
     const lowerPath = (path || '').toLowerCase();
     const lowerMime = (mimeType || '').toLowerCase();
 
@@ -1085,7 +722,7 @@ export async function extractReadableTextFromStoredResume(
 /**
  * Reads an uploaded/dropped `File` (Text, Markdown, PDF, DOCX, DOC, RTF, ODT) and returns:
  * - `storedPayload`: The string to persist via `upsertFileInHistories`
- * - `readableText`: The human-readable text for the Resume Editor & skill analyzer
+ * - `readableText`: The human-readable text for the Resume Editor & competency analyzer
  */
 export async function extractReadableTextFromResumeFile(file: File): Promise<{
     storedPayload: string;
@@ -1133,6 +770,7 @@ export async function extractReadableTextFromResumeFile(file: File): Promise<{
         .join('\n')
         .trim();
     const fallbackText = printable || `[Uploaded Document: ${fileName} (${Math.round(file.size / 1024)} KB)]`;
+
     return {
         storedPayload: fallbackText,
         readableText: fallbackText,
@@ -1141,7 +779,7 @@ export async function extractReadableTextFromResumeFile(file: File): Promise<{
 
 /**
  * Pure projection of a `JobItem`'s persisted analysis state.
- * Never fabricates or guesses scores when `job.matchScore === undefined`.
+ * Never fabricates or guessing scores when `job.matchScore === undefined`.
  */
 export function computeJobMatch(
     job: JobItem,
@@ -1152,9 +790,13 @@ export function computeJobMatch(
         Number.isFinite(job.matchScore);
 
     const matchScore = isAnalyzed ? Math.round(Math.max(0, Math.min(100, job.matchScore!))) : null;
-    const matchedSkills = Array.isArray(job.matchedSkills) ? job.matchedSkills : [];
-    const missingSkills = Array.isArray(job.missingSkills) ? job.missingSkills : [];
-    const experienceKeywords = Array.isArray(job.experienceKeywords) ? job.experienceKeywords : [];
+    const matchedCompetencies = cloneCategorizedCompetencies(job.matchedCompetencies);
+    const missingCompetencies = cloneCategorizedCompetencies(job.missingCompetencies);
+    
+    const allMatchedItems = flattenCategorizedItems(matchedCompetencies);
+    const allMissingItems = flattenCategorizedItems(missingCompetencies);
+    const allMatchedLabels = allMatchedItems.map(i => i.label);
+    const allMissingLabels = allMissingItems.map(i => i.label);
 
     const isLowMatch = isAnalyzed && matchScore !== null && matchScore < lockThresholdPercent;
     const isLockedJob = isLowMatch && !job.isUnlocked && job.status !== 'applied';
@@ -1163,53 +805,82 @@ export function computeJobMatch(
         job,
         isAnalyzed,
         matchScore,
-        matchedSkills,
-        missingSkills,
-        experienceKeywords,
+        matchedCompetencies,
+        missingCompetencies,
+        allMatchedLabels,
+        allMissingLabels,
+        allMatchedItems,
+        allMissingItems,
         isLowMatch,
         isLockedJob,
     };
 }
 
 /**
- * Aggregates market skill overlap strictly across jobs that have actually been analyzed.
+ * Aggregates market competency overlap strictly across jobs that have actually been analyzed,
+ * optionally filtered to a single `CompetencyCategory`.
  */
 export function computeMarketSkillOverlap(
     jobs: JobItem[],
+    categoryFilter: 'all' | CompetencyCategory = 'all',
 ): SkillOverlapSummaryItem[] {
     const analyzedJobs = jobs.filter(
         j =>
             typeof j.matchScore === 'number' ||
-            (Array.isArray(j.matchedSkills) && j.matchedSkills.length > 0) ||
-            (Array.isArray(j.missingSkills) && j.missingSkills.length > 0),
+            hasAnyCategorizedCompetencies(j.matchedCompetencies) ||
+            hasAnyCategorizedCompetencies(j.missingCompetencies),
     );
-
     if (analyzedJobs.length === 0) return [];
 
-    const counts = new Map<string, number>();
+    const counts = new Map<string, { count: number; reqCount: number; prefCount: number; category: CompetencyCategory }>();
     const matchedSet = new Set<string>();
 
+    const categoriesToScan: readonly CompetencyCategory[] =
+        categoryFilter === 'all' ? COMPETENCY_CATEGORY_ORDER : [categoryFilter];
+
     for (const job of analyzedJobs) {
-        const matched = job.matchedSkills || [];
-        const missing = job.missingSkills || [];
-        const exp = job.experienceKeywords || [];
+        const seenInThisJob = new Set<string>();
 
-        for (const s of matched) {
-            matchedSet.add(s);
-        }
+        for (const cat of categoriesToScan) {
+            const matchedList = job.matchedCompetencies?.[cat] || [];
+            const missingList = job.missingCompetencies?.[cat] || [];
 
-        const combined = new Set([...matched, ...missing, ...exp]);
-        for (const item of combined) {
-            counts.set(item, (counts.get(item) || 0) + 1);
+            for (const s of matchedList) {
+                matchedSet.add(s.label);
+            }
+
+            for (const item of [...matchedList, ...missingList]) {
+                if (seenInThisJob.has(item.label)) continue;
+                seenInThisJob.add(item.label);
+                const existing = counts.get(item.label);
+                if (existing) {
+                    existing.count += 1;
+                    if (item.requirement === 'required') existing.reqCount += 1;
+                    else if (item.requirement === 'preferred') existing.prefCount += 1;
+                } else {
+                    counts.set(item.label, {
+                        count: 1,
+                        reqCount: item.requirement === 'required' ? 1 : 0,
+                        prefCount: item.requirement === 'preferred' ? 1 : 0,
+                        category: getCompetencyCategoryByLabel(item.label) || cat,
+                    });
+                }
+            }
         }
     }
 
     const result: SkillOverlapSummaryItem[] = [];
-    for (const [skill, count] of counts.entries()) {
+    for (const [skill, info] of counts.entries()) {
+        const meta = COMPETENCY_CATEGORY_META[info.category];
         result.push({
             skill,
-            jobCount: count,
-            jobPercentage: Math.round((count / analyzedJobs.length) * 100),
+            category: info.category,
+            categoryIcon: meta.icon,
+            categoryShortLabel: meta.shortLabel,
+            jobCount: info.count,
+            requiredJobCount: info.reqCount,
+            preferredJobCount: info.prefCount,
+            jobPercentage: Math.round((info.count / analyzedJobs.length) * 100),
             inResume: matchedSet.has(skill),
         });
     }
@@ -1217,6 +888,10 @@ export function computeMarketSkillOverlap(
     return result.sort((a, b) => {
         if (b.jobCount !== a.jobCount) return b.jobCount - a.jobCount;
         if (a.inResume !== b.inResume) return a.inResume ? -1 : 1;
+        const catDiff =
+            COMPETENCY_CATEGORY_ORDER.indexOf(a.category) -
+            COMPETENCY_CATEGORY_ORDER.indexOf(b.category);
+        if (catDiff !== 0) return catDiff;
         return a.skill.localeCompare(b.skill);
     });
 }
@@ -1250,7 +925,7 @@ async function runJobDecisionRequest(request: DecisionRequest) {
 
 /**
  * Builds the recent conversation transcript between the protagonist and recruiter(s)
- * so Option B (conversation with the user/protagonist) feeds into both skill verification
+ * so Option B (conversation with the user/protagonist) feeds into both competency verification
  * and Option A (Decision Model scoring).
  */
 export function buildJobEvaluationConversationContext(
@@ -1319,8 +994,8 @@ export function buildJobEvaluationConversationContext(
 
 /**
  * Runs on-demand Job Analysis combining:
- * - Option B: Candidate Resume + Additional Protagonist Conversation History + Per-Character Verdict + Background Check Inference
- * - Option A: Decision Model (`score` + `noul`) when activated, fed by the Resume, Job, and Conversation
+ * - Option B: Candidate Resume + Protagonist Conversation History + Multi-Category Weighted Competency Overlap + Background Checks
+ * - Option A: Decision Model (`score` + `noul`) when activated, fed by Resume, Job, Categorized Competencies, and Conversation
  */
 export async function analyzeJob(params: {
     job: JobItem;
@@ -1352,73 +1027,97 @@ export async function analyzeJob(params: {
 
     const jobFullText = `${job.title} ${job.organization} ${job.description} ${job.organizationInfo || ''}`;
     const candidateEvidenceText = `${resumeText || ''}\n${protagonistTextCombined || ''}`.trim();
+    const candidateLower = candidateEvidenceText.toLowerCase();
 
-    const { skills: jobTechSkills, experienceKeywords: jobExp } = extractSkillsFromText(jobFullText);
-    const dynamicTerms = extractDynamicDomainTermsFromJob(`${job.description} ${job.organizationInfo || ''}`);
+    const jobExtracted = extractCompetenciesFromText(jobFullText);
+    const candidateExtracted = extractCompetenciesFromText(candidateEvidenceText);
 
-    const allRequiredSkills = Array.from(
-        new Set([...jobTechSkills, ...(jobTechSkills.length < 3 ? dynamicTerms : dynamicTerms.slice(0, 4))]),
+    const alreadyDetectedLower = new Set(jobExtracted.allLabels.map(s => s.toLowerCase()));
+    const dynamicTerms = extractDynamicDomainTermsFromJob(
+        `${job.description} ${job.organizationInfo || ''}`,
+        alreadyDetectedLower,
     );
 
-    const candidateLower = candidateEvidenceText.toLowerCase();
-    const { skills: candidateTechSkills, experienceKeywords: candidateExp } =
-        extractSkillsFromText(candidateEvidenceText);
-    const candidateTechSet = new Set(candidateTechSkills);
-    const candidateExpSet = new Set(candidateExp);
-
-    const matchedSkills: string[] = [];
-    const missingSkills: string[] = [];
-
-    for (const reqSkill of allRequiredSkills) {
-        const isMatched =
-            candidateTechSet.has(reqSkill) ||
-            (candidateLower.length > 0 && candidateLower.includes(reqSkill.toLowerCase()));
-        if (isMatched) {
-            matchedSkills.push(reqSkill);
-        } else {
-            missingSkills.push(reqSkill);
-        }
+    const requiredByCategory = cloneCategorizedCompetencies(jobExtracted.byCategory);
+    if (requiredByCategory.technical.length < 4 && dynamicTerms.length > 0) {
+        const needed = Math.min(dynamicTerms.length, 4 - requiredByCategory.technical.length);
+        const newItems: CompetencyItem[] = dynamicTerms.slice(0, needed).map(term => ({
+            label: term,
+            requirement: 'required' as RequirementLevel,
+        }));
+        requiredByCategory.technical.push(...newItems);
     }
 
-    const matchedExp = jobExp.filter(
-        e => candidateExpSet.has(e) || (candidateLower.length > 0 && candidateLower.includes(e.toLowerCase())),
-    );
+    const candidateLookupSets = {} as Record<CompetencyCategory, Set<string>>;
+    for (const cat of COMPETENCY_CATEGORY_ORDER) {
+        candidateLookupSets[cat] = new Set(candidateExtracted.byCategory[cat].map(i => i.label));
+    }
 
-    const finalMatchedSkills =
-        matchedSkills.length > 0
-            ? matchedSkills
-            : Array.isArray(job.matchedSkills) && job.matchedSkills.length > 0
-              ? job.matchedSkills
-              : [];
-    const finalMissingSkills =
-        missingSkills.length > 0 || finalMatchedSkills.length > 0
-            ? missingSkills
-            : Array.isArray(job.missingSkills)
-              ? job.missingSkills
-              : [];
-    const finalExpKeywords =
-        jobExp.length > 0
-            ? jobExp
-            : Array.isArray(job.experienceKeywords)
-              ? job.experienceKeywords
-              : [];
+    const matchedCompetencies = createEmptyCategorizedCompetencies();
+    const missingCompetencies = createEmptyCategorizedCompetencies();
+
+    let weightedMatchedSum = 0;
+    let activeCategoryWeightSum = 0;
+
+    for (const cat of COMPETENCY_CATEGORY_ORDER) {
+        const reqList = requiredByCategory[cat];
+        if (reqList.length === 0) continue;
+
+        for (const item of reqList) {
+            const isMatched =
+                candidateLookupSets[cat].has(item.label) ||
+                (candidateLower.length > 0 && candidateLower.includes(item.label.toLowerCase()));
+            if (isMatched) {
+                matchedCompetencies[cat].push(item);
+            } else {
+                missingCompetencies[cat].push(item);
+            }
+        }
+
+        const catRatio = matchedCompetencies[cat].length / reqList.length;
+        const catWeight = COMPETENCY_CATEGORY_META[cat].weight;
+        weightedMatchedSum += catRatio * catWeight;
+        activeCategoryWeightSum += catWeight;
+    }
+
+    const finalMatchedCompetencies = hasAnyCategorizedCompetencies(matchedCompetencies)
+        ? matchedCompetencies
+        : hasAnyCategorizedCompetencies(job.matchedCompetencies)
+          ? cloneCategorizedCompetencies(job.matchedCompetencies)
+          : matchedCompetencies;
+
+    const finalMissingCompetencies =
+        hasAnyCategorizedCompetencies(missingCompetencies) ||
+        hasAnyCategorizedCompetencies(finalMatchedCompetencies)
+            ? missingCompetencies
+            : hasAnyCategorizedCompetencies(job.missingCompetencies)
+              ? cloneCategorizedCompetencies(job.missingCompetencies)
+              : missingCompetencies;
+
+    const totalReqCount =
+        countCategorizedCompetencies(finalMatchedCompetencies) +
+        countCategorizedCompetencies(finalMissingCompetencies);
+
+    const normalizedWeightedRatio =
+        activeCategoryWeightSum > 0
+            ? weightedMatchedSum / activeCategoryWeightSum
+            : candidateEvidenceText
+              ? 0.5
+              : 0;
+
+    const conversationEngagementBonus =
+        protagonistTextCombined.trim().length > 0
+            ? Math.min(0.12, Math.floor(protagonistTextCombined.trim().split(/\s+/).length / 40) * 0.03)
+            : 0;
+
+    let computedScore = Math.round(
+        Math.min(100, (normalizedWeightedRatio + conversationEngagementBonus) * 100),
+    );
+    let recommendedByModel: boolean | undefined = job.isAiRecommended;
 
     const inferredChecks = inferBackgroundChecksFromText(jobFullText, job.backgroundChecks);
 
-    const totalReq = finalMatchedSkills.length + finalMissingSkills.length;
-    const baseSkillRatio = totalReq > 0 ? finalMatchedSkills.length / totalReq : (candidateEvidenceText ? 0.5 : 0);
-    const expBonus = Math.min(0.15, matchedExp.length * 0.05);
-    const conversationEngagementBonus = protagonistTextCombined.trim().length > 0
-        ? Math.min(0.15, Math.floor(protagonistTextCombined.trim().split(/\s+/).length / 40) * 0.03)
-        : 0;
-
-    let computedScore = Math.round(
-        Math.min(100, (baseSkillRatio + expBonus + conversationEngagementBonus) * 100),
-    );
-
-    let recommendedByModel: boolean | undefined = job.isAiRecommended;
-
-    // Option A: When Decision Model is active, feed [Resume + Job + Protagonist Conversation] into DecisionModelEngine
+    // Option A: When Decision Model is active, feed [Resume + Job + Categorized Overlap + Conversation] into DecisionModelEngine
     if (isDecisionSystemActive() && !signal?.aborted) {
         try {
             const compPart = [job.compensationAmount, job.compensationCurrency].filter(Boolean).join(' ');
@@ -1428,13 +1127,22 @@ export async function analyzeJob(params: {
                     ? `${compPart} per ${workPart}`
                     : compPart || (workPart ? `per ${workPart}` : '');
 
+            const matchedFlat = flattenCategorizedLabels(finalMatchedCompetencies);
+            const missingFlat = flattenCategorizedLabels(finalMissingCompetencies);
+
             const statePayload = [
                 `Job Role: ${job.title} at ${job.organization} (${job.location} • ${job.workArrangement} • ${job.tenureType} • ${job.scheduleType} • Seniority: ${job.seniorityLevel} • Experience: ${job.experienceYears} Years ${job.experienceMonths} Months)`,
                 fullCompLine ? `Compensation: ${fullCompLine}` : '',
                 `Job Description: ${job.description}`,
                 job.organizationInfo ? `Organization Info: ${job.organizationInfo}` : '',
-                resumeText.trim() ? `Candidate Equipped Resume:\n${resumeText.slice(0, 2500)}` : 'Candidate Equipped Resume: None provided yet.',
-                transcript ? `Protagonist & Recruiter Conversation / Interview History:\n${transcript}` : '',
+                matchedFlat.length > 0 ? `Detected Overlapping Competencies: ${matchedFlat.join(', ')}` : '',
+                missingFlat.length > 0 ? `Detected Missing Competencies: ${missingFlat.join(', ')}` : '',
+                resumeText.trim()
+                    ? `Candidate Equipped Resume:\n${resumeText.slice(0, 2500)}`
+                    : 'Candidate Equipped Resume: None provided yet.',
+                transcript
+                    ? `Protagonist & Recruiter Conversation / Interview History:\n${transcript}`
+                    : '',
             ]
                 .filter(Boolean)
                 .join('\n\n');
@@ -1446,13 +1154,13 @@ export async function analyzeJob(params: {
                     fitScore: {
                         type: 'score',
                         instructions:
-                            'Evaluate how well the candidate (Protagonist) fits this job role based on their equipped resume AND their demonstrated knowledge, experience, and answers in the conversation history.',
+                            'Evaluate how well the candidate (Protagonist) fits this job role based on their equipped resume, categorized technical/tool/soft/methodology competencies, AND their demonstrated knowledge in the conversation history.',
                         criteria: [
-                            { label: '0', description: 'Unqualified or no relevant skills/conversation evidence' },
-                            { label: '1', description: 'Weak fit with major skill gaps' },
+                            { label: '0', description: 'Unqualified or no relevant competencies/conversation evidence' },
+                            { label: '1', description: 'Weak fit with major technical and domain skill gaps' },
                             { label: '2', description: 'Moderate fit with transferable skills or partial experience' },
                             { label: '3', description: 'Strong fit matching core requirements and solid interview/conversation performance' },
-                            { label: '4', description: 'Exceptional match across resume skills, domain fit, and conversation demonstration' },
+                            { label: '4', description: 'Exceptional match across hard skills, tools, soft skills, and conversation demonstration' },
                         ],
                     },
                     recommendRole: {
@@ -1469,25 +1177,24 @@ export async function analyzeJob(params: {
                 const fitAns = dmResponse.answers.fitScore;
                 if (fitAns?.type === 'score' && Number.isFinite(fitAns.normalizedScore)) {
                     const dmPercent = Math.round(fitAns.normalizedScore * 100);
-                    computedScore = totalReq > 0
-                        ? Math.round(dmPercent * 0.7 + computedScore * 0.3)
-                        : dmPercent;
+                    computedScore =
+                        totalReqCount > 0
+                            ? Math.round(dmPercent * 0.7 + computedScore * 0.3)
+                            : dmPercent;
                 }
-
                 const recAns = dmResponse.answers.recommendRole;
                 if (recAns?.type === 'noul' && Number.isFinite(recAns.noul)) {
                     recommendedByModel = recAns.noul >= 0.6;
                 }
             }
         } catch (err) {
-            console.warn('[jobBrowserLogic] Decision Model job evaluation failed, using conversational/skill score:', err);
+            console.warn('[jobBrowserLogic] Decision Model job evaluation failed, using weighted competency score:', err);
         }
     }
 
     const updatedVerdicts: Record<string, string> = {
         ...(job.characterVerdicts || {}),
     };
-
     if (recordRecruiterVerdict && recruiterCharacter && latestRecruiterReply) {
         updatedVerdicts[recruiterCharacter.id] = latestRecruiterReply;
     }
@@ -1499,9 +1206,8 @@ export async function analyzeJob(params: {
         ...job,
         backgroundChecks: inferredChecks,
         matchScore: computedScore,
-        matchedSkills: finalMatchedSkills,
-        missingSkills: finalMissingSkills,
-        experienceKeywords: finalExpKeywords,
+        matchedCompetencies: finalMatchedCompetencies,
+        missingCompetencies: finalMissingCompetencies,
         analyzedAt: now,
         isUnlocked: job.isUnlocked || computedScore >= (params.lockThresholdPercent ?? 50),
         isAiRecommended: recommendedByModel ?? computedScore >= 80,
@@ -1515,14 +1221,17 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
     const clonedJobs: JobItem[] = DEMO_JOBS.map(job => ({
         ...job,
         backgroundChecks: createDefaultBackgroundChecks(job.backgroundChecks),
-        matchedSkills: job.matchedSkills ? [...job.matchedSkills] : undefined,
-        missingSkills: job.missingSkills ? [...job.missingSkills] : undefined,
-        experienceKeywords: job.experienceKeywords ? [...job.experienceKeywords] : undefined,
+        matchedCompetencies: job.matchedCompetencies
+            ? cloneCategorizedCompetencies(job.matchedCompetencies)
+            : undefined,
+        missingCompetencies: job.missingCompetencies
+            ? cloneCategorizedCompetencies(job.missingCompetencies)
+            : undefined,
         characterVerdicts: job.characterVerdicts ? { ...job.characterVerdicts } : undefined,
     }));
 
     return {
-        version: 1,
+        version: 2,
         campaignTitle: 'OPERATION: MULTI-WORLD RECRUITMENT',
         lastSearchQuery: '',
         lastSearchLocation: '',
@@ -1545,18 +1254,16 @@ export async function loadPersistedJobCampaign(
     if (!interactionData?.fileHistories) {
         return createDefaultJobCampaign();
     }
-
     const activeFiles = getActiveFiles(interactionData);
     const campaignFile = activeFiles.find(f => f.path === JOB_CAMPAIGN_STORAGE_PATH);
     if (!campaignFile) {
         return createDefaultJobCampaign();
     }
-
     try {
         const raw = await readFileContentSafe(campaignFile);
         if (!raw) return createDefaultJobCampaign();
         const parsed = JSON.parse(raw) as PersistedJobCampaignData;
-        if (!parsed || !Array.isArray(parsed.jobs)) {
+        if (!parsed || parsed.version !== 2 || !Array.isArray(parsed.jobs)) {
             return createDefaultJobCampaign();
         }
         return parsed;
@@ -1573,15 +1280,14 @@ export function savePersistedJobCampaignToHistories(
     const serialized = JSON.stringify(
         {
             ...campaign,
+            version: 2,
             updatedAt: timestamp,
         },
         null,
         2,
     );
-
     const activeFiles = getActiveFiles(interactionData);
     const existing = activeFiles.find(f => f.path === JOB_CAMPAIGN_STORAGE_PATH);
-
     const { updatedData } = upsertFileInHistories(
         interactionData,
         JOB_CAMPAIGN_STORAGE_PATH,
@@ -1589,7 +1295,6 @@ export function savePersistedJobCampaignToHistories(
         existing?.fileIndex,
         timestamp,
     );
-
     return updatedData;
 }
 
@@ -1598,7 +1303,6 @@ export function findCandidateResumeFiles(
 ): ActiveFileEntry[] {
     if (!interactionData?.fileHistories) return [];
     const activeFiles = getActiveFiles(interactionData);
-
     return activeFiles.filter(
         f =>
             f.path !== JOB_CAMPAIGN_STORAGE_PATH &&
@@ -1690,7 +1394,6 @@ export async function searchJobsFromApis(params: {
     if (tryJSearch) {
         let jsearchSucceeded = false;
         let lastJSearchError = '';
-
         for (const jsearchKey of jsearchKeys) {
             try {
                 const fullQuery = cleanSearchLocation
@@ -1703,7 +1406,6 @@ export async function searchJobsFromApis(params: {
                 if (workArrangementFilter === 'remote') {
                     url.searchParams.set('remote_jobs_only', 'true');
                 }
-
                 const empTypes: string[] = [];
                 if (tenureFilter === 'contract') empTypes.push('CONTRACTOR');
                 if (scheduleFilter === 'full-time') empTypes.push('FULLTIME');
@@ -1719,11 +1421,9 @@ export async function searchJobsFromApis(params: {
                         Accept: 'application/json',
                     },
                 });
-
                 if (!resp.ok) {
                     throw new Error(`HTTP ${resp.status}`);
                 }
-
                 const data = await resp.json();
                 const rawList = Array.isArray(data?.data) ? data.data : [];
                 usedProviders.push('JSearch');
@@ -1810,7 +1510,6 @@ export async function searchJobsFromApis(params: {
                 lastJSearchError = (err as Error).message;
             }
         }
-
         if (!jsearchSucceeded && lastJSearchError) {
             warnings.push(`JSearch request failed (${lastJSearchError}).`);
         }
@@ -1820,7 +1519,6 @@ export async function searchJobsFromApis(params: {
     if (trySerpApi) {
         let serpSucceeded = false;
         let lastSerpError = '';
-
         for (const serpApiKey of serpApiKeys) {
             try {
                 const url = new URL('https://serpapi.com/search.json');
@@ -1836,7 +1534,6 @@ export async function searchJobsFromApis(params: {
                 if (!resp.ok) {
                     throw new Error(`HTTP ${resp.status}`);
                 }
-
                 const data = await resp.json();
                 const rawJobs = Array.isArray(data?.jobs_results) ? data.jobs_results : [];
                 usedProviders.push('Google Jobs');
@@ -1919,7 +1616,6 @@ export async function searchJobsFromApis(params: {
                 lastSerpError = (err as Error).message;
             }
         }
-
         if (!serpSucceeded && lastSerpError) {
             warnings.push(`SerpApi Google Jobs request failed (${lastSerpError}).`);
         }
