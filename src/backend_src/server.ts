@@ -26,17 +26,59 @@ import sharp from 'sharp';
 import { GITHUB_API, GITHUB_REPOSITORIES, DIRECT_DOWNLOADS } from './externalUrls';
 
 // --- Configuration ---
-
 const app = express();
 const PORT = 8448;
 const ROOT_DIR = process.cwd();
 const APP_NAME = "LoreReactor";
 const LOCAL_MODEL_BACKENDS_PATH = 'local_model_backends';
+const USER_FILES_DIR = path.resolve(ROOT_DIR, 'user_data', 'files');
 
 // ── Platform helpers ────────────────────────────────────────────────
-
 const IS_WINDOWS = process.platform === 'win32';
 const IS_MACOS   = process.platform === 'darwin';
+
+function isTrueAbsolutePath(inputPath: string): boolean {
+  if (IS_WINDOWS) {
+    return /^[a-zA-Z]:[\\/]/.test(inputPath) || inputPath.startsWith('\\\\');
+  }
+  return path.isAbsolute(inputPath);
+}
+
+/**
+ * Resolve relative file paths for frontend/tool read & write operations
+ * to LoreReactor/user_data/files while preserving explicit OS absolute paths
+ * and avoiding duplicate user_data/files prefixes.
+ */
+function resolveUserFilePath(inputPath: string): string {
+  const trimmed = inputPath.trim();
+  if (!trimmed || trimmed === '.') return USER_FILES_DIR;
+
+  const normalizedSlashes = trimmed.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  const strippedLeadingSlash = normalizedSlashes.replace(/^\/+/, '');
+
+  if (
+    strippedLeadingSlash === 'LoreReactor/user_data/files' ||
+    strippedLeadingSlash.startsWith('LoreReactor/user_data/files/')
+  ) {
+    const subPath = strippedLeadingSlash.slice('LoreReactor/user_data/files'.length).replace(/^\/+/, '');
+    return subPath ? path.resolve(USER_FILES_DIR, subPath) : USER_FILES_DIR;
+  }
+
+  if (
+    strippedLeadingSlash === 'user_data/files' ||
+    strippedLeadingSlash.startsWith('user_data/files/')
+  ) {
+    const subPath = strippedLeadingSlash.slice('user_data/files'.length).replace(/^\/+/, '');
+    return subPath ? path.resolve(USER_FILES_DIR, subPath) : USER_FILES_DIR;
+  }
+
+  if (isTrueAbsolutePath(trimmed)) {
+    return path.resolve(trimmed);
+  }
+
+  const cleanRelative = trimmed.replace(/^[\\/]+/, '');
+  return path.resolve(USER_FILES_DIR, cleanRelative);
+}
 
 /** Append .exe on Windows, nothing on Linux/macOS */
 function bin(name: string): string {
@@ -60,10 +102,12 @@ function isFfmpegAvailable(): boolean {
 function pythonBin(backendDir: string): string {
   const direct = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, bin('python'));
   if (fs.existsSync(direct)) return direct;
+
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', 'python.exe')
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', 'python');
   if (fs.existsSync(venvScript)) return venvScript;
+
   return direct;
 }
 
@@ -73,10 +117,12 @@ function pythonBin(backendDir: string): string {
 function venvBin(backendDir: string, executableName: string): string {
   const direct = path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, bin(executableName));
   if (fs.existsSync(direct)) return direct;
+
   const venvScript = IS_WINDOWS
     ? path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'Scripts', bin(executableName))
     : path.join(ROOT_DIR, LOCAL_MODEL_BACKENDS_PATH, backendDir, 'venv', 'bin', executableName);
   if (fs.existsSync(venvScript)) return venvScript;
+
   return direct;
 }
 
@@ -383,10 +429,12 @@ const log = {
 };
 
 app.use(cors({ origin: '*', credentials: true }));
+
 app.use((_req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
 });
+
 app.use(express.json({ limit: '50mb' }));
 
 // ─── Instant /ping Endpoint ───
@@ -395,7 +443,6 @@ app.get('/ping', (_req, res) => {
 });
 
 // ─── Real-Time Notifications & SSE Dispatcher (/language_models/notify) ─
-
 export interface BackendInstallNotification {
   backend: string;
   status: 'idle' | 'downloading' | 'extracting' | 'installing' | 'ready' | 'error';
@@ -420,8 +467,10 @@ function broadcastNotify(
     message,
     timestamp: Date.now(),
   };
+
   activeNotifications.set(backend, notification);
   log.info(`[Notify:${backend}] (${notification.percent}%) ${message}`);
+
   const payload = `data: ${JSON.stringify(notification)}\n\n`;
   for (const client of notifySseClients) {
     try {
@@ -439,9 +488,11 @@ app.get('/language_models/notify', (req, res) => {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
     notifySseClients.add(res);
+
     for (const notif of activeNotifications.values()) {
       res.write(`data: ${JSON.stringify(notif)}\n\n`);
     }
+
     req.on('close', () => notifySseClients.delete(res));
   } else {
     res.json({
@@ -458,7 +509,6 @@ app.post('/language_models/notify', (req, res) => {
 });
 
 // ─── Real-Time File Sync SSE Dispatcher (/sync) ─────────────
-
 const syncSseClients: Set<express.Response> = new Set();
 
 function broadcastSyncChange(method: string, path: string, clientId?: string) {
@@ -478,6 +528,7 @@ app.get('/sync', (req, res) => {
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
   syncSseClients.add(res);
+
   const ping = setInterval(() => res.write(':ping\n\n'), 15000);
   req.on('close', () => {
     clearInterval(ping);
@@ -486,7 +537,6 @@ app.get('/sync', (req, res) => {
 });
 
 // ─── Automated On-Demand Installer Utilities ────────────────────────
-
 const cancelledInstalls = new Set<string>();
 
 function ensureDirectory(dir: string): void {
@@ -532,6 +582,7 @@ async function fetchGithubRelease(repo: string, tag?: string): Promise<any> {
   if (process.env.GITHUB_TOKEN) {
     headers['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
   }
+
   const urls = tag
     ? [
         `${GITHUB_API.REPOS_BASE_URL}/${repo}/releases/tags/${tag}`,
@@ -555,6 +606,7 @@ async function fetchGithubRelease(repo: string, tag?: string): Promise<any> {
       }
     } catch {}
   }
+
   throw new Error(`Could not fetch valid GitHub release with assets for ${repo}`);
 }
 
@@ -568,11 +620,13 @@ function selectBestReleaseAsset(
   } = {}
 ): any | null {
   if (!Array.isArray(assets) || assets.length === 0) return null;
+
   const candidates: { asset: any; score: number }[] = [];
 
   for (const asset of assets) {
     const name = String(asset.name || '').toLowerCase();
     if (!name || !asset.browser_download_url) continue;
+
     if (/(sha256|sha512|md5|sig|asc|key|txt|deb|rpm|apk|msi|pkg|dmg)$/i.test(name)) continue;
     if (options.excludePatterns?.some((rx) => rx.test(name))) continue;
     if (options.requirePrefix && !options.requirePrefix.test(name)) continue;
@@ -686,6 +740,7 @@ function findOllayaBinary(): string | null {
         '/usr/bin/ollaya',
         '/opt/homebrew/bin/ollaya',
       ];
+
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -702,8 +757,10 @@ async function downloadFileWithProgress(
   if (!res.ok || !res.body) {
     throw new Error(`Failed to download from ${url}: HTTP ${res.status}`);
   }
+
   const total = Number(res.headers.get('content-length')) || 0;
   let loaded = 0;
+
   const fileStream = fs.createWriteStream(destPath);
   const reader = res.body.getReader();
 
@@ -714,6 +771,7 @@ async function downloadFileWithProgress(
       try { fs.unlinkSync(destPath); } catch {}
       throw new Error(`Download cancelled for ${backendName}`);
     }
+
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {
@@ -733,6 +791,7 @@ async function downloadFileWithProgress(
 function extractArchive(archivePath: string, destDir: string): void {
   ensureDirectory(destDir);
   const lower = archivePath.toLowerCase();
+
   if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
     execSync(`tar -xzf "${archivePath}" -C "${destDir}"`, { stdio: 'pipe' });
   } else if (lower.endsWith('.tar.xz') || lower.endsWith('.tar.bz2')) {
@@ -790,6 +849,7 @@ function hoistBinaryIfExists(
   }
 
   walk(searchDir);
+
   if (!matchedFilePath) return fs.existsSync(targetDest);
 
   const sourceDir = path.dirname(matchedFilePath);
@@ -863,6 +923,7 @@ async function ensureUv(): Promise<string> {
   extractArchive(tempArchive, uvDir);
   try { fs.unlinkSync(tempArchive); } catch {}
   hoistBinaryIfExists(uvDir, bin('uv'), uvBinary);
+
   broadcastNotify('uv', 'ready', 100, 'Standalone Python manager initialized.');
   return uvBinary;
 }
@@ -1327,8 +1388,9 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     : path.dirname(config.binaryPath);
 
   ensureDirectory(destDir);
+
   const hw = await getHardwareProfile();
-  log.info(`[AutoInstaller] Initiating on-demand setup for "${backend}" (OS: ${hw.os}, Arch: ${hw.arch}, GPU: ${hw.gpuVendor}${hw.cudaMajor ? ` CUDA ${hw.cudaMajor}.${hw.cudaMinor ?? 0}` : ''})...`);
+  log.info(`[AutoInstaller] Initiating on-demand setup for "${backend}" (OS: ${hw.os}, Arch: ${hw.arch}, GPU: ${hw.gpuVendor}${hw.cudaMajor ? ` CUDA \${hw.cudaMajor}.\${hw.cudaMinor ?? 0}` : ''})...`);
   broadcastNotify(backend, 'downloading', 0, `Initializing setup for ${backend} (${hw.gpuVendor.toUpperCase()})...`);
 
   if (backend === 'Llama.cpp') {
@@ -1344,6 +1406,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     const asset = selectBestReleaseAsset(release.assets, hw, {
       excludePatterns: [/cudart/i, /kompute/i],
     });
+
     if (!asset?.browser_download_url) {
       throw new Error(`Could not locate a compatible Llama.cpp binary for ${hw.os}-${hw.arch} (${hw.gpuVendor}).`);
     }
@@ -1351,6 +1414,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     log.info(`[AutoInstaller] Selected Llama.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `llama_pkg_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
@@ -1382,12 +1446,14 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     }
 
     hoistBinaryIfExists(destDir, bin('llama-server'), config.binaryPath, [bin('server')]);
+
   } else if (backend === 'whisper.cpp') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving whisper.cpp (MIT) release assets for hardware...');
     const release = await fetchGithubRelease('ggml-org/whisper.cpp');
     const asset = selectBestReleaseAsset(release.assets, hw, {
       excludePatterns: [/cudart/i, /xcframework/i],
     });
+
     if (!asset?.browser_download_url) {
       throw new Error(`Could not locate a compatible whisper.cpp binary for ${hw.os}-${hw.arch} (${hw.gpuVendor}).`);
     }
@@ -1395,6 +1461,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     log.info(`[AutoInstaller] Selected whisper.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `whisper_pkg_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
@@ -1403,29 +1470,37 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     broadcastNotify(backend, 'extracting', 85, 'Extracting whisper.cpp binaries...');
     extractArchive(tempPath, destDir);
     try { fs.unlinkSync(tempPath); } catch {}
+
     hoistBinaryIfExists(destDir, bin('whisper-server'), config.binaryPath, [bin('whisper-whisper-server'), bin('server')]);
+
   } else if (backend === 'sherpa-onnx') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for sherpa-onnx (Apache-2.0)...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
-    const venvPy = syncVenvPythonConfig(backend, destDir);
 
+    const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 50, 'Installing sherpa-onnx + FastAPI/Uvicorn OpenAI audio runtime...');
+
     execSync(`"${uvBin}" pip --python "${venvPy}" install -U sherpa-onnx fastapi uvicorn python-multipart miniaudio huggingface_hub numpy`, {
       stdio: 'pipe',
       cwd: destDir,
       timeout: 1800000,
     });
+
     fs.writeFileSync(path.join(destDir, 'start.py'), SHERPA_ONNX_START_PY, 'utf-8');
+
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
+
   } else if (backend === 'mistral.rs') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving mistral.rs release assets...');
     let installedFromRelease = false;
+
     try {
       const release = await fetchGithubRelease(GITHUB_REPOSITORIES.MISTRAL_RS);
       const asset = selectBestReleaseAsset(release.assets, hw, { allowRawBinary: true });
+
       if (asset?.browser_download_url) {
         log.info(`[AutoInstaller] Selected mistral.rs asset: ${asset.name}`);
         const isArchive = /\.(zip|tar\.gz|tgz|tar\.xz|tar\.zst)$/i.test(asset.name);
@@ -1461,6 +1536,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         stdio: 'inherit',
         timeout: 1800000,
       });
+
       const candidates = [
         path.join(os.homedir(), '.cargo', 'bin', 'mistralrs-server'),
         path.join(os.homedir(), '.local', 'bin', 'mistralrs-server'),
@@ -1478,11 +1554,14 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     if (!fs.existsSync(config.binaryPath)) {
       throw new Error(`Could not locate or install mistral.rs binary for ${hw.os}-${hw.arch}.`);
     }
+
   } else if (backend === 'Ollama') {
     broadcastNotify(backend, 'downloading', 10, 'Fetching portable Ollama runtime...');
     ensureDirectory(path.dirname(config.binaryPath));
+
     const release = await fetchGithubRelease(GITHUB_REPOSITORIES.OLLAMA);
     let asset: any = null;
+
     if (IS_WINDOWS) {
       const archTag = hw.arch === 'arm64' ? 'arm64' : 'amd64';
       asset = release.assets.find((a: any) => a.name.toLowerCase() === `ollama-windows-${archTag}.zip`)
@@ -1496,11 +1575,14 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       asset = release.assets.find((a: any) => new RegExp(`^ollama-linux-${archTag}\\.(tgz|tar\\.gz|tar\\.xz)$`, 'i').test(a.name))
         || selectBestReleaseAsset(release.assets, hw, { excludePatterns: [/rocm/i] });
     }
+
     const downloadUrl = asset?.browser_download_url || (IS_WINDOWS ? DIRECT_DOWNLOADS.OLLAMA_WINDOWS : null);
     if (!downloadUrl) throw new Error(`Could not locate portable Ollama asset for ${hw.os}-${hw.arch}.`);
+
     const assetName = asset?.name || 'ollama.zip';
     const ext = assetName.endsWith('.tar.gz') ? '.tar.gz' : (path.extname(assetName) || '.zip');
     const tempPath = path.join(destDir, `ollama_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(downloadUrl, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading Ollama (${assetName}): ${pct}%`);
@@ -1516,16 +1598,19 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       try { fs.unlinkSync(tempPath); } catch {}
       if (!IS_WINDOWS) fs.chmodSync(config.binaryPath, 0o755);
     }
+
   } else if (backend === 'Ollaya') {
     broadcastNotify(backend, 'downloading', 10, 'Resolving Ollaya release assets...');
     ensureDirectory(path.dirname(config.binaryPath));
     let installedFromRelease = false;
+
     try {
       const release = await fetchGithubRelease(GITHUB_REPOSITORIES.OLLAYA);
       const asset = selectBestReleaseAsset(release.assets, hw, {
         allowRawBinary: true,
-        excludePatterns: [/setup|installer|\.dmg$|\.msi$/i],
+        excludePatterns: [/setup|installer|\.dmg\$|\.msi\$/i],
       });
+
       if (asset?.browser_download_url) {
         log.info(`[AutoInstaller] Selected Ollaya asset: ${asset.name}`);
         const isArchive = /\.(zip|tar\.gz|tgz|tar\.xz|tar\.zst)$/i.test(asset.name);
@@ -1569,16 +1654,20 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         if (!IS_WINDOWS) fs.chmodSync(config.binaryPath, 0o755);
       }
     }
+
     if (!fs.existsSync(config.binaryPath)) {
       throw new Error(`Could not locate or install Ollaya binary for ${hw.os}-${hw.arch}.`);
     }
+
   } else if (backend === 'Flide') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.12 environment for Flide...');
     execSync(`"${uvBin}" python install 3.12`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.12`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
     broadcastNotify(backend, 'installing', 50, `Installing Flide decision engine for ${hw.gpuVendor.toUpperCase()}...`);
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch torchvision --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1588,6 +1677,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall warning: ${err.message}`);
     }
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U flide`, {
         stdio: 'pipe',
@@ -1601,14 +1691,18 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
+
     syncVenvExecutableConfig(backend, destDir, 'flide');
+
   } else if (backend === 'Laya') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for Laya...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
     broadcastNotify(backend, 'installing', 50, `Installing Laya System 1 engine for ${hw.gpuVendor.toUpperCase()}...`);
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1618,6 +1712,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall warning: ${err.message}`);
     }
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U "laya[serve]"`, {
         stdio: 'pipe',
@@ -1631,14 +1726,18 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
+
     syncVenvExecutableConfig(backend, destDir, 'laya-serve');
+
   } else if (backend === 'Transformers') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for Transformers...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir, false);
     broadcastNotify(backend, 'installing', 50, `Installing Apache-2.0 Transformers Serve CLI for ${hw.gpuVendor.toUpperCase()}...`);
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch torchvision pillow --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1648,6 +1747,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall warning: ${err.message}`);
     }
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U "transformers[serving]"`, {
         stdio: 'pipe',
@@ -1661,12 +1761,16 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
+
     syncVenvExecutableConfig(backend, destDir, 'transformers');
+
   } else if (backend === 'LocalAI') {
     broadcastNotify(backend, 'downloading', 10, 'Locating prebuilt LocalAI distribution...');
     const release = await fetchGithubRelease(GITHUB_REPOSITORIES.LOCAL_AI);
     const asset = selectBestReleaseAsset(release.assets, hw, { allowRawBinary: true });
+
     if (!asset?.browser_download_url) throw new Error(`LocalAI prebuilt asset not found for ${hw.os}-${hw.arch}.`);
+
     log.info(`[AutoInstaller] Selected LocalAI asset: ${asset.name}`);
     const isArchive = /\.(zip|tar\.gz|tgz|tar\.xz)$/i.test(asset.name);
     if (isArchive) {
@@ -1688,13 +1792,16 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
       }, backend);
       if (!IS_WINDOWS) fs.chmodSync(config.binaryPath, 0o755);
     }
+
   } else if (backend === 'ExLlamaV2') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, 'Provisioning isolated Python 3.11 environment for ExLlamaV2 (MIT)...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 45, `Installing ExLlamaV2 (MIT) + FastAPI/Uvicorn for ${hw.gpuVendor.toUpperCase()}...`);
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1704,11 +1811,13 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall warning: ${err.message}`);
     }
+
     execSync(`"${uvBin}" pip --python "${venvPy}" install -U fastapi uvicorn pydantic transformers huggingface_hub`, {
       stdio: 'pipe',
       cwd: destDir,
       timeout: 900000,
     });
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U exllamav2`, {
         stdio: 'pipe',
@@ -1722,16 +1831,21 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
+
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV2_START_PY, 'utf-8');
+
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
+
   } else if (backend === 'ExLlamaV3' || backend === 'ExLlamaV3 HF') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 20, `Provisioning isolated Python 3.12 environment for ${backend} (MIT)...`);
     execSync(`"${uvBin}" python install 3.12`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.12`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 45, `Installing ExLlamaV3 (MIT) + FastAPI/Uvicorn for ${hw.gpuVendor.toUpperCase()}...`);
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1741,11 +1855,13 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall warning: ${err.message}`);
     }
+
     execSync(`"${uvBin}" pip --python "${venvPy}" install -U fastapi uvicorn pydantic transformers huggingface_hub`, {
       stdio: 'pipe',
       cwd: destDir,
       timeout: 900000,
     });
+
     try {
       const extraTag = hw.gpuVendor === 'nvidia' ? getCudaExtra() : null;
       const pkg = extraTag ? `exllamav3[${extraTag}]` : 'exllamav3';
@@ -1769,16 +1885,21 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         });
       }
     }
+
     fs.writeFileSync(path.join(destDir, 'start.py'), EXLLAMAV3_START_PY, 'utf-8');
+
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
+
   } else if (backend === 'vLLM') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 25, 'Provisioning portable Python 3.11 for vLLM...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 50, 'Fetching vLLM high-throughput engine wheels (with audio support)...');
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1788,6 +1909,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall failed: ${err.message}`);
     }
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U "vllm[audio]"`, {
         stdio: 'pipe',
@@ -1801,15 +1923,19 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         timeout: 1800000,
       });
     }
+
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
+
   } else if (backend === 'SGLang') {
     const uvBin = await ensureUv();
     broadcastNotify(backend, 'installing', 25, 'Provisioning isolated Python environment for SGLang...');
     execSync(`"${uvBin}" python install 3.11`, { stdio: 'pipe', timeout: 900000 });
     execSync(`"${uvBin}" venv "${path.join(destDir, 'venv')}" --python 3.11`, { stdio: 'pipe', timeout: 300000 });
+
     const venvPy = syncVenvPythonConfig(backend, destDir);
     broadcastNotify(backend, 'installing', 50, 'Installing sglang[srt] optimized runtime...');
+
     try {
       execSync(`"${uvBin}" pip --python "${venvPy}" install -U torch --torch-backend=auto`, {
         stdio: 'pipe',
@@ -1819,32 +1945,40 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
     } catch (err: any) {
       log.warn(`[AutoInstaller] torch auto backend preinstall failed: ${err.message}`);
     }
+
     execSync(`"${uvBin}" pip --python "${venvPy}" install -U "sglang[srt]"`, {
       stdio: 'pipe',
       cwd: destDir,
       timeout: 1800000,
     });
+
     const rootPy = path.join(destDir, bin('python'));
     if (fs.existsSync(venvPy) && !fs.existsSync(rootPy)) fs.copyFileSync(venvPy, rootPy);
+
   } else if (backend === 'stable-diffusion.cpp') {
     broadcastNotify(backend, 'downloading', 5, 'Resolving stable-diffusion.cpp release assets...');
     const release = await fetchGithubRelease(GITHUB_REPOSITORIES.STABLE_DIFFUSION_CPP);
     const asset = selectBestReleaseAsset(release.assets, hw, {
       excludePatterns: [/cudart/i],
     });
+
     if (!asset?.browser_download_url) {
       throw new Error(`Could not locate a compatible stable-diffusion.cpp binary for ${hw.os}-${hw.arch} (${hw.gpuVendor}).`);
     }
+
     log.info(`[AutoInstaller] Selected stable-diffusion.cpp asset: ${asset.name}`);
     const ext = asset.name.endsWith('.tar.gz') ? '.tar.gz' : path.extname(asset.name);
     const tempPath = path.join(destDir, `sdcpp_pkg_${Date.now()}${ext}`);
+
     await downloadFileWithProgress(asset.browser_download_url, tempPath, (loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
       broadcastNotify(backend, 'downloading', pct, `Downloading ${asset.name} (${(loaded / 1048576).toFixed(1)}MB / ${(total / 1048576).toFixed(1)}MB)`);
     }, backend);
+
     broadcastNotify(backend, 'extracting', 85, 'Extracting stable-diffusion.cpp binaries...');
     extractArchive(tempPath, destDir);
     try { fs.unlinkSync(tempPath); } catch {}
+
     if (hw.os === 'windows' && /cuda|cublas|cu1[123]/i.test(asset.name)) {
       const cudartAsset = release.assets.find((a: any) => /cudart.*win/i.test(a.name));
       if (cudartAsset?.browser_download_url) {
@@ -1854,6 +1988,7 @@ async function installBackendOnDemand(backend: LocalBackend): Promise<void> {
         try { fs.unlinkSync(tempCudaZip); } catch {}
       }
     }
+
     hoistBinaryIfExists(destDir, bin('sd-server'), config.binaryPath, [bin('sd')]);
   }
 
@@ -1880,10 +2015,10 @@ function getFreePort(): Promise<number> {
 }
 
 // --- Cloud API Streaming Proxy (Bypasses Browser CORS for NVIDIA, etc.) ---
-
 app.post('/api/cloud/proxy', async (req, response) => {
   const headerTargetUrl = req.headers['x-proxy-target-url'];
   const isJsonRequest = String(req.headers['content-type'] || '').toLowerCase().includes('application/json');
+
   const targetUrl =
     typeof headerTargetUrl === 'string'
       ? headerTargetUrl
@@ -1953,6 +2088,7 @@ app.post('/api/cloud/proxy', async (req, response) => {
     });
 
     response.status(upstreamRes.status);
+
     const skipHeaders = new Set([
       'transfer-encoding', 'connection', 'keep-alive', 'content-encoding', 'content-length',
       'access-control-allow-origin', 'access-control-allow-credentials',
@@ -2031,6 +2167,7 @@ async function ensureDaemonModelPulled(
 
   log.info(`[${backendName}] Model "${modelName}" not cached locally. Pulling via /api/pull...`);
   broadcastNotify(backendName, 'downloading', 10, `Pulling ${backendName} model "${modelName}"...`);
+
   const pullRes = await fetch(`${baseUrl}/api/pull`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2042,6 +2179,7 @@ async function ensureDaemonModelPulled(
     broadcastNotify(backendName, 'error', 0, `Failed to pull "${modelName}": ${errText}`);
     throw new Error(`Failed to pull ${backendName} model "${modelName}": ${errText}`);
   }
+
   broadcastNotify(backendName, 'ready', 100, `${backendName} model "${modelName}" ready.`);
   log.success(`[${backendName}] Model "${modelName}" pulled successfully.`);
 }
@@ -2100,7 +2238,6 @@ function cleanupActiveModels(): void {
 }
 
 // ─── Screenshot ────────────────────
-
 app.post('/screenshot', async (_req, res) => {
   try {
     const screenshotDir = path.join(ROOT_DIR, 'user_data', 'screenshots');
@@ -2116,7 +2253,6 @@ app.post('/screenshot', async (_req, res) => {
 });
 
 // ─── Virtual Controller State (ViGEmBus / XInput) ────────────────────
-
 let ViGEmClient: any = null;
 let vigemBus: any = null;
 let x360Controller: any = null;
@@ -2185,7 +2321,6 @@ function cleanupVirtualController() {
 }
 
 // ─── GPU Monitoring ─────────────────────────────────────────────────
-
 type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown';
 
 interface GpuStatus {
@@ -2220,6 +2355,7 @@ function detectGpuVendor(): GpuVendor {
       return vendor;
     } catch {}
   }
+
   if (IS_WINDOWS) {
     try {
       const out = execSync(
@@ -2268,6 +2404,7 @@ async function getHardwareProfile(): Promise<HardwareProfile> {
   }
 
   const cuda = gpuVendor === 'nvidia' ? getDetectedCudaVersion() : null;
+
   let avx512 = false;
   let avx2 = true;
   let avx = true;
@@ -2368,6 +2505,7 @@ function queryAppleGpu(): GpuStatus | null {
     const raw = execSync('ioreg -r -c AGXAccelerator -d 1', { stdio: 'pipe', timeout: 3000, encoding: 'utf-8' });
     const nameMatch = raw.match(/"IOClass"\s*=\s*"([^"]+)"/);
     const gpuName = nameMatch ? nameMatch[1] : 'Apple GPU';
+
     let utilization = 0;
     let power: number | null = null;
     try {
@@ -2379,12 +2517,14 @@ function queryAppleGpu(): GpuStatus | null {
         power = gpu.gpu_power_mw ? gpu.gpu_power_mw / 1000 : null;
       }
     } catch {}
+
     let memTotal = 0;
     try {
       const sysctlRaw = execSync('sysctl hw.memsize', { stdio: 'pipe', timeout: 1000, encoding: 'utf-8' });
       const memMatch = sysctlRaw.match(/(\d+)/);
       if (memMatch) memTotal = Math.round(Number.parseInt(memMatch[1], 10) / (1024 * 1024));
     } catch {}
+
     return {
       vendor: 'apple',
       name: gpuName,
@@ -2415,7 +2555,6 @@ let lastGpuQueryTime = 0;
 const GPU_QUERY_MIN_INTERVAL_MS = 1000;
 
 // ─── Media & Output file detection helpers ───────────────────────────
-
 const MEDIA_DIR_PREFIXES = [
   'character_images/', 'character_voices/',
   'multiplayer_character_images/', 'multiplayer_character_voices/',
@@ -2458,7 +2597,6 @@ function getMimeType(ext: string): string {
 }
 
 // ─── Startup Data Sanitizer & Auto Manifest-Rebuild ───────────────────
-
 const MANIFEST_DIRS = [
   'character_data', 'multiplayer_character_data', 'token_sampler_data',
   'application_programming_interface_key_container_data',
@@ -2495,7 +2633,6 @@ function sanitizeManifestDir(dirName: string): number {
       fs.writeFileSync(manifestPath, JSON.stringify(finalManifest, null, 2), 'utf-8');
     } catch {}
   }
-
   return filesOnDisk.length;
 }
 
@@ -2611,6 +2748,7 @@ function sanitizeChatHistories(): number {
   const existingLocationMessageIds = getExistingJsonIdsInDir('location_messages');
   const existingTransportMessageIds = getExistingJsonIdsInDir('transport_messages');
   const existingFileMessageIds = getExistingJsonIdsInDir('file_messages');
+
   const chatFiles = fs.readdirSync(chatsDir).filter(f => f.endsWith('.json') && f !== 'manifest.json');
   let totalPruned = 0;
 
@@ -2818,12 +2956,14 @@ function sanitizeToolPermissions(): number {
         changed = true;
         continue;
       }
+
       if (!characterToolPermissions || typeof characterToolPermissions !== 'object' || Array.isArray(characterToolPermissions)) {
         delete toolPermissions[characterId];
         prunedCount++;
         changed = true;
         continue;
       }
+
       for (const [toolType, permissionInfo] of Object.entries(characterToolPermissions as Record<string, any>)) {
         if (
           !permissionInfo ||
@@ -2836,6 +2976,7 @@ function sanitizeToolPermissions(): number {
           changed = true;
         }
       }
+
       if (Object.keys(characterToolPermissions as object).length === 0) {
         delete toolPermissions[characterId];
         changed = true;
@@ -2846,6 +2987,7 @@ function sanitizeToolPermissions(): number {
       fs.writeFileSync(toolPermissionsPath, JSON.stringify(toolPermissions, null, 2), 'utf-8');
       log.warn(`Sanitized tool_permissions.json: removed ${prunedCount} expired or orphaned tool permission${prunedCount === 1 ? '' : 's'}`);
     }
+
     return prunedCount;
   } catch {
     return 0;
@@ -2854,6 +2996,7 @@ function sanitizeToolPermissions(): number {
 
 function runStartupSanitization(): void {
   log.info('Running startup data sanitization & manifest auto-scaffolding...');
+  ensureDirectory(USER_FILES_DIR);
   let totalManifestOrphans = 0;
   for (const dir of MANIFEST_DIRS) totalManifestOrphans += sanitizeManifestDir(dir);
 
@@ -2886,7 +3029,6 @@ function runStartupSanitization(): void {
 }
 
 // ─── Fast Snippet Extractor for Search ────────────────────────────────
-
 function createSnippet(text: string, query: string, radius = 50): string {
   const lowerText = text.toLowerCase();
   const idx = lowerText.indexOf(query.toLowerCase());
@@ -2905,6 +3047,7 @@ app.get('/search', async (req, response) => {
   const lowerQuery = query.toLowerCase();
   const chatsDir = path.join(ROOT_DIR, 'user_data', 'interaction_data');
   const messagesDir = path.join(ROOT_DIR, 'user_data', 'interaction_messages');
+
   const messageToChatsMap = new Map<string, Array<{ chatId: string; chatName: string }>>();
   const chatResults: Array<{ type: 'chat'; id: string; name: string }> = [];
 
@@ -2973,7 +3116,6 @@ app.get('/search', async (req, response) => {
 });
 
 // --- /user_data routes with Automatic Folder Auto-Scaffolding ---
-
 app.use('/user_data', (req, response) => {
   const rawPath = req.path?.startsWith('/') ? req.path.slice(1) : req.path;
   let relativePath: string;
@@ -2982,7 +3124,6 @@ app.use('/user_data', (req, response) => {
   } catch {
     return response.status(400).json({ error: 'Malformed path encoding' });
   }
-
   const userDataRoot = path.resolve(ROOT_DIR, 'user_data');
   const filePath = path.resolve(userDataRoot, relativePath);
 
@@ -3076,7 +3217,6 @@ app.use('/user_data', (req, response) => {
         });
       } catch { return response.status(400).json({ error: 'Invalid Base64' }); }
     }
-
     fs.writeFile(filePath, JSON.stringify(body, null, 2), err => {
       if (err) return response.status(500).json({ error: 'Write JSON Failed' });
       broadcastSyncChange('PUT', relativePath, req.headers['x-client-id'] as string);
@@ -3088,7 +3228,6 @@ app.use('/user_data', (req, response) => {
   if (req.method === 'DELETE') {
     fs.unlink(filePath, (error) => {
       if (error && error.code !== 'ENOENT') return response.status(500).json({ error: 'Delete Failed' });
-
       const relativeDir = path.dirname(relativePath);
       const fileName = path.basename(filePath);
       if (MANIFEST_DIRS.includes(relativeDir) && fileName.endsWith('.json') && fileName !== 'manifest.json') {
@@ -3116,18 +3255,15 @@ app.use('/user_data', (req, response) => {
           }
         }
       }
-
       broadcastSyncChange('DELETE', relativePath, req.headers['x-client-id'] as string);
       response.json({ success: true });
     });
     return;
   }
-
   response.status(405).json({ error: 'Method Not Allowed' });
 });
 
 // --- Language, Image Generation, Video Generation, Decision, Text-to-Speech & Speech-to-Text Model Management ---
-
 const LANGUAGE_MODEL_ROUTE = '/language_models';
 const LANGUAGE_MODEL_STATUS_ROUTE    = `${LANGUAGE_MODEL_ROUTE}/status`;
 const LANGUAGE_MODEL_LOAD_ROUTE      = `${LANGUAGE_MODEL_ROUTE}/load`;
@@ -3271,6 +3407,7 @@ const handleInstall = async (req: express.Request, res: express.Response) => {
   if (!backend || !BACKEND_CONFIGS[backend as LocalBackend]) {
     return res.status(400).json({ error: `Invalid backend "${backend}".` });
   }
+
   try {
     installBackendOnDemand(backend as LocalBackend).catch((err) => {
       log.error(`[InstallManager] ${backend} failed: ${err.message}`);
@@ -3287,6 +3424,7 @@ const handleInstall = async (req: express.Request, res: express.Response) => {
 const handleCancel = (req: express.Request, res: express.Response) => {
   const { backend } = req.body;
   if (!backend) return res.status(400).json({ error: 'Missing backend' });
+
   cancelledInstalls.add(backend);
   broadcastNotify(backend, 'idle', 0, `Installation of ${backend} cancelled by user.`);
   activeNotifications.delete(backend);
@@ -3299,6 +3437,7 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
   if (!backend || !BACKEND_CONFIGS[backend as LocalBackend]) {
     return res.status(400).json({ error: `Invalid backend "${backend}".` });
   }
+
   const config = BACKEND_CONFIGS[backend as LocalBackend];
   const destDir = config.cwd
     ? (path.isAbsolute(config.cwd) ? config.cwd : path.join(ROOT_DIR, config.cwd))
@@ -3318,6 +3457,7 @@ const handleDelete = async (req: express.Request, res: express.Response) => {
     if (normalizedDest === normalizedRoot || normalizedDest === normalizedBackendsRoot) {
       return res.status(400).json({ error: 'Cannot delete shared or root directories.' });
     }
+
     if (fs.existsSync(destDir)) {
       log.info(`[DeleteManager] Moving ${backend} directory to trash: ${destDir}`);
       await trash([destDir]);
@@ -3360,6 +3500,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
 
   const backendName = (requestedBackend || defaultBackend) as LocalBackend;
   const config = BACKEND_CONFIGS[backendName];
+
   if (!config) {
     return response.status(400).json({
       error: `Unsupported local backend: ${backendName}. Supported: ${Object.keys(BACKEND_CONFIGS).join(', ')}`,
@@ -3381,6 +3522,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
         error: `Automated on-demand installation of "${backendName}" failed: ${installErr.message}`,
       });
     }
+
     if (!fs.existsSync(config.binaryPath)) {
       return response.status(500).json({
         error: `${backendName} installation routine completed, but executable was not found at ${config.binaryPath}.`,
@@ -3409,15 +3551,18 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
   const port = requestedPort || await getFreePort();
   log.info(`Starting ${backendName} (${defaultCategory}) "${id}" on port ${port} ...`);
   log.info(`Model path : ${absoluteModelPath || '(default / lazy)'}`);
+
   const launchArgs = config.buildArgs(absoluteModelPath, port, mutableArgs);
   log.info(`Launch args: ${launchArgs.join(' ')}`);
 
   const spawnCwd = config.cwd
     ? (path.isAbsolute(config.cwd) ? config.cwd : path.join(ROOT_DIR, config.cwd))
     : path.dirname(config.binaryPath);
+
   const envOverrides = config.envOverrides ? config.envOverrides(port, absoluteModelPath) : {};
 
   let processExited = false;
+
   const proc = spawn(config.binaryPath, launchArgs, {
     cwd: spawnCwd,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -3435,6 +3580,7 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
     category: defaultCategory,
     startTime: Date.now(),
   };
+
   activeModels.set(id, instance);
 
   proc.stdout?.on('data', (data: Buffer) => {
@@ -3500,8 +3646,10 @@ const createLoadHandler = (defaultCategory: ModelCategory) => async (req: expres
 const handleUnload = (req: express.Request, response: express.Response) => {
   const { id } = req.body;
   if (!id) return response.status(400).json({ error: 'Missing id' });
+
   const instance = activeModels.get(id);
   if (!instance) return response.status(404).json({ error: `Model ${id} not found` });
+
   log.info(`Unloading ${instance.backend} model "${id}" ...`);
   terminateChildProcess(instance.process);
   activeModels.delete(id);
@@ -3627,7 +3775,6 @@ app.all('/proxy/:modelId/{*path}', async (req, response) => {
 });
 
 // --- GPU Status Endpoint ---
-
 app.get('/gpu/status', (_req, response) => {
   const now = Date.now();
   if (now - lastGpuQueryTime < GPU_QUERY_MIN_INTERVAL_MS && lastGpuStatus) {
@@ -3655,7 +3802,6 @@ app.get('/gpu/status', (_req, response) => {
 });
 
 // --- Web Fetch Proxy (Puppeteer CORS bypass) ---
-
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const MAX_CONCURRENT_WEB_PAGES = 3;
@@ -3804,6 +3950,7 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   const trimmed = text.trim();
   const lower = trimmed.toLowerCase();
   const lowerTitle = title.trim().toLowerCase();
+
   if (
     lowerTitle === 'just a moment...' ||
     lowerTitle.includes('attention required! | cloudflare') ||
@@ -3811,6 +3958,7 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
+
   if (
     lower.includes('detected unusual traffic') ||
     lower.includes('bots use duckduckgo too') ||
@@ -3822,6 +3970,7 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
+
   if (
     trimmed.length < 1500 &&
     (lower.includes('just a moment...') ||
@@ -3831,12 +3980,14 @@ function isBotChallenge(text: string, title = '', hasChallengeDom = false): bool
   ) {
     return true;
   }
+
   return false;
 }
 
 app.post('/api/web/fetch', async (req, response) => {
   req.setTimeout(0);
   response.setTimeout(0);
+
   const { url, headers: reqHeaders } = req.body;
   if (!url || typeof url !== 'string') {
     return response.status(400).json({ error: 'Missing url' });
@@ -3852,6 +4003,7 @@ app.post('/api/web/fetch', async (req, response) => {
   }
 
   await acquireWebFetchSlot();
+
   let browser: Browser | null = null;
   let page: Page | null = null;
   let pageCounted = false;
@@ -3869,8 +4021,10 @@ app.post('/api/web/fetch', async (req, response) => {
 
   try {
     if (clientClosed) return;
+
     activeWebFetchPages++;
     pageCounted = true;
+
     browser = await acquireWebFetchBrowser();
     if (clientClosed || !browser.connected) {
       if (!clientClosed && !response.headersSent) {
@@ -3880,6 +4034,7 @@ app.post('/api/web/fetch', async (req, response) => {
     }
 
     page = await browser.newPage();
+
     if (webFetchInitialBlankPage && webFetchInitialBlankPage !== page && !webFetchInitialBlankPage.isClosed()) {
       const blankToClose = webFetchInitialBlankPage;
       webFetchInitialBlankPage = null;
@@ -3888,9 +4043,11 @@ app.post('/api/web/fetch', async (req, response) => {
 
     page.setDefaultNavigationTimeout(0);
     page.setDefaultTimeout(0);
+
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
     );
+
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 0 });
 
     let finalText = '';
@@ -3931,6 +4088,7 @@ app.post('/api/web/fetch', async (req, response) => {
                 links.push(href);
               }
             });
+
             const imageUrls: string[] = [];
             const seenImgs = new Set<string>();
             document.querySelectorAll<HTMLImageElement>('img[src]').forEach((img) => {
@@ -3948,6 +4106,7 @@ app.post('/api/web/fetch', async (req, response) => {
                 imageUrls.push(src);
               }
             });
+
             return { text, title, hasChallengeDom, links, imageUrls };
           });
 
@@ -3961,10 +4120,12 @@ app.post('/api/web/fetch', async (req, response) => {
       } catch {
         if (clientClosed || page.isClosed() || !browser.connected) break;
       }
+
       await new Promise((r) => setTimeout(r, 500));
     }
 
     if (clientClosed || response.headersSent) return;
+
     if (!finalText.trim()) {
       return response.status(400).json({ ok: false, status: 400, contentType: '', error: 'Browser was closed before the page could be resolved.' });
     }
@@ -3998,7 +4159,6 @@ app.post('/api/web/fetch', async (req, response) => {
 });
 
 // ─── Tool Endpoints (/tool) ──────────────────────────────────────────
-
 app.post('/tool/text_to_speech/start', (req, res) => {
   const { text, voice, speed = 1.0 } = req.body;
   if (!text) return res.status(400).json({ error: 'Missing text' });
@@ -4065,14 +4225,15 @@ app.post('/tool/focus-window', (req, res) => {
   if (!appName && !title && !pid) {
     return res.status(400).json({ success: false, error: 'Missing appName, title, or pid' });
   }
+
   try {
     if (IS_WINDOWS) {
       const script = `
         $sig = '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);'
         Add-Type -MemberDefinition $sig -Name Win32Utils -Namespace Win32 -ErrorAction SilentlyContinue
         ${pid ? `$proc = Get-Process -Id ${pid} -ErrorAction SilentlyContinue` : ''}
-        ${!pid && appName ? `$proc = Get-Process -Name "*${String(appName).replace(/[^a-zA-Z0-9_\\-\\*]/g, '')}*" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1` : ''}
-        ${!pid && !appName && title ? `$proc = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*${String(title).replace(/[^a-zA-Z0-9_\\-\\*\\s]/g, '')}*" -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1` : ''}
+        ${!pid && appName ? `$proc = Get-Process -Name "*${String(appName).replace(/[^a-zA-Z0-9_*-]/g, '')}*" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1` : ''}
+        ${!pid && !appName && title ? `$proc = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*${String(title).replace(/[^a-zA-Z0-9_*\s-]/g, '')}*" -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1` : ''}
         if ($proc -and $proc.MainWindowHandle -ne [IntPtr]::Zero) {
           [Win32.Win32Utils]::ShowWindow($proc.MainWindowHandle, 9)
           [Win32.Win32Utils]::SetForegroundWindow($proc.MainWindowHandle)
@@ -4158,7 +4319,10 @@ const fileChangeEvents: Array<{ event: string; path: string; timestamp: number }
 
 app.post('/tool/file-watcher/start', (req, res) => {
   const { dirPath } = req.body;
-  const targetDir = path.isAbsolute(dirPath) ? dirPath : path.join(ROOT_DIR, dirPath);
+  const targetDir = typeof dirPath === 'string' && dirPath.trim()
+    ? resolveUserFilePath(dirPath)
+    : USER_FILES_DIR;
+  ensureDirectory(targetDir);
   if (activeWatchers.has(targetDir)) return res.json({ success: true, message: `Already watching ${targetDir}` });
   try {
     const watcher = chokidar.watch(targetDir, { ignoreInitial: true });
@@ -4218,9 +4382,11 @@ app.get('/tool/process-monitor', async (req, res) => {
 
 app.post('/tool/trash', async (req, res) => {
   const { targetPath } = req.body;
-  if (!targetPath) return res.status(400).json({ success: false, error: 'Missing targetPath' });
+  if (!targetPath || typeof targetPath !== 'string') {
+    return res.status(400).json({ success: false, error: 'Missing targetPath' });
+  }
   try {
-    const resolved = path.isAbsolute(targetPath) ? targetPath : path.join(ROOT_DIR, targetPath);
+    const resolved = resolveUserFilePath(targetPath);
     if (!fs.existsSync(resolved)) return res.status(404).json({ success: false, error: `Path does not exist: ${resolved}` });
     await trash([resolved]);
     res.json({ success: true, path: resolved, message: 'Item moved to recycle bin/trash' });
@@ -4231,11 +4397,22 @@ app.post('/tool/trash', async (req, res) => {
 
 app.post('/tool/browser', async (req, response) => {
   const { target } = req.body;
-  if (!target) return response.status(400).json({ success: false, error: 'Missing target' });
+  if (!target || typeof target !== 'string') {
+    return response.status(400).json({ success: false, error: 'Missing target' });
+  }
   try {
     const isUrl = /^https?:\/\//i.test(target);
-    const resolvedTarget = isUrl ? target : (path.isAbsolute(target) ? target : path.join(ROOT_DIR, target));
-    if (!isUrl && !fs.existsSync(resolvedTarget)) return response.status(404).json({ success: false, error: `File not found: ${target}` });
+    let resolvedTarget = target;
+    if (!isUrl) {
+      const candidateUserFile = resolveUserFilePath(target);
+      const candidateRootFile = isTrueAbsolutePath(target) ? target : path.join(ROOT_DIR, target);
+      resolvedTarget = fs.existsSync(candidateUserFile) || !fs.existsSync(candidateRootFile)
+        ? candidateUserFile
+        : candidateRootFile;
+    }
+    if (!isUrl && !fs.existsSync(resolvedTarget)) {
+      return response.status(404).json({ success: false, error: `File not found: ${target}` });
+    }
     await open(resolvedTarget);
     response.json({ success: true, target: resolvedTarget });
   } catch (error: any) {
@@ -4244,32 +4421,44 @@ app.post('/tool/browser', async (req, response) => {
 });
 
 app.post('/tool/read-file', (req, res) => {
-    try {
-        const { path: targetPath } = req.body;
-        if (!targetPath || typeof targetPath !== 'string') {
-            return res.status(400).json({ error: 'File path is required.' });
-        }
-        const resolved = path.resolve(targetPath);
-        if (!fs.existsSync(resolved)) {
-            return res.status(404).json({ error: `File not found: ${targetPath}` });
-        }
-        const stat = fs.statSync(resolved);
-        if (stat.isDirectory()) {
-            const entries = fs.readdirSync(resolved);
-            return res.json({ status: `Directory contents of ${targetPath}:\n${entries.join('\n')}`, isDirectory: true, entries });
-        }
-        const content = fs.readFileSync(resolved, 'utf-8');
-        return res.json({ status: content, content, path: targetPath });
-    } catch (e: any) {
-        return res.status(500).json({ error: e?.message || 'Failed to read file.' });
+  try {
+    const targetPath = req.body?.path ?? req.body?.filePath;
+    if (!targetPath || typeof targetPath !== 'string') {
+      return res.status(400).json({ error: 'File path is required.' });
     }
+
+    const resolved = resolveUserFilePath(targetPath);
+    if (!fs.existsSync(resolved)) {
+      return res.status(404).json({ error: `File not found: ${targetPath}` });
+    }
+
+    const stat = fs.statSync(resolved);
+    if (stat.isDirectory()) {
+      const entries = fs.readdirSync(resolved);
+      return res.json({
+        status: `Directory contents of ${targetPath}:\n${entries.join('\n')}`,
+        isDirectory: true,
+        entries,
+        path: targetPath,
+        resolvedPath: resolved,
+      });
+    }
+
+    const content = fs.readFileSync(resolved, 'utf-8');
+    return res.json({ status: content, content, path: targetPath, resolvedPath: resolved });
+  } catch (e: any) {
+    return res.status(500).json({ error: e?.message || 'Failed to read file.' });
+  }
 });
 
 app.post('/tool/write-file', (req, response) => {
-  const { filePath, content } = req.body;
-  if (!filePath || content === undefined) return response.status(400).json({ success: false, error: 'Missing filePath or content' });
+  const filePath = req.body?.filePath ?? req.body?.path;
+  const { content } = req.body;
+  if (!filePath || typeof filePath !== 'string' || content === undefined) {
+    return response.status(400).json({ success: false, error: 'Missing filePath or content' });
+  }
   try {
-    const resolvedPath = path.isAbsolute(filePath) ? filePath : path.join(ROOT_DIR, filePath);
+    const resolvedPath = resolveUserFilePath(filePath);
     ensureDirectory(path.dirname(resolvedPath));
     fs.writeFileSync(resolvedPath, content, 'utf-8');
     response.json({ success: true, path: resolvedPath, bytes: Buffer.byteLength(content, 'utf-8') });
@@ -4351,8 +4540,8 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
       if (nsdf[tau] > globalMaxVal) globalMaxVal = nsdf[tau];
     }
   }
-
   if (globalMaxVal < 0.65 || localPeaks.length === 0) return null;
+
   const peakThreshold = globalMaxVal * 0.85;
   let chosenPeak = localPeaks[0];
   for (const peak of localPeaks) {
@@ -4369,6 +4558,7 @@ function serverDetectPitch(buffer: Float32Array, sampleRate: number): { pitch: n
 
   const fundamentalFreq = sampleRate / refinedLag;
   if (fundamentalFreq < 16 || fundamentalFreq > 8000) return null;
+
   return { pitch: fundamentalFreq, clarity: Math.max(0, Math.min(1, y1 - 0.25 * (y0 - y2) * delta)) };
 }
 
@@ -4378,6 +4568,7 @@ function serverFrequencyToRichNote(freq: number): string | null {
   const roundedMidi = Math.round(exactMidi);
   const cents = Math.round((exactMidi - roundedMidi) * 100);
   if (Math.abs(cents) > 35) return null;
+
   const pitchClass = ((roundedMidi % 12) + 12) % 12;
   const octave = Math.floor(roundedMidi / 12) - 1;
   const info = PITCH_CLASSES[pitchClass];
@@ -4402,7 +4593,6 @@ app.post('/tool/virtual-hearing', async (req, res) => {
     stopServerHearingStream();
     serverHearingChunks = [];
     const durationSec = Math.max(5, Math.min(120, Number(duration) || 30));
-
     try {
       const loopbackPkg = 'loopback-capture';
       const mod: any = await import(loopbackPkg);
@@ -4433,13 +4623,14 @@ app.post('/tool/virtual-hearing', async (req, res) => {
   if (normalizedAction === 'stop' || normalizedAction === 'end') {
     const capturedChunks = [...serverHearingChunks];
     stopServerHearingStream();
-    const combinedBuffer = Buffer.concat(capturedChunks);
 
+    const combinedBuffer = Buffer.concat(capturedChunks);
     // loopback-capture produces interleaved signed 16-bit LE stereo PCM at 48 kHz -> downsample 3:1 to 16 kHz mono
     const frameBytes = 4;
     const stepBytes = frameBytes * 3;
     const monoCount = Math.floor(combinedBuffer.length / stepBytes);
     const pcmData = new Float32Array(monoCount);
+
     for (let i = 0; i < monoCount; i++) {
       const base = i * stepBytes;
       let sum = 0;
@@ -4546,7 +4737,6 @@ app.post('/tool/virtual-vision', async (req, res) => {
 });
 
 // ── Virtual Input Tool (Mouse & Keyboard) ───────────────────────────
-
 app.post('/tool/virtual-input', async (req, res) => {
   const { action, x, y, toX, toY, button = 'left', double = false, text, key, modifier, smooth = true, durationMs = 500 } = req.body;
   try {
@@ -4598,7 +4788,6 @@ app.post('/tool/virtual-input', async (req, res) => {
 });
 
 // ── Virtual Controller (Xbox 360 / ViGEmBus) ────────────────────────
-
 app.post('/tool/virtual-controller', (req, res) => {
   const { controller, error } = getOrInitVirtualController();
   if (!controller) return res.status(503).json({ success: false, error: error || 'Virtual controller unavailable.' });
@@ -4637,10 +4826,8 @@ app.post('/tool/virtual-controller', (req, res) => {
       }
       return res.json({ success: true, message: `${isLeft ? 'Left' : 'Right'} trigger set to ${clampedVal}` });
     }
-
     if (!button || typeof button !== 'string') return res.status(400).json({ success: false, error: 'Button name required.' });
     const normalizedBtn = button.toUpperCase();
-
     if (DPAD_DIRECTIONS.has(normalizedBtn)) {
       const isUp = normalizedBtn === 'UP' || normalizedBtn === 'DPAD_UP';
       const isDown = normalizedBtn === 'DOWN' || normalizedBtn === 'DPAD_DOWN';
@@ -4668,7 +4855,6 @@ app.post('/tool/virtual-controller', (req, res) => {
       }
       return res.json({ success: true, message: `D-Pad ${normalizedBtn} ${action}ed` });
     }
-
     const internalKey = X360_BUTTON_MAP[normalizedBtn];
     if (!internalKey || !controller.button[internalKey]) {
       return res.status(400).json({ success: false, error: `Unknown button "${button}".` });
@@ -4684,7 +4870,6 @@ app.post('/tool/virtual-controller', (req, res) => {
 });
 
 // ── Hardware Control ────────────────────────────────────────────────
-
 app.get('/tool/hardware/list', async (_req, res) => {
   try { res.json({ success: true, ports: await SerialPort.list() }); } catch (error: any) { res.status(500).json({ success: false, error: error.message }); }
 });
@@ -4705,72 +4890,132 @@ app.post('/tool/hardware/send', async (req, res) => {
 });
 
 // --- Files ---
+// POST /file/read
+// Body: { path?: string; filePath?: string; paths?: string[] }
+app.post('/file/read', async (req, res) => {
+  try {
+    if (Array.isArray(req.body?.paths)) {
+      const files: Record<
+        string,
+        { exists: boolean; isDirectory?: boolean; content?: string; entries?: string[]; resolvedPath: string; error?: string }
+      > = {};
+
+      for (const rawPath of req.body.paths) {
+        const targetPath = typeof rawPath === 'string' ? rawPath.trim() : '';
+        if (!targetPath) continue;
+        const resolved = resolveUserFilePath(targetPath);
+        try {
+          const stat = await fs.promises.stat(resolved);
+          if (stat.isDirectory()) {
+            const entries = await fs.promises.readdir(resolved);
+            files[rawPath] = { exists: true, isDirectory: true, entries, resolvedPath: resolved };
+          } else {
+            const content = await fs.promises.readFile(resolved, 'utf-8');
+            files[rawPath] = { exists: true, isDirectory: false, content, resolvedPath: resolved };
+          }
+        } catch (err: any) {
+          files[rawPath] = {
+            exists: false,
+            resolvedPath: resolved,
+            error: err?.code === 'ENOENT' ? 'File not found' : err?.message || 'Read failed',
+          };
+        }
+      }
+
+      return res.json({ ok: true, files });
+    }
+
+    const rawSinglePath = req.body?.path ?? req.body?.filePath;
+    const targetPath = typeof rawSinglePath === 'string' ? rawSinglePath.trim() : '';
+    if (!targetPath) {
+      return res.status(400).json({ ok: false, error: 'File path is required.' });
+    }
+
+    const resolved = resolveUserFilePath(targetPath);
+    const stat = await fs.promises.stat(resolved);
+    if (stat.isDirectory()) {
+      const entries = await fs.promises.readdir(resolved);
+      return res.json({ ok: true, isDirectory: true, entries, path: targetPath, resolvedPath: resolved });
+    }
+
+    const content = await fs.promises.readFile(resolved, 'utf-8');
+    return res.json({ ok: true, content, path: targetPath, resolvedPath: resolved });
+  } catch (err: any) {
+    const status = err?.code === 'ENOENT' ? 404 : 500;
+    return res.status(status).json({ ok: false, error: err?.message || 'Read failed' });
+  }
+});
 
 // POST /file/write
 // Body: { files: Array<{ path: string; content?: string }>, checkOnly?: boolean }
 app.post('/file/write', async (req, res) => {
-    try {
-        const items = Array.isArray(req.body?.files) ? req.body.files : [];
-        const checkOnly = Boolean(req.body?.checkOnly);
+  try {
+    const items = Array.isArray(req.body?.files) ? req.body.files : [];
+    const checkOnly = Boolean(req.body?.checkOnly);
 
-        if (checkOnly) {
-            const existingPaths: string[] = [];
-            const existingFiles: Record<string, string> = {};
-            for (const item of items) {
-                const targetPath = typeof item?.path === 'string' ? item.path.trim() : '';
-                if (!targetPath) continue;
-                try {
-                    const resolved = path.resolve(targetPath);
-                    await fs.promises.access(resolved, fs.constants.F_OK);
-                    existingPaths.push(item.path);
-                    try {
-                        const stat = await fs.promises.stat(resolved);
-                        // Read text content for diff preview (cap at 2MB for safety)
-                        if (stat.isFile() && stat.size <= 2 * 1024 * 1024) {
-                            existingFiles[item.path] = await fs.promises.readFile(resolved, 'utf-8');
-                        }
-                    } catch {
-                        // Ignore read errors for binary/locked files
-                    }
-                } catch {
-                    // File does not exist yet
-                }
-            }
-            return res.json({ ok: true, existingPaths, existingFiles });
-        }
+    if (checkOnly) {
+      const existingPaths: string[] = [];
+      const existingFiles: Record<string, string> = {};
 
-        const results: Array<{ path: string; success: boolean; error?: string }> = [];
-        for (const item of items) {
-            const targetPath = typeof item?.path === 'string' ? item.path.trim() : '';
-            if (!targetPath) continue;
-            try {
-                const resolved = path.resolve(targetPath);
-                await fs.promises.mkdir(path.dirname(resolved), { recursive: true });
-                const rawContent = typeof item.content === 'string' ? item.content : '';
-                if (rawContent.startsWith('data:')) {
-                    const commaIdx = rawContent.indexOf(',');
-                    const header = commaIdx !== -1 ? rawContent.slice(0, commaIdx) : '';
-                    const payload = commaIdx !== -1 ? rawContent.slice(commaIdx + 1) : rawContent;
-                    const buf = header.includes(';base64')
-                        ? Buffer.from(payload, 'base64')
-                        : Buffer.from(decodeURIComponent(payload), 'utf-8');
-                    await fs.promises.writeFile(resolved, buf);
-                } else {
-                    await fs.promises.writeFile(resolved, rawContent, 'utf-8');
-                }
-                results.push({ path: resolved, success: true });
-            } catch (err: any) {
-                results.push({ path: targetPath, success: false, error: err?.message || 'Write failed' });
+      for (const item of items) {
+        const targetPath = typeof item?.path === 'string' ? item.path.trim() : '';
+        if (!targetPath) continue;
+        try {
+          const resolved = resolveUserFilePath(targetPath);
+          await fs.promises.access(resolved, fs.constants.F_OK);
+          existingPaths.push(item.path);
+          try {
+            const stat = await fs.promises.stat(resolved);
+            // Read text content for diff preview (cap at 2MB for safety)
+            if (stat.isFile() && stat.size <= 2 * 1024 * 1024) {
+              existingFiles[item.path] = await fs.promises.readFile(resolved, 'utf-8');
             }
+          } catch {
+            // Ignore read errors for binary/locked files
+          }
+        } catch {
+          // File does not exist yet
         }
-        res.json({ ok: true, results });
-    } catch (err: any) {
-        res.status(500).json({ ok: false, error: err?.message || 'Write failed' });
+      }
+      return res.json({ ok: true, existingPaths, existingFiles });
     }
+
+    const results: Array<{ path: string; success: boolean; error?: string }> = [];
+
+    for (const item of items) {
+      const targetPath = typeof item?.path === 'string' ? item.path.trim() : '';
+      if (!targetPath) continue;
+
+      try {
+        const resolved = resolveUserFilePath(targetPath);
+        await fs.promises.mkdir(path.dirname(resolved), { recursive: true });
+
+        const rawContent = typeof item.content === 'string' ? item.content : '';
+        if (rawContent.startsWith('data:')) {
+          const commaIdx = rawContent.indexOf(',');
+          const header = commaIdx !== -1 ? rawContent.slice(0, commaIdx) : '';
+          const payload = commaIdx !== -1 ? rawContent.slice(commaIdx + 1) : rawContent;
+          const buf = header.includes(';base64')
+            ? Buffer.from(payload, 'base64')
+            : Buffer.from(decodeURIComponent(payload), 'utf-8');
+          await fs.promises.writeFile(resolved, buf);
+        } else {
+          await fs.promises.writeFile(resolved, rawContent, 'utf-8');
+        }
+
+        results.push({ path: resolved, success: true });
+      } catch (err: any) {
+        results.push({ path: targetPath, success: false, error: err?.message || 'Write failed' });
+      }
+    }
+
+    res.json({ ok: true, results });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: err?.message || 'Write failed' });
+  }
 });
 
 // --- Startup & Cleanup ---
-
 process.on('SIGINT', () => {
   cleanupActiveModels();
   stopServerHearingStream();
@@ -4818,6 +5063,7 @@ const startServer = () => {
   console.log(border);
   console.log(`  📡 API Port  : ${Colors.FgGreen}http://127.0.0.1:${PORT}${Colors.Reset}`);
   console.log(`  💾 Data Path : ${Colors.Dim}/user_data/${Colors.Reset}`);
+  console.log(`  📄 Files Dir : ${Colors.Dim}${USER_FILES_DIR}${Colors.Reset}`);
   console.log(`  🎮 GPU: ${Colors.FgGreen}${detectedGpuVendor}${Colors.Reset} ${Colors.Dim}(GET /gpu/status)${Colors.Reset}`);
   console.log(border);
   console.log(`  ${Colors.FgGreen}●${Colors.Reset} System Ready.`);
