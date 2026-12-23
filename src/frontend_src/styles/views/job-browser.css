@@ -229,7 +229,6 @@
 .jb-sprite-anchor {
     position: relative;
     height: 100%;
-    width: 100%;
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -276,7 +275,7 @@
     margin: auto 0;
     height: fit-content;
     width: max-content;
-    max-width: 86%;
+    max-width: 320px;
     box-sizing: border-box;
     padding: 24px 18px;
     border-radius: 16px;
