@@ -1576,7 +1576,7 @@ export interface DiskCheckResult {
 async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResult> {
   if (paths.length === 0) return { existingPaths: [], existingFiles: {} };
   try {
-    const response = await fetch(`${localURL}/files/checkout`, {
+    const response = await fetch(`${localURL}/file/write`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1830,7 +1830,7 @@ async function writeFilesToDisk(
   const errors: string[] = [];
 
   try {
-    const response = await fetch(`${localURL}/files/checkout`, {
+    const response = await fetch(`${localURL}/file/write`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1882,7 +1882,7 @@ async function writeFilesToDisk(
   return {
     succeeded: 0,
     failed: filesToWrite.length,
-    errors: ['Local file write endpoint (/files/checkout) or Tauri fs plugin is not reachable.'],
+    errors: ['Local file write endpoint (/file/write) or Tauri fs plugin is not reachable.'],
   };
 }
 
