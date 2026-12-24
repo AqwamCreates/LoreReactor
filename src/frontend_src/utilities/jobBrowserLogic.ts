@@ -287,10 +287,13 @@ export function normalizeJobLocation(
       .replace(/\s{2,}/g, ' ')
       .trim();
   };
+
   const primary = cleanCandidate(rawLocation);
   if (primary) return primary;
+
   const fallback = cleanCandidate(fallbackSearchLocation);
   if (fallback) return fallback;
+
   return 'Unknown Location';
 }
 
@@ -335,6 +338,7 @@ export function inferWorkExperienceDuration(rawText: string): {
   months: number;
 } {
   if (!rawText || !rawText.trim()) return { years: 0, months: 0 };
+
   const yearsAndMonthsMatch = rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.yearsAndMonths);
   if (yearsAndMonthsMatch) {
     const parsedYears = Number.parseInt(yearsAndMonthsMatch[1], 10) || 0;
@@ -344,17 +348,20 @@ export function inferWorkExperienceDuration(rawText: string): {
       months: parsedMonths % 12,
     };
   }
+
   const yearsRangeOrPlusMatch =
     rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.yearsRangeOrPlus) ||
     rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.minimumYears);
   if (yearsRangeOrPlusMatch) {
     return { years: Number.parseInt(yearsRangeOrPlusMatch[1], 10) || 0, months: 0 };
   }
+
   const monthsOnlyMatch = rawText.match(WORK_EXPERIENCE_DURATION_PATTERNS.monthsOnly);
   if (monthsOnlyMatch) {
     const totalMonths = Number.parseInt(monthsOnlyMatch[1], 10) || 0;
     return { years: Math.floor(totalMonths / 12), months: totalMonths % 12 };
   }
+
   return { years: 0, months: 0 };
 }
 
@@ -366,10 +373,12 @@ export function normalizeWorkMetric(rawMetric?: string | null): string | undefin
     .replace(/^(?:per|a|an)\s+/i, '')
     .trim();
   if (!cleaned) return undefined;
+
   const lower = cleaned.toLowerCase();
   for (const rule of WORK_METRIC_EXACT_RULES) {
     if (rule.pattern.test(lower)) return rule.normalized;
   }
+
   return cleaned
     .replace(/\byrs?\b/gi, 'year')
     .replace(/\bmos?\b/gi, 'month')
@@ -387,8 +396,10 @@ export function formatCompensationAndWorkBadge(
   const currency = compensationCurrency?.trim();
   const wAmount = workAmount?.trim();
   const wMetric = workMetric?.trim();
+
   const compPart = [amount, currency].filter(Boolean).join(' ');
   const workPart = [wAmount, wMetric].filter(Boolean).join(' ');
+
   if (compPart && workPart) return `${compPart} per ${workPart}`;
   if (compPart) return compPart;
   if (workPart) return `per ${workPart}`;
@@ -413,9 +424,11 @@ export function parseCompensationAndWorkDetails(
       workMetric: explicitMetric,
     };
   }
+
   let compPart = rawSalaryText.trim();
   let parsedWorkAmount: string | undefined = explicitMetric ? '1' : undefined;
   let parsedWorkMetric: string | undefined = explicitMetric;
+
   if (!parsedWorkMetric) {
     const splitMatch = compPart.match(COMPENSATION_PARSING_PATTERNS.unitSplit);
     if (splitMatch) {
@@ -424,12 +437,15 @@ export function parseCompensationAndWorkDetails(
       parsedWorkMetric = normalizeWorkMetric(splitMatch[3]);
     }
   }
+
   let compensationAmount: string | undefined;
   let compensationCurrency: string | undefined;
+
   const leadingCurrencyMatch = compPart.match(COMPENSATION_PARSING_PATTERNS.leadingCurrency);
   const trailingCurrencyMatch = !leadingCurrencyMatch
     ? compPart.match(COMPENSATION_PARSING_PATTERNS.trailingCurrency)
     : null;
+
   if (leadingCurrencyMatch) {
     compensationCurrency = leadingCurrencyMatch[1].trim();
     compensationAmount = leadingCurrencyMatch[2].trim();
@@ -439,6 +455,7 @@ export function parseCompensationAndWorkDetails(
   } else {
     compensationAmount = compPart;
   }
+
   return {
     compensationAmount,
     compensationCurrency,
@@ -472,7 +489,6 @@ export interface JobItem {
   source: 'JSearch' | 'Google Jobs' | 'Manual' | 'Demo';
   status: JobTab;
   backgroundChecks: JobBackgroundChecks;
-  isUnlocked?: boolean;
   isAiRecommended?: boolean;
   characterVerdicts?: Record<string, string>;
   matchScore?: number;
@@ -502,7 +518,6 @@ export interface PersistedJobCampaignData {
   experienceYearsFilter: number | null;
   experienceMonthsFilter: number | null;
   activeResumeFileIndex: string | null;
-  lockThresholdPercent: number;
   jobs: JobItem[];
   updatedAt: number;
 }
@@ -517,8 +532,6 @@ export interface ComputedJobMatch {
   allMissingLabels: string[];
   allMatchedItems: CompetencyItem[];
   allMissingItems: CompetencyItem[];
-  isLowMatch: boolean;
-  isLockedJob: boolean;
 }
 
 export interface SkillOverlapSummaryItem {
@@ -543,6 +556,7 @@ function extractDynamicDomainTermsFromJob(
   const matches = jobText.match(/\b[A-Z][a-zA-Z0-9-]+(?:\s+[A-Z][a-zA-Z0-9-]+){1,2}\b/g) || [];
   const unique: string[] = [];
   const seen = new Set<string>(alreadyDetectedLower);
+
   for (const raw of matches) {
     const cleaned = raw.trim();
     if (cleaned.length < 5 || DYNAMIC_DOMAIN_STOP_PHRASES.has(cleaned)) continue;
@@ -609,12 +623,14 @@ function parseXmlTextFromWordDocument(xml: string): string {
     .replace(/<w:br[^>]*\/?>/gi, '\n')
     .replace(/<w:tab[^>]*\/?>/gi, '\t')
     .replace(/<\/text:p>/gi, '\n');
+
   const matches = withBreaks.match(
     /<(?:w:t|text:p|text:span)(?:\s[^>]*)?>([\s\S]*?)<\/(?:w:t|text:p|text:span)>|\n|\t/gi,
   );
   if (!matches) {
     return withBreaks.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   }
+
   let out = '';
   for (const token of matches) {
     if (token === '\n' || token === '\t') {
@@ -636,6 +652,7 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
   if (bytes.length < 30 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return '';
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const decoder = new TextDecoder('utf-8', { fatal: false });
+
   let eocdOffset = -1;
   const minEocdSearch = Math.max(0, bytes.length - 65557);
   for (let i = bytes.length - 22; i >= minEocdSearch; i--) {
@@ -644,10 +661,12 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
       break;
     }
   }
+
   if (eocdOffset !== -1) {
     const cdEntries = view.getUint16(eocdOffset + 10, true);
     const cdOffset = view.getUint32(eocdOffset + 16, true);
     let ptr = cdOffset;
+
     for (let idx = 0; idx < cdEntries && ptr + 46 <= bytes.length; idx++) {
       if (view.getUint32(ptr, true) !== 0x02014b50) break;
       const compressionMethod = view.getUint16(ptr + 10, true);
@@ -658,7 +677,9 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
       const localHeaderOffset = view.getUint32(ptr + 42, true);
       const nameBytes = bytes.subarray(ptr + 46, ptr + 46 + fileNameLen);
       const entryName = decoder.decode(nameBytes);
+
       ptr += 46 + fileNameLen + extraLen + commentLen;
+
       if (entryName === 'word/document.xml' || entryName === 'content.xml') {
         if (localHeaderOffset + 30 > bytes.length) break;
         const localNameLen = view.getUint16(localHeaderOffset + 26, true);
@@ -666,9 +687,11 @@ async function extractTextFromZipDocumentBytes(bytes: Uint8Array): Promise<strin
         const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
         const dataEnd = Math.min(bytes.length, dataStart + compressedSize);
         const slice = bytes.subarray(dataStart, dataEnd);
+
         let xmlBytes: Uint8Array | null = null;
         if (compressionMethod === 0) xmlBytes = slice;
         else if (compressionMethod === 8) xmlBytes = await inflateRawBytes(slice, 'deflate-raw');
+
         if (xmlBytes && xmlBytes.length > 0) {
           const parsed = parseXmlTextFromWordDocument(decoder.decode(xmlBytes));
           if (parsed) return parsed;
@@ -700,6 +723,7 @@ function extractTextTokensFromPdfOperatorBlock(content: string): string[] {
       if (line.trim()) pieces.push(line);
     }
   }
+
   const singleRegex = /\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")/g;
   for (const match of content.matchAll(singleRegex)) {
     const raw = match[0];
@@ -716,29 +740,36 @@ async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
   const latin1Decoder = new TextDecoder('latin1');
   const rawPdf = latin1Decoder.decode(bytes);
   const collectedChunks: string[] = [...extractTextTokensFromPdfOperatorBlock(rawPdf)];
+
   const streamRegex = /stream\r?\n/g;
   let match: RegExpExecArray | null;
   let streamCount = 0;
+
   while ((match = streamRegex.exec(rawPdf)) !== null && streamCount < 60) {
     const startOffset = match.index + match[0].length;
     const endIdx = rawPdf.indexOf('endstream', startOffset);
     if (endIdx === -1) break;
     streamCount++;
+
     let endOffset = endIdx;
     if (rawPdf[endOffset - 1] === '\n') endOffset--;
     if (rawPdf[endOffset - 1] === '\r') endOffset--;
     if (endOffset <= startOffset) continue;
+
     const streamBytes = bytes.subarray(startOffset, endOffset);
     const inflated =
       (await inflateRawBytes(streamBytes, 'deflate')) ??
       (await inflateRawBytes(streamBytes, 'deflate-raw'));
+
     if (inflated && inflated.length > 0) {
       const tokens = extractTextTokensFromPdfOperatorBlock(latin1Decoder.decode(inflated));
       if (tokens.length > 0) collectedChunks.push(tokens.join(' '));
     }
   }
+
   const joined = collectedChunks.join('\n').replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   if (joined.length >= 20) return joined;
+
   const printable = rawPdf.match(/[A-Za-z0-9][A-Za-z0-9 ,.;:/@+#&()\-_'"\n]{12,}/g) || [];
   return printable.slice(0, 150).join('\n').trim();
 }
@@ -762,16 +793,19 @@ export async function extractReadableTextFromStoredResume(
   if (!rawStoredContent) return '';
   const lowerPath = (path || '').toLowerCase();
   const lowerMime = (mimeType || '').toLowerCase();
+
   if (!rawStoredContent.startsWith('data:')) {
     if (lowerPath.endsWith('.rtf') || lowerMime.includes('rtf') || rawStoredContent.startsWith('{\\rtf')) {
       return stripRtfFormatting(rawStoredContent);
     }
     return rawStoredContent;
   }
+
   const parsed = parseAttachmentDataUrl(rawStoredContent, path || 'resume');
   if (!parsed || !parsed.base64Data) return '';
   const bytes = base64ToUint8Array(parsed.base64Data);
   if (bytes.length === 0) return '';
+
   if (
     lowerPath.endsWith('.docx') ||
     lowerPath.endsWith('.odt') ||
@@ -781,13 +815,16 @@ export async function extractReadableTextFromStoredResume(
     const text = await extractTextFromZipDocumentBytes(bytes);
     if (text) return text;
   }
+
   if (lowerPath.endsWith('.pdf') || parsed.mimeType === 'application/pdf') {
     const text = await extractTextFromPdfBytes(bytes);
     if (text) return text;
   }
+
   if (lowerPath.endsWith('.rtf') || parsed.mimeType.includes('rtf')) {
     return stripRtfFormatting(new TextDecoder('utf-8', { fatal: false }).decode(bytes));
   }
+
   const decodedUtf8 = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
   const printable = decodedUtf8.match(/[A-Za-z0-9][A-Za-z0-9 ,.;:/@+#&()\-_'"\n]{8,}/g) || [];
   return printable.join('\n').trim();
@@ -800,16 +837,20 @@ export async function extractReadableTextFromResumeFile(file: File): Promise<{
   const fileName = file.name || 'Resume.txt';
   const lowerName = fileName.toLowerCase();
   const mime = (file.type || '').toLowerCase();
+
   if (isTextFileEntry(fileName, mime) && !DOCUMENT_RESUME_EXTENSIONS.test(lowerName)) {
     const text = await file.text();
     return { storedPayload: text, readableText: text };
   }
+
   if (lowerName.endsWith('.rtf') || mime.includes('rtf')) {
     const raw = await file.text();
     const cleaned = stripRtfFormatting(raw);
     return { storedPayload: cleaned || raw, readableText: cleaned || raw };
   }
+
   const bytes = new Uint8Array(await file.arrayBuffer());
+
   if (
     lowerName.endsWith('.docx') ||
     lowerName.endsWith('.odt') ||
@@ -819,32 +860,32 @@ export async function extractReadableTextFromResumeFile(file: File): Promise<{
     const extracted = await extractTextFromZipDocumentBytes(bytes);
     if (extracted.trim()) return { storedPayload: extracted, readableText: extracted };
   }
+
   if (lowerName.endsWith('.pdf') || mime === 'application/pdf') {
     const extracted = await extractTextFromPdfBytes(bytes);
     if (extracted.trim()) return { storedPayload: extracted, readableText: extracted };
   }
+
   const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
   const printable = (decoded.match(/[A-Za-z0-9][A-Za-z0-9 ,.;:/@+#&()\-_'"\n]{8,}/g) || []).join('\n').trim();
   const fallbackText = printable || `[Uploaded Document: ${fileName} (${Math.round(file.size / 1024)} KB)]`;
   return { storedPayload: fallbackText, readableText: fallbackText };
 }
 
-export function computeJobMatch(
-  job: JobItem,
-  lockThresholdPercent = 50,
-): ComputedJobMatch {
+export function computeJobMatch(job: JobItem): ComputedJobMatch {
   const isAnalyzed =
     typeof job.matchScore === 'number' &&
     Number.isFinite(job.matchScore);
+
   const matchScore = isAnalyzed ? Math.round(Math.max(0, Math.min(100, job.matchScore!))) : null;
   const matchedCompetencies = cloneCategorizedCompetencies(job.matchedCompetencies);
   const missingCompetencies = cloneCategorizedCompetencies(job.missingCompetencies);
+
   const allMatchedItems = flattenCategorizedItems(matchedCompetencies);
   const allMissingItems = flattenCategorizedItems(missingCompetencies);
   const allMatchedLabels = allMatchedItems.map(i => i.label);
   const allMissingLabels = allMissingItems.map(i => i.label);
-  const isLowMatch = isAnalyzed && matchScore !== null && matchScore < lockThresholdPercent;
-  const isLockedJob = isLowMatch && !job.isUnlocked && job.status !== 'applied';
+
   return {
     job,
     isAnalyzed,
@@ -855,8 +896,6 @@ export function computeJobMatch(
     allMissingLabels,
     allMatchedItems,
     allMissingItems,
-    isLowMatch,
-    isLockedJob,
   };
 }
 
@@ -875,6 +914,7 @@ export function computeMarketSkillOverlap(
       hasAnyCategorizedCompetencies(j.missingCompetencies),
   );
   if (analyzedJobs.length === 0) return [];
+
   const counts = new Map<
     string,
     { count: number; reqCount: number; prefCount: number; category: CompetencyCategory }
@@ -882,17 +922,21 @@ export function computeMarketSkillOverlap(
   const matchedSet = new Set<string>();
   const categoriesToScan: readonly CompetencyCategory[] =
     categoryFilter === 'all' ? COMPETENCY_CATEGORY_ORDER : [categoryFilter];
+
   for (const job of analyzedJobs) {
     const seenInThisJob = new Set<string>();
     for (const cat of categoriesToScan) {
       const matchedList = job.matchedCompetencies?.[cat] || [];
       const missingList = job.missingCompetencies?.[cat] || [];
+
       for (const s of matchedList) {
         matchedSet.add(s.label);
       }
+
       for (const item of [...matchedList, ...missingList]) {
         if (seenInThisJob.has(item.label)) continue;
         seenInThisJob.add(item.label);
+
         const existing = counts.get(item.label);
         if (existing) {
           existing.count += 1;
@@ -909,6 +953,7 @@ export function computeMarketSkillOverlap(
       }
     }
   }
+
   const result: SkillOverlapSummaryItem[] = [];
   for (const [skill, info] of counts.entries()) {
     const meta = COMPETENCY_CATEGORY_META[info.category];
@@ -924,6 +969,7 @@ export function computeMarketSkillOverlap(
       inResume: matchedSet.has(skill),
     });
   }
+
   return result.sort((a, b) => {
     if (b.jobCount !== a.jobCount) return b.jobCount - a.jobCount;
     if (a.inResume !== b.inResume) return a.inResume ? -1 : 1;
@@ -980,14 +1026,17 @@ export function buildJobEvaluationConversationContext(
   if (!interactionData) {
     return { transcript: '', protagonistTextCombined: '', latestRecruiterReply: null };
   }
+
   const protagonistIds = new Set(interactionData.protagonistIds || []);
   const targetObserver =
     recruiterCharacter ||
     interactionData.participants.find(p => !protagonistIds.has(p.id)) ||
     interactionData.participants[0];
+
   if (!targetObserver) {
     return { transcript: '', protagonistTextCombined: '', latestRecruiterReply: null };
   }
+
   const localMessages = getLocalMessageHistory(
     interactionData,
     targetObserver,
@@ -995,9 +1044,11 @@ export function buildJobEvaluationConversationContext(
     maxMessages,
     recruiterTimelineId,
   ) as TextMessage[];
+
   const lines: string[] = [];
   const protagChunks: string[] = [];
   let latestRecruiterReply: string | null = null;
+
   for (const msg of localMessages) {
     const clean = sanitizeToolSyntax(
       sanitizeThinkingSyntax(msg.text),
@@ -1005,17 +1056,20 @@ export function buildJobEvaluationConversationContext(
       true,
     ).trim();
     if (!clean) continue;
+
     const isProtag = protagonistIds.has(msg.character.id);
     const roleLabel = isProtag
       ? `Protagonist (${msg.character.name})`
       : `Recruiter (${msg.character.name})`;
     lines.push(`[${roleLabel}]: ${clean}`);
+
     if (isProtag) {
       protagChunks.push(clean);
     } else if (!recruiterCharacter || msg.character.id === recruiterCharacter.id) {
       latestRecruiterReply = clean;
     }
   }
+
   return {
     transcript: lines.join('\n'),
     protagonistTextCombined: protagChunks.join('\n'),
@@ -1035,7 +1089,6 @@ export async function analyzeJob(params: {
   recruiterCharacter?: Character | null;
   recruiterTimelineId?: number;
   recordRecruiterVerdict?: boolean;
-  lockThresholdPercent: number;
   signal?: AbortSignal;
 }): Promise<JobItem> {
   const {
@@ -1045,9 +1098,9 @@ export async function analyzeJob(params: {
     recruiterCharacter,
     recruiterTimelineId,
     recordRecruiterVerdict = false,
-    lockThresholdPercent,
     signal,
   } = params;
+
   const now = Date.now();
   const { transcript, protagonistTextCombined, latestRecruiterReply } =
     buildJobEvaluationConversationContext(
@@ -1055,16 +1108,20 @@ export async function analyzeJob(params: {
       recruiterCharacter,
       recruiterTimelineId,
     );
+
   const jobFullText = `${job.title}\n${job.organization}\n${job.description}\n${job.organizationInfo || ''}`;
   const candidateEvidenceText = `${resumeText || ''}\n${protagonistTextCombined || ''}`.trim();
   const candidateLower = candidateEvidenceText.toLowerCase();
+
   const jobExtracted = extractCompetenciesFromText(jobFullText);
   const candidateExtracted = extractCompetenciesFromText(candidateEvidenceText);
+
   const alreadyDetectedLower = new Set(jobExtracted.allLabels.map(s => s.toLowerCase()));
   const dynamicTerms = extractDynamicDomainTermsFromJob(
     `${job.description}\n${job.organizationInfo || ''}`,
     alreadyDetectedLower,
   );
+
   const requiredByCategory = cloneCategorizedCompetencies(jobExtracted.byCategory);
   if (requiredByCategory.technical.length < 4 && dynamicTerms.length > 0) {
     const needed = Math.min(dynamicTerms.length, 4 - requiredByCategory.technical.length);
@@ -1074,26 +1131,34 @@ export async function analyzeJob(params: {
     }));
     requiredByCategory.technical.push(...newItems);
   }
+
   const candidateLookupSets = {} as Record<CompetencyCategory, Set<string>>;
   for (const cat of COMPETENCY_CATEGORY_ORDER) {
     candidateLookupSets[cat] = new Set(candidateExtracted.byCategory[cat].map(i => i.label));
   }
+
   const matchedCompetencies = createEmptyCategorizedCompetencies();
   const missingCompetencies = createEmptyCategorizedCompetencies();
+
   let weightedMatchedSum = 0;
   let activeCategoryWeightSum = 0;
+
   for (const cat of COMPETENCY_CATEGORY_ORDER) {
     const reqList = requiredByCategory[cat];
     if (reqList.length === 0) continue;
+
     let catMatchedWeight = 0;
     let catTotalWeight = 0;
+
     for (const item of reqList) {
       const itemWeight =
         item.requirement === 'preferred' || item.requirement === 'optional' ? 0.4 : 1.0;
       catTotalWeight += itemWeight;
+
       const isMatched =
         candidateLookupSets[cat].has(item.label) ||
         (candidateLower.length > 0 && candidateLower.includes(item.label.toLowerCase()));
+
       if (isMatched) {
         matchedCompetencies[cat].push(item);
         catMatchedWeight += itemWeight;
@@ -1101,40 +1166,48 @@ export async function analyzeJob(params: {
         missingCompetencies[cat].push(item);
       }
     }
+
     const catRatio = catTotalWeight > 0 ? catMatchedWeight / catTotalWeight : 0;
     const catWeight = COMPETENCY_CATEGORY_META[cat].weight;
     weightedMatchedSum += catRatio * catWeight;
     activeCategoryWeightSum += catWeight;
   }
+
   const finalMatchedCompetencies =
     activeCategoryWeightSum > 0
       ? matchedCompetencies
       : hasAnyCategorizedCompetencies(job.matchedCompetencies)
         ? cloneCategorizedCompetencies(job.matchedCompetencies)
         : matchedCompetencies;
+
   const finalMissingCompetencies =
     activeCategoryWeightSum > 0
       ? missingCompetencies
       : hasAnyCategorizedCompetencies(job.missingCompetencies)
         ? cloneCategorizedCompetencies(job.missingCompetencies)
         : missingCompetencies;
+
   const totalReqCount =
     countCategorizedCompetencies(finalMatchedCompetencies) +
     countCategorizedCompetencies(finalMissingCompetencies);
+
   const normalizedWeightedRatio =
     activeCategoryWeightSum > 0
       ? weightedMatchedSum / activeCategoryWeightSum
       : candidateEvidenceText
         ? 0.5
         : 0;
+
   const conversationEngagementBonus =
     protagonistTextCombined.trim().length > 0
       ? Math.min(0.12, Math.floor(protagonistTextCombined.trim().split(/\s+/).length / 40) * 0.03)
       : 0;
+
   let computedScore = Math.round(
     Math.min(100, (normalizedWeightedRatio + conversationEngagementBonus) * 100),
   );
   let recommendedByModel: boolean | undefined = job.isAiRecommended;
+
   const inferredChecks = inferBackgroundChecksFromText(jobFullText, job.backgroundChecks);
 
   if (isDecisionSystemActive() && !signal?.aborted) {
@@ -1147,6 +1220,7 @@ export async function analyzeJob(params: {
       );
       const matchedFlat = flattenCategorizedLabels(finalMatchedCompetencies);
       const missingFlat = flattenCategorizedLabels(finalMissingCompetencies);
+
       const statePayload = [
         `Job Role: ${job.title} at ${job.organization} (${job.location} • ${job.workArrangement} • ${job.tenureType} • ${job.scheduleType} • Seniority: ${job.seniorityLevel} • Experience: ${job.experienceYears} Years ${job.experienceMonths} Months)`,
         fullCompLine ? `Compensation: ${fullCompLine}` : '',
@@ -1199,6 +1273,7 @@ export async function analyzeJob(params: {
               ? Math.round(dmPercent * 0.7 + computedScore * 0.3)
               : dmPercent;
         }
+
         const recAns = dmResponse.answers.recommendRole;
         if (recAns?.type === 'noul' && Number.isFinite(recAns.noul)) {
           recommendedByModel = recAns.noul >= 0.6;
@@ -1227,7 +1302,6 @@ export async function analyzeJob(params: {
     matchedCompetencies: finalMatchedCompetencies,
     missingCompetencies: finalMissingCompetencies,
     analyzedAt: now,
-    isUnlocked: job.isUnlocked || computedScore >= lockThresholdPercent,
     isAiRecommended: recommendedByModel ?? computedScore >= 80,
     status: shouldPromoteToSuggested ? 'suggested' : job.status,
     characterVerdicts: Object.keys(updatedVerdicts).length > 0 ? updatedVerdicts : undefined,
@@ -1248,6 +1322,7 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
       : undefined,
     characterVerdicts: job.characterVerdicts ? { ...job.characterVerdicts } : undefined,
   }));
+
   return {
     campaignTitle: 'OPERATION: MULTI-WORLD RECRUITMENT',
     lastSearchQuery: '',
@@ -1261,7 +1336,6 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
     experienceYearsFilter: null,
     experienceMonthsFilter: null,
     activeResumeFileIndex: null,
-    lockThresholdPercent: 50,
     jobs: clonedJobs,
     updatedAt: Date.now(),
   };
@@ -1334,12 +1408,14 @@ export async function readEquippedResumeText(
 ): Promise<string> {
   const candidates = findCandidateResumeFiles(interactionData);
   if (candidates.length === 0) return '';
+
   const target =
     (activeResumeFileIndex
       ? candidates.find(f => f.fileIndex === activeResumeFileIndex)
       : undefined) ??
     candidates.find(f => /resume|cv/i.test(f.path)) ??
     candidates[0];
+
   if (!target) return '';
   const raw = await readFileContentSafe(target);
   if (!raw) return '';
@@ -1439,6 +1515,7 @@ export async function resolveScoutLocationFromEngine(signal?: AbortSignal): Prom
   if (signal?.aborted) {
     return { location: '', countryCode: '' };
   }
+
   const timeData = getTimeDataFromCoordinates(coords?.latitude, coords?.longitude);
   const zoneName = timeData.luxonTimestamp.zoneName || '';
 
@@ -1447,6 +1524,7 @@ export async function resolveScoutLocationFromEngine(signal?: AbortSignal): Prom
     const timeoutId = setTimeout(() => geoAbort.abort(), 2500);
     const onParentAbort = () => geoAbort.abort();
     signal?.addEventListener('abort', onParentAbort, { once: true });
+
     try {
       const geoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
         coords.latitude,
@@ -1466,6 +1544,7 @@ export async function resolveScoutLocationFromEngine(signal?: AbortSignal): Prom
           typeof geo?.countryName === 'string'
             ? geo.countryName.replace(/\s*\(the\)\s*$/i, '').trim()
             : '';
+
         const seenParts = new Set<string>();
         const locParts: string[] = [];
         for (const part of [city, subdivision, countryName]) {
@@ -1475,6 +1554,7 @@ export async function resolveScoutLocationFromEngine(signal?: AbortSignal): Prom
           seenParts.add(lower);
           locParts.push(part);
         }
+
         if (locParts.length > 0 || /^[a-z]{2}$/.test(iso)) {
           return {
             location: locParts.join(', '),
@@ -1521,6 +1601,7 @@ function extractTargetRoleFromCandidateText(text: string): string | null {
     .filter(Boolean)
     .slice(0, 35)
     .join('\n');
+
   const match = topSlice.match(TARGET_ROLE_HEADLINE_REGEX) || text.match(TARGET_ROLE_HEADLINE_REGEX);
   if (!match?.[1]) return null;
   return match[1].replace(/\s{2,}/g, ' ').trim();
@@ -1576,6 +1657,7 @@ export async function deriveInstantScoutParams(params: {
         break;
       }
     }
+
     const workArrangementFilter: 'all' | WorkArrangement = WORK_ARRANGEMENT_PATTERNS.remote.test(trimmedFilter)
       ? 'remote'
       : WORK_ARRANGEMENT_PATTERNS.hybrid.test(trimmedFilter)
@@ -1658,6 +1740,7 @@ async function fetchJsonViaCloudProxy(
     }),
     signal,
   });
+
   const rawText = await resp.text();
   let data: any = null;
   try {
@@ -1665,6 +1748,7 @@ async function fetchJsonViaCloudProxy(
   } catch {
     // Non-JSON upstream error body
   }
+
   if (!resp.ok) {
     const detail =
       data?.error?.message ||
@@ -1744,6 +1828,7 @@ export async function searchJobsFromApis(params: {
       'No OpenWeb Ninja (JSearch) or SerpApi (Google Jobs) key found in the active API Key Container.',
     );
     return { jobs: [], usedProviders: [], warnings, providerQueries };
+
   }
 
   const queryModifiers: string[] = [];
@@ -1772,6 +1857,7 @@ export async function searchJobsFromApis(params: {
   if (tryJSearch) {
     let jsearchSucceeded = false;
     let lastJSearchError = '';
+
     for (const jsearchKey of jsearchKeys) {
       try {
         const fullQuery = cleanSearchLocation
@@ -1833,6 +1919,7 @@ export async function searchJobsFromApis(params: {
           const salaryPeriod = item.job_salary_period
             ? String(item.job_salary_period)
             : undefined;
+
           const compensationAmount =
             salaryMin != null && salaryMax != null
               ? `${Number(salaryMin).toLocaleString()} – ${Number(salaryMax).toLocaleString()}`
@@ -1841,6 +1928,7 @@ export async function searchJobsFromApis(params: {
                 : salaryMax != null
                   ? `Up to ${Number(salaryMax).toLocaleString()}`
                   : undefined;
+
           const compensationCurrency = compensationAmount
             ? salaryCurrency || 'USD'
             : undefined;
@@ -1882,7 +1970,6 @@ export async function searchJobsFromApis(params: {
 
           const seenOptionUrls = new Set<string>();
           const applyOptions: JobApplyOption[] = [];
-
           if (primaryApplyUrl) {
             seenOptionUrls.add(primaryApplyUrl);
             applyOptions.push({
@@ -1891,7 +1978,6 @@ export async function searchJobsFromApis(params: {
               isDirect: Boolean(item.job_apply_is_direct),
             });
           }
-
           if (Array.isArray(item.apply_options)) {
             for (const opt of item.apply_options) {
               const optUrl = sanitizeExternalJobUrl(opt?.apply_link);
@@ -1953,6 +2039,7 @@ export async function searchJobsFromApis(params: {
         lastJSearchError = (err as Error).message;
       }
     }
+
     if (!jsearchSucceeded && lastJSearchError) {
       warnings.push(`JSearch failed: ${lastJSearchError}`);
     }
@@ -1992,6 +2079,7 @@ export async function searchJobsFromApis(params: {
         let data: any;
         const primaryReq = buildSerpUrlAndCleanQuery(serpApiKey, Boolean(cleanSearchLocation));
         let activeCleanQuery = primaryReq.cleanQuery;
+
         try {
           data = await fetchJsonViaCloudProxy(
             primaryReq.fullUrl,
@@ -2062,6 +2150,7 @@ export async function searchJobsFromApis(params: {
           const scheduleType = inferJobScheduleType(combinedMeta);
           const seniorityLevel = inferJobSeniorityLevel(`${titleStr} ${descStr}`);
           const inferredDuration = inferWorkExperienceDuration(descStr);
+
           const rawSalaryField = item.detected_extensions?.salary
             ? String(item.detected_extensions.salary)
             : undefined;
@@ -2075,7 +2164,6 @@ export async function searchJobsFromApis(params: {
           const googleJobsUrl = sanitizeExternalJobUrl(item.share_link);
           const seenOptionUrls = new Set<string>();
           const applyOptions: JobApplyOption[] = [];
-
           if (Array.isArray(item.apply_options)) {
             for (const opt of item.apply_options) {
               const optUrl = sanitizeExternalJobUrl(opt?.link);
@@ -2130,6 +2218,7 @@ export async function searchJobsFromApis(params: {
         lastSerpError = (err as Error).message;
       }
     }
+
     if (!serpSucceeded && lastSerpError) {
       warnings.push(`SerpApi failed: ${lastSerpError}`);
     }

@@ -227,12 +227,10 @@ function describeType(value: unknown): string {
 /**
  * Returns a human-readable list of everything wrong with an import payload (empty list = importable).
  *
- * "version" must equal dataPortabilityVersion exactly. There is no support for older (or newer)
- * versions: when the constant is bumped, files written for the previous version stop importing.
- *
- * Deliberately tolerant of what hand-written / AI-generated JSON gets wrong *within* the current
- * version: missing arrays and unfilled schema placeholders are fine because normalizeExport()
- * fills them in. Wrongly-typed values and payloads with no importable data at all are rejected.
+ * Strict, with no support for older formats. "version" must equal dataPortabilityVersion exactly, and
+ * "exportedAt", "interjectableActions" and every top-level array the exporter writes must be present
+ * (use [] / {} when empty). Nothing missing is filled in. What normalizeExport() still repairs is the
+ * *content* of hand-written / AI-generated entities (ids, timestamps, memories, nested worlds).
  */
 export function getExportValidationErrors(data: unknown): string[] {
     if (!isPlainObject(data)) {
@@ -247,15 +245,26 @@ export function getExportValidationErrors(data: unknown): string[] {
                 : `"version" is ${JSON.stringify(data.version)}, but this build only imports version ${dataPortabilityVersion}. Other versions are not supported.`
         );
     }
-    if (data.exportedAt !== undefined && typeof data.exportedAt !== 'number' && typeof data.exportedAt !== 'string') {
-        errors.push(`"exportedAt" must be a timestamp number or an ISO date string (found ${describeType(data.exportedAt)}).`);
+    if (typeof data.exportedAt !== 'number' && typeof data.exportedAt !== 'string') {
+        errors.push(
+            data.exportedAt === undefined
+                ? '"exportedAt" is missing (expected a timestamp number or an ISO date string).'
+                : `"exportedAt" must be a timestamp number or an ISO date string (found ${describeType(data.exportedAt)}).`
+        );
     }
 
-    const headerErrors = errors.length; // version / exportedAt problems never hide the "no data" message
+    const missing: string[] = [];
     let recognised = isPlainObject(data.world) ? 1 : 0;
     for (const key of EXPORT_ARRAY_KEYS) {
         const value = data[key];
-        if (value === undefined || isSchemaPlaceholder(value)) continue;
+        if (value === undefined) {
+            missing.push(`"${key}"`);
+            continue;
+        }
+        if (isSchemaPlaceholder(value)) {
+            errors.push(`"${key}" still holds the schema placeholder. Replace it with an array (use [] if there are no entries).`);
+            continue;
+        }
         if (!Array.isArray(value)) {
             errors.push(`"${key}" must be an array (found ${describeType(value)}).`);
             continue;
@@ -265,10 +274,17 @@ export function getExportValidationErrors(data: unknown): string[] {
             if (!isPlainObject(item)) errors.push(`"${key}[${index}]" must be an object (found ${describeType(item)}).`);
         });
     }
-    if (data.interjectableActions !== undefined && !isPlainObject(data.interjectableActions)) {
-        errors.push(`"interjectableActions" must be an object (found ${describeType(data.interjectableActions)}).`);
+    if (missing.length > 0) {
+        errors.push(`Missing required array${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}. Add ${missing.length === 1 ? 'it' : 'each'} as [] when there are no entries.`);
     }
-    if (errors.length === headerErrors && recognised === 0) {
+    if (!isPlainObject(data.interjectableActions)) {
+        errors.push(
+            data.interjectableActions === undefined
+                ? '"interjectableActions" is missing (use {} when empty).'
+                : `"interjectableActions" must be an object (found ${describeType(data.interjectableActions)}).`
+        );
+    }
+    if (errors.length === 0 && recognised === 0) {
         errors.push('No importable data found. Expected non-empty top-level arrays such as "characters", "locations" or "worlds", or a "world" object.');
     }
 
@@ -281,7 +297,7 @@ export function getExportValidationErrors(data: unknown): string[] {
     return errors;
 }
 
-// Type guard kept for existing callers. It holds once normalizeExport() has run (that fills the arrays).
+// Type guard kept for existing callers.
 export function validateExport(data: unknown): data is LoreReactorExport {
     return getExportValidationErrors(data).length === 0;
 }
@@ -291,19 +307,12 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
 
     if (typeof data.exportedAt === 'string') {
         data.exportedAt = new Date(data.exportedAt).getTime() || Date.now();
-    } else if (typeof data.exportedAt !== 'number') {
-        data.exportedAt = Date.now();
     }
     if (!data.fileContents) {
         data.fileContents = {};
     }
-    if (!isPlainObject(data.interjectableActions)) {
-        data.interjectableActions = {};
-    }
-    // Missing arrays, and unfilled schema placeholders such as "/* see _entitySchema */", become [].
-    for (const key of EXPORT_ARRAY_KEYS) {
-        if (!Array.isArray(root[key])) root[key] = [];
-    }
+    // Top-level arrays are deliberately NOT defaulted: getExportValidationErrors() requires them on the
+    // JSON paths, and parseLorePackFile() builds all of them.
 
     // Hand-written / AI-generated JSON only (each step is a no-op for real exports and .lorepack data):
     flattenEmbeddedWorlds(root);      // { world: { characters: [...] } } -> flat arrays + World id lists
