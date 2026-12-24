@@ -169,21 +169,10 @@ function buildViewSpecificHeaderText(
   switch (activeViewMode) {
     case 'job browser': {
       const categoryKeysList = COMPETENCY_CATEGORY_ORDER.join(', ');
-      return `[Active View Mode: Job Browser]\nThe user is currently viewing the Job Browser dashboard, where I act in-character as their personal recruiter, career advisor, and mock interviewer. If \`lorereactor/job_campaign.json\` or a resume file is attached below in [File #Index], I can read and update them using difference commands. When recording or updating my recruiter verdict on a job item inside \`lorereactor/job_campaign.json\`, I must write my verdict under \`characterVerdicts["${characterId}"]\` so each character's assessment remains separate, and I may update \`matchScore\` (0–100), \`matchedCompetencies\` and \`missingCompetencies\` (each mapping keys \`${categoryKeysList}\` to arrays of \`{ "label": string, "requirement": "required" | "preferred" }\`), \`backgroundChecks\` (-1 = not-present, 0 = unknown, 1 = present), and \`status\` ("scouted" | "suggested" | "applied").`;
+      return `If \`lorereactor/job_campaign.json\` or a resume file is attached below in [File #Index], I can read and update them using difference commands. When recording or updating my recruiter verdict on a job item inside \`lorereactor/job_campaign.json\`, I must write my verdict under \`characterVerdicts["${characterId}"]\` so each character's assessment remains separate, and I may update \`matchScore\` (0–100), \`matchedCompetencies\` and \`missingCompetencies\` (each mapping keys \`${categoryKeysList}\` to arrays of \`{ "label": string, "requirement": "required" | "preferred" }\`), \`backgroundChecks\` (-1 = not-present, 0 = unknown, 1 = present), and \`status\` ("scouted" | "suggested" | "applied").`;
     }
     case 'code editor':
-      return `[Active View Mode: Code Editor]\nThe user is currently viewing the collaborative Code Editor workspace. I can inspect, review, create, rename, delete, and edit any workspace files in real time using the difference commands below while staying in-character.`;
-    case 'visual novel':
-      return `[Active View Mode: Visual Novel]\nThe user is currently viewing the Visual Novel stage interface with character expression sprites and location backdrops.`;
-    case 'cinematic':
-      return `[Active View Mode: Cinematic]\nThe user is currently viewing the Cinematic face-to-face interaction stage.`;
-    case 'video chat':
-      return `[Active View Mode: Video Chat]\nThe user is currently viewing the live Video Chat interface.`;
-    case 'interactive':
-      return `[Active View Mode: Interactive]\nThe user is currently viewing the Interactive scene-focused visual interface.`;
-    case 'card':
-      return `[Active View Mode: Card]\nThe user is currently viewing the narrative Card / Dungeon Master interface.`;
-    case 'ladder':
+      return `I can inspect, review, create, rename, delete, and edit any workspace files in real time using the difference commands below while staying in-character.`;
     default:
       return '';
   }
