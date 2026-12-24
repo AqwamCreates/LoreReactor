@@ -2214,7 +2214,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 <div className="jb-briefing-card">
                                     <span className="jb-section-title">4. 👤 Per-Character Recruiter Verdicts & 🎤 Mock Interviews</span>
                                     <p style={{ fontSize: '0.8rem', lineHeight: 1.55 }}>
-                                        Each AI Character stores their own independent verdict on every job under <code>characterVerdicts[characterId]</code> in <code>.lorereactor/job_campaign.json</code>. Launch a <strong>Mock Interview</strong> to drill your top overlapping competencies!
+                                        Each AI Character stores their own independent verdict on every job under <code>characterVerdicts[characterId]</code> in <code>lorereactor/job_campaign.json</code>. Launch a <strong>Mock Interview</strong> to drill your top overlapping competencies!
                                     </p>
                                 </div>
                             </div>

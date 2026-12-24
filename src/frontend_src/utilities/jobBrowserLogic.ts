@@ -513,7 +513,7 @@ export interface SkillOverlapSummaryItem {
   inResume: boolean;
 }
 
-export const JOB_CAMPAIGN_STORAGE_PATH = '.lorereactor/job_campaign.json';
+export const JOB_CAMPAIGN_STORAGE_PATH = 'lorereactor/job_campaign.json';
 
 function extractDynamicDomainTermsFromJob(
   jobText: string,
