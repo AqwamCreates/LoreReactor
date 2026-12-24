@@ -1,10 +1,12 @@
 // src/frontend_src/components/views/JobBrowserView.tsx
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { v4 as uuidv4 } from 'uuid';
 import type { ViewModeProps } from './types';
 import type {
     Character,
+    InteractionData,
     TextMessage,
     tristateInteger,
 } from '../../types';
@@ -19,6 +21,7 @@ import {
     getLocationImageUrl,
     saveRawInteractionData,
 } from '../../storages/serverStorage';
+import { addMessageToInteractionData } from '../../utilities/interactionDataLogic';
 import {
     getCharacterTimelineInstances,
 } from '../../utilities/messageLogic';
@@ -69,6 +72,7 @@ import {
     computeJobMatch,
     computeMarketSkillOverlap,
     createDefaultBackgroundChecks,
+    createJobApiMessage,
     cycleTristateInteger,
     deriveInstantScoutParams,
     extractCompetenciesFromText,
@@ -76,12 +80,16 @@ import {
     extractReadableTextFromStoredResume,
     findCandidateResumeFiles,
     formatCompensationAndWorkBadge,
+    formatScoutedJobsApiResultSummary,
     getJobFingerprint,
     inferBackgroundChecksFromText,
     loadPersistedJobCampaign,
     normalizeJobLocation,
     normalizeWorkMetric,
+    openExternalJobUrl,
     readEquippedResumeText,
+    resolveJobApiSourceMetadata,
+    sanitizeExternalJobUrl,
     savePersistedJobCampaignToHistories,
     searchJobsFromApis,
 } from '../../utilities/jobBrowserLogic';
@@ -209,7 +217,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const massDeleteId = useUIStore(s => s.massDeleteId);
     const setMassDeleteId = useUIStore(s => s.setMassDeleteId);
     const modals = useEntitiesStore(s => s.modals);
-
     const isLoading = useGenerationStore(s => s.isLoading);
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
@@ -302,6 +309,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [customWorkAmount, setCustomWorkAmount] = useState('');
     const [customWorkMetric, setCustomWorkMetric] = useState('');
     const [customApplyUrl, setCustomApplyUrl] = useState('');
+    const [customOrganizationUrl, setCustomOrganizationUrl] = useState('');
     const [customDescription, setCustomDescription] = useState('');
     const [customOrganizationInfo, setCustomOrganizationInfo] = useState('');
     const [customBackgroundChecks, setCustomBackgroundChecks] = useState<JobBackgroundChecks>(
@@ -330,6 +338,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             scoutAbortRef.current = null;
             analyzeAbortRef.current?.abort();
             analyzeAbortRef.current = null;
+
             setActiveTab('scouted');
             setActiveModal(null);
             setSelectedJobId(null);
@@ -359,6 +368,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             setCustomWorkAmount('');
             setCustomWorkMetric('');
             setCustomApplyUrl('');
+            setCustomOrganizationUrl('');
             setCustomDescription('');
             setCustomOrganizationInfo('');
             setCustomBackgroundChecks(createDefaultBackgroundChecks());
@@ -381,22 +391,36 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             nextCampaign: PersistedJobCampaignData,
             baseDataOverride?: typeof interactionData,
             expectedSessionId?: string,
-        ) => {
+        ): InteractionData | null => {
             const liveStoreData = useChatStore.getState().interactionData;
             if (expectedSessionId && liveStoreData?.id && liveStoreData.id !== expectedSessionId) {
-                return;
+                return null;
             }
             const targetData = baseDataOverride ?? liveStoreData ?? interactionData;
-            if (!targetData) return;
-            if (expectedSessionId && targetData.id !== expectedSessionId) return;
+            if (!targetData) return null;
+            if (expectedSessionId && targetData.id !== expectedSessionId) return null;
 
             setCampaign(nextCampaign);
             if (isViewingPastSnapshot) setFocusedMessageId(null);
             const updatedData = savePersistedJobCampaignToHistories(targetData, nextCampaign);
             setInteractionData(updatedData);
             saveRawInteractionData(updatedData).catch(console.warn);
+            return updatedData;
         },
         [interactionData, isViewingPastSnapshot, setFocusedMessageId, setInteractionData],
+    );
+
+    const handleOpenExternalLink = useCallback(
+        (e: React.MouseEvent | undefined, rawUrl?: string | null) => {
+            e?.stopPropagation();
+            e?.preventDefault();
+            void openExternalJobUrl(rawUrl).then(opened => {
+                if (!opened) {
+                    addToast('Could not open invalid or empty URL.', 'error');
+                }
+            });
+        },
+        [addToast],
     );
 
     // ── Candidate Resumes & Active Resume Content Hydration ────────────
@@ -462,7 +486,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 !forceAddNew && !isCreatingNewResume && activeResumeFile
                     ? activeResumeFile.fileIndex
                     : undefined;
-
             const existingPaths = new Set(getActiveFiles(workingData).map(f => f.path.toLowerCase()));
 
             for (let idx = 0; idx < incomingFiles.length; idx++) {
@@ -475,7 +498,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                         ? rawPath
                         : buildUniqueResumePath(rawPath, existingPaths);
                     existingPaths.add(resolvedPath.toLowerCase());
-
                     const { updatedData, fileIndex } = upsertFileInHistories(
                         workingData,
                         resolvedPath,
@@ -503,7 +525,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 updatedAt: Date.now(),
             };
             const finalData = savePersistedJobCampaignToHistories(workingData, nextCampaign);
-
             setIsCreatingNewResume(false);
             setCampaign(nextCampaign);
             setResumeContent(lastReadableText);
@@ -564,7 +585,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const targetPath = isReplacingExisting
             ? activeResumeFile!.path
             : buildUniqueResumePath(newResumeFileName || 'Resume.md', existingPaths);
-
         const { updatedData, fileIndex } = upsertFileInHistories(
             latestData,
             targetPath,
@@ -572,21 +592,18 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             isReplacingExisting ? activeResumeFile!.fileIndex : undefined,
             Date.now(),
         );
-
         const nextCampaign: PersistedJobCampaignData = {
             ...activeCampaign,
             activeResumeFileIndex: fileIndex,
             updatedAt: Date.now(),
         };
         const finalData = savePersistedJobCampaignToHistories(updatedData, nextCampaign);
-
         setIsCreatingNewResume(false);
         setCampaign(nextCampaign);
         setResumeContent(resumeDraft);
         setIsEditingResume(false);
         setInteractionData(finalData);
         await saveRawInteractionData(finalData);
-
         addToast(
             isReplacingExisting
                 ? `Updated "${getFileBaseName(targetPath)}" (#${fileIndex}).`
@@ -622,7 +639,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             match: computeJobMatch(job, threshold),
             originalIdx,
         }));
-
         indexedList.sort((a, b) => {
             if (a.match.isAnalyzed !== b.match.isAnalyzed) return a.match.isAnalyzed ? -1 : 1;
             if (a.match.isAnalyzed && b.match.isAnalyzed) {
@@ -635,7 +651,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             }
             return a.originalIdx - b.originalIdx;
         });
-
         return indexedList.map(item => item.match);
     }, [campaign?.jobs, campaign?.lockThresholdPercent]);
 
@@ -776,18 +791,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const sliceUpToView = displayMessages.slice(0, currentIndex + 1);
         const hasLocations = Boolean(interactionData.locations && interactionData.locations.length > 0);
         const protagLocId = protagonistLocation?.id;
-
         const allNonProtagInstances = getCharacterTimelineInstances(interactionData).filter(
             i => !i.isProtagonistInstance || i.character.id !== protagonistId,
         );
-
         const coLocatedInstances =
             hasLocations && protagLocId
                 ? allNonProtagInstances.filter(
                       inst => getCurrentLocationId(interactionData, inst.character, inst.timelineId) === protagLocId,
                   )
                 : allNonProtagInstances;
-
         const effectiveInstances =
             coLocatedInstances.length > 0 ? coLocatedInstances : allNonProtagInstances;
 
@@ -795,7 +807,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const key = getCharacterTimelineKey(i.character.id, i.timelineId);
             const last = [...sliceUpToView].reverse().find(
                 m =>
-                    m.messageType !== 'narration' &&
+                    (m.messageType === 'chat' || m.messageType === 'whisper') &&
                     m.character &&
                     getCharacterTimelineKey(m.character.id, m.timelineId) === key,
             ) as TextMessage | undefined;
@@ -824,7 +836,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const lastRecruiterMessage = useMemo(() => {
         const sliceUpToView = displayMessages.slice(0, currentIndex + 1);
         return [...sliceUpToView].reverse().find(
-            m => m.messageType !== 'narration' && m.character && m.character.id !== protagonistId,
+            m =>
+                (m.messageType === 'chat' || m.messageType === 'whisper') &&
+                m.character &&
+                m.character.id !== protagonistId,
         ) as TextMessage | undefined;
     }, [displayMessages, currentIndex, protagonistId]);
 
@@ -858,7 +873,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const isActivelyStreamingLatest = !isViewingPastSnapshot && isLoading;
     const isLatestTurnFromRecruiter = Boolean(
         displayedMessage &&
-            displayedMessage.messageType !== 'narration' &&
+            (displayedMessage.messageType === 'chat' || displayedMessage.messageType === 'whisper') &&
             (displayedMessage as TextMessage).character &&
             (displayedMessage as TextMessage).character.id !== protagonistId,
     );
@@ -945,12 +960,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const elemHeight = rect.height;
             const imgRatio = img.naturalWidth / img.naturalHeight;
             const elemRatio = elemWidth / elemHeight;
-
             let renderWidth: number;
             let renderHeight: number;
             let renderLeft: number;
             let renderTop: number;
-
             if (elemRatio > imgRatio) {
                 renderHeight = elemHeight;
                 renderWidth = elemHeight * imgRatio;
@@ -962,7 +975,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 renderLeft = 0;
                 renderTop = elemHeight - renderHeight;
             }
-
             if (
                 clickX < renderLeft ||
                 clickX > renderLeft + renderWidth ||
@@ -971,7 +983,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             ) {
                 return false;
             }
-
             try {
                 if (!hitCanvasRef.current) {
                     hitCanvasRef.current = document.createElement('canvas');
@@ -1009,30 +1020,54 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
     // ── On-Demand Analysis & AI Recruiter Actions ──────────────────────
     const dispatchRecruiterPrompt = useCallback(
-        async (promptText: string) => {
-            if (!interactionData) return;
+        async (
+            spokenPromptText: string,
+            apiBriefingText?: string,
+            apiQuery?: string,
+            jobSource?: JobItem['source'],
+        ) => {
+            const latestData = useChatStore.getState().interactionData ?? interactionData;
+            if (!latestData) return;
             const protag =
                 protagonistChar ||
-                interactionData.participants.find(p => interactionData.protagonistIds?.includes(p.id)) ||
-                interactionData.participants[0];
+                latestData.participants.find(p => latestData.protagonistIds?.includes(p.id)) ||
+                latestData.participants[0];
             if (!protag) {
                 addToast('Add a protagonist character to interact with your AI Recruiter.', 'error');
                 return;
             }
+
+            if (apiBriefingText && apiBriefingText.trim()) {
+                const protagTimelineId = getMaxCharacterTimelineId(latestData, protag.id);
+                const locId = getCurrentLocationId(latestData, protag, protagTimelineId) || 'global';
+                const { organization, api } = resolveJobApiSourceMetadata(jobSource);
+                const apiMsg = createJobApiMessage({
+                    character: protag,
+                    timelineId: protagTimelineId,
+                    organization,
+                    api,
+                    query: apiQuery || '',
+                    text: apiBriefingText.trim(),
+                });
+                const updatedWithApi = addMessageToInteractionData(latestData, apiMsg, locId);
+                setInteractionData(updatedWithApi);
+                await saveRawInteractionData(updatedWithApi);
+            }
+
             setIsSpeechBubbleHidden(false);
             if (activeRecruiter) {
                 await chatSessionCoordinator.sendDirectedAction(
-                    promptText,
+                    spokenPromptText,
                     activeRecruiter.character,
                     protag,
                     undefined,
                     activeRecruiter.timelineId,
                 );
             } else {
-                await chatSessionCoordinator.sendMessage(promptText);
+                await chatSessionCoordinator.sendMessage(spokenPromptText);
             }
         },
-        [interactionData, protagonistChar, activeRecruiter, addToast],
+        [interactionData, protagonistChar, activeRecruiter, setInteractionData, addToast],
     );
 
     const handleAnalyzeSingleJob = useCallback(
@@ -1040,7 +1075,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const latestData = useChatStore.getState().interactionData ?? interactionData;
             if (!latestData) return;
             const originSessionId = latestData.id;
-
             analyzeAbortRef.current?.abort();
             const controller = new AbortController();
             analyzeAbortRef.current = controller;
@@ -1053,7 +1087,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     : (await readEquippedResumeText(latestData, latestCampaign.activeResumeFileIndex)) ||
                       resumeContent;
                 const currentJob = latestCampaign.jobs.find(j => j.id === targetJob.id) ?? targetJob;
-
                 const analyzedJob = await analyzeJob({
                     job: currentJob,
                     resumeText: freshResumeText,
@@ -1064,15 +1097,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     lockThresholdPercent: latestCampaign.lockThresholdPercent,
                     signal: controller.signal,
                 });
-                if (controller.signal.aborted) return;
 
+                if (controller.signal.aborted) return;
                 const postAnalyzeData = useChatStore.getState().interactionData ?? latestData;
                 if (postAnalyzeData.id !== originSessionId) return;
                 const postAnalyzeCampaign = await loadPersistedJobCampaign(postAnalyzeData);
                 const updatedJobs = postAnalyzeCampaign.jobs.map(j =>
                     j.id === analyzedJob.id ? analyzedJob : j,
                 );
-
                 persistCampaign(
                     { ...postAnalyzeCampaign, jobs: updatedJobs, updatedAt: Date.now() },
                     postAnalyzeData,
@@ -1112,7 +1144,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const latestData = useChatStore.getState().interactionData ?? interactionData;
         if (!latestData || !campaign) return;
         const originSessionId = latestData.id;
-
         analyzeAbortRef.current?.abort();
         const controller = new AbortController();
         analyzeAbortRef.current = controller;
@@ -1124,7 +1155,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 ? resumeDraft
                 : (await readEquippedResumeText(latestData, latestCampaign.activeResumeFileIndex)) ||
                   resumeContent;
-
             const updatedJobs: JobItem[] = [];
             for (const job of latestCampaign.jobs) {
                 if (controller.signal.aborted) return;
@@ -1141,7 +1171,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 updatedJobs.push(analyzed);
             }
             if (controller.signal.aborted) return;
-
             const postAnalyzeData = useChatStore.getState().interactionData ?? latestData;
             if (postAnalyzeData.id !== originSessionId) return;
             persistCampaign(
@@ -1244,29 +1273,45 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const missingSummary = formatCategorizedPromptSummary(match.missingCompetencies);
             const categoryKeysList = COMPETENCY_CATEGORY_ORDER.join(', ');
 
-            const prompt = [
-                `*[Job Briefing Evaluation Request — Job ID: "${match.job.id}"]*`,
-                `Please act as my personal recruiter and evaluate whether I should apply to this role based on ${resumeRef} and our conversation:`,
-                `- **Job ID**: \`${match.job.id}\` (in ${campaignRef}, schema v4)`,
-                `- **Role**: ${match.job.title}`,
-                `- **Organization**: ${match.job.organization}`,
-                `- **Location & Classification**: 📍 ${match.job.location} • ${formatWorkArrangementBadge(match.job.workArrangement)} • ${formatTenureBadge(match.job.tenureType)} • ${formatScheduleBadge(match.job.scheduleType)} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)}`,
-                compSummary ? `- **Compensation & Work Basis**: 💰 ${compSummary}` : '',
-                `- **Current Match Score**: ${match.isAnalyzed && match.matchScore !== null ? `${match.matchScore}%` : '--%'}`,
-                matchedSummary ? `- **Matched Competencies**: ${matchedSummary}` : '',
-                missingSummary ? `- **Missing / Stretch Competencies**: ${missingSummary}` : '',
+            const apiBriefing = [
+                `[Job Briefing Evaluation Context — Job ID: "${match.job.id}"]`,
+                `- Candidate Resume: ${resumeRef}`,
+                `- Campaign File: ${campaignRef} (schema v4)`,
+                `- Role: ${match.job.title} @ ${match.job.organization}`,
+                `- Location & Classification: ${match.job.location} • ${formatWorkArrangementBadge(match.job.workArrangement)} • ${formatTenureBadge(match.job.tenureType)} • ${formatScheduleBadge(match.job.scheduleType)} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)}`,
+                compSummary ? `- Compensation & Work Basis: ${compSummary}` : '',
+                `- Current Match Score: ${match.isAnalyzed && match.matchScore !== null ? `${match.matchScore}%` : '--%'}`,
+                matchedSummary ? `- Matched Competencies: ${matchedSummary}` : '',
+                missingSummary ? `- Missing / Stretch Competencies: ${missingSummary}` : '',
                 confirmedChecksList.length > 0
-                    ? `- **Present Background Checks**: ${confirmedChecksList.join(', ')}`
+                    ? `- Present Background Checks: ${confirmedChecksList.join(', ')}`
                     : '',
-                `- **Job Description**: ${match.job.description.slice(0, 900)}`,
-                match.job.organizationInfo ? `- **Organization Info**: ${match.job.organizationInfo.slice(0, 400)}` : '',
-                `Give me your honest in-character recruiter verdict: Is this a strong match for me across required and preferred competencies, what background checks should I watch out for, and how should we position my resume? (If you edit ${campaignRef}, store your verdict under \`characterVerdicts["${recruiterCharId}"]\` and update \`matchScore\`, \`matchedCompetencies\`, \`missingCompetencies\` [each mapping keys \`${categoryKeysList}\` to arrays of \`{ "label": string, "requirement": "required" | "preferred" }\`], and \`backgroundChecks\` for job \`${match.job.id}\`.)`,
+                `- Job Description: ${match.job.description.slice(0, 900)}`,
+                match.job.organizationInfo ? `- Organization Info: ${match.job.organizationInfo.slice(0, 400)}` : '',
+                `- File Edit Schema: If updating ${campaignRef}, record your verdict under characterVerdicts["${recruiterCharId}"] and update matchScore, matchedCompetencies, missingCompetencies (mapping keys ${categoryKeysList} to arrays of { "label": string, "requirement": "required" | "preferred" }), backgroundChecks, and status for job "${match.job.id}".`,
             ]
                 .filter(Boolean)
                 .join('\n');
 
+            const queryParams = new URLSearchParams({
+                action: 'evaluate_job',
+                job_id: match.job.id,
+                title: match.job.title,
+                organization: match.job.organization,
+            });
+            if (activeResumeFile) {
+                queryParams.set('resume_file_index', activeResumeFile.fileIndex);
+            }
+
+            const spokenPrompt = `Could you evaluate the ${match.job.title} role at ${match.job.organization} and give me your honest recruiter verdict?`;
+
             setActiveModal(null);
-            await dispatchRecruiterPrompt(prompt);
+            await dispatchRecruiterPrompt(
+                spokenPrompt,
+                apiBriefing,
+                queryParams.toString(),
+                match.job.source,
+            );
             await handleAnalyzeSingleJob(match.job, true);
         },
         [
@@ -1287,19 +1332,31 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             }
             const matchedSummary = formatCategorizedPromptSummary(match.matchedCompetencies);
             const missingSummary = formatCategorizedPromptSummary(match.missingCompetencies);
-
-            const prompt = [
-                `*[Resume Tailoring Request for ${match.job.title} @ ${match.job.organization}]*`,
-                `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) against this job:`,
-                `- **Role**: ${match.job.title} at ${match.job.organization} (${match.job.location} • ${match.job.workArrangement} • ${match.job.tenureType} • ${match.job.scheduleType} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)})`,
-                `- **Matched Competencies**: ${matchedSummary || 'Analyze from description'}`,
-                `- **Missing Competencies to Weave In (Truthfully)**: ${missingSummary || 'Analyze from description'}`,
-                `- **Job Description**: ${match.job.description.slice(0, 700)}`,
-                `Suggest targeted bullet-point improvements (or apply difference commands to File #${activeResumeFile.fileIndex}) to highlight my overlapping technical, tool, methodology, communication, and leadership competencies without fabricating any credentials.`,
+            const apiBriefing = [
+                `[Resume Tailoring Context — ${match.job.title} @ ${match.job.organization}]`,
+                `- Target Resume File: [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path})`,
+                `- Role: ${match.job.title} at ${match.job.organization} (${match.job.location} • ${match.job.workArrangement} • ${match.job.tenureType} • ${match.job.scheduleType} • ${formatSeniorityBadge(match.job.seniorityLevel)} • ${formatWorkExperienceBadge(match.job.experienceYears, match.job.experienceMonths)})`,
+                `- Matched Competencies: ${matchedSummary || 'Analyze from description'}`,
+                `- Missing Competencies to Weave In (Truthfully): ${missingSummary || 'Analyze from description'}`,
+                `- Job Description: ${match.job.description.slice(0, 700)}`,
+                `- Instructions: Suggest targeted bullet-point improvements or apply difference commands directly to File #${activeResumeFile.fileIndex} without fabricating credentials.`,
             ].join('\n');
 
+            const queryParams = new URLSearchParams({
+                action: 'tailor_resume',
+                job_id: match.job.id,
+                resume_file_index: activeResumeFile.fileIndex,
+            });
+
+            const spokenPrompt = `Can you help tailor my resume (${getFileBaseName(activeResumeFile.path)}) for the ${match.job.title} role at ${match.job.organization}?`;
+
             setActiveModal(null);
-            await dispatchRecruiterPrompt(prompt);
+            await dispatchRecruiterPrompt(
+                spokenPrompt,
+                apiBriefing,
+                queryParams.toString(),
+                match.job.source,
+            );
             await handleAnalyzeSingleJob(match.job, false);
         },
         [activeResumeFile, addToast, dispatchRecruiterPrompt, handleAnalyzeSingleJob],
@@ -1318,34 +1375,45 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 ? `[File #${activeResumeFile.fileIndex}] (${activeResumeFile.path})`
                 : 'my background and our conversation';
 
-            let prompt = '';
+            let apiBriefing = '';
+            let spokenPrompt = '';
+
             if (mockFocusMode === 'job_specific' && targetJobMatch) {
-                prompt = [
-                    `*[🎤 Mock Interview Battle — Job: ${targetJobMatch.job.title} @ ${targetJobMatch.job.organization}]*`,
-                    `Act as my interviewer and personal recruiter for **${targetJobMatch.job.title}** at **${targetJobMatch.job.organization}** (${targetJobMatch.job.location} • ${targetJobMatch.job.workArrangement} • ${targetJobMatch.job.tenureType} • ${targetJobMatch.job.scheduleType} • ${formatSeniorityBadge(targetJobMatch.job.seniorityLevel)} • ${formatWorkExperienceBadge(targetJobMatch.job.experienceYears, targetJobMatch.job.experienceMonths)}).`,
-                    `- **Candidate Resume**: ${resumeRef}`,
-                    `- **Overlapping Competencies**: ${targetJobMatch.allMatchedLabels.join(', ') || topOverlapNames}`,
-                    `- **Gap / Stretch Competencies**: ${targetJobMatch.allMissingLabels.join(', ') || topGapNames}`,
-                    `- **Job Description**: ${targetJobMatch.job.description.slice(0, 650)}`,
-                    `Conduct a ${mockQuestionCount}-question mock interview with me one question at a time. Start with Question 1 right now, wait for my response, and critique my answer after each turn!`,
+                apiBriefing = [
+                    `[Mock Interview Context — Job-Specific Mode: ${targetJobMatch.job.title} @ ${targetJobMatch.job.organization}]`,
+                    `- Candidate Resume: ${resumeRef}`,
+                    `- Classification: ${targetJobMatch.job.location} • ${targetJobMatch.job.workArrangement} • ${targetJobMatch.job.tenureType} • ${targetJobMatch.job.scheduleType} • ${formatSeniorityBadge(targetJobMatch.job.seniorityLevel)} • ${formatWorkExperienceBadge(targetJobMatch.job.experienceYears, targetJobMatch.job.experienceMonths)}`,
+                    `- Overlapping Competencies: ${targetJobMatch.allMatchedLabels.join(', ') || topOverlapNames}`,
+                    `- Gap / Stretch Competencies: ${targetJobMatch.allMissingLabels.join(', ') || topGapNames}`,
+                    `- Job Description: ${targetJobMatch.job.description.slice(0, 650)}`,
+                    `- Protocol: Conduct a ${mockQuestionCount}-question mock interview one question at a time, starting with Question 1 now, and critique each answer.`,
                 ].join('\n');
+                spokenPrompt = `Let's start a ${mockQuestionCount}-question mock interview for the ${targetJobMatch.job.title} role at ${targetJobMatch.job.organization}!`;
             } else if (mockFocusMode === 'gap_defense') {
-                prompt = [
-                    `*[🎤 Mock Interview Battle — Competency Gap Defense Mode]*`,
-                    `Based on my resume (${resumeRef}) and the jobs I'm targeting, my strongest overlapping competencies are **${topOverlapNames}**, while the most common missing competencies in job descriptions are **${topGapNames}**.`,
-                    `Conduct a ${mockQuestionCount}-question mock interview where you challenge me on how I would handle or quickly ramp up on **${topGapNames}** by leveraging my existing experience in **${topOverlapNames}**. Ask Question 1 now!`,
+                apiBriefing = [
+                    `[Mock Interview Context — Competency Gap Defense Mode]`,
+                    `- Candidate Resume: ${resumeRef}`,
+                    `- Strongest Overlapping Competencies: ${topOverlapNames}`,
+                    `- Most Common Missing Competencies: ${topGapNames}`,
+                    `- Protocol: Conduct a ${mockQuestionCount}-question mock interview challenging how the candidate will ramp up on (${topGapNames}) using their experience in (${topOverlapNames}). Ask Question 1 now.`,
                 ].join('\n');
+                spokenPrompt = `Let's run a ${mockQuestionCount}-question Gap Defense mock interview—hit me with Question 1!`;
             } else if (mockFocusMode === 'behavioral_star') {
-                prompt = [
-                    `*[🎤 Mock Interview Battle — Behavioral, Soft Skills & Architecture STAR Mode]*`,
-                    `Based on my resume (${resumeRef}) and core competencies (**${topOverlapNames}**), conduct a ${mockQuestionCount}-question behavioral, leadership, and architectural deep-dive interview using the STAR method (Situation, Task, Action, Result). Ask Question 1 now!`,
+                apiBriefing = [
+                    `[Mock Interview Context — Behavioral, Soft Skills & Architecture STAR Mode]`,
+                    `- Candidate Resume: ${resumeRef}`,
+                    `- Core Competencies: ${topOverlapNames}`,
+                    `- Protocol: Conduct a ${mockQuestionCount}-question behavioral, leadership, and architectural deep-dive interview using the STAR method (Situation, Task, Action, Result) one question at a time. Ask Question 1 now.`,
                 ].join('\n');
+                spokenPrompt = `Let's do a ${mockQuestionCount}-question STAR behavioral and architecture mock interview—ask Question 1!`;
             } else {
-                prompt = [
-                    `*[🎤 Mock Interview Battle — Top Overlapping Competencies]*`,
-                    `Based on my resume (${resumeRef}) and analyzed job listings, the most common overlapping competencies are: **${topOverlapNames}**.`,
-                    `Act as my personal recruiter and technical interviewer. Conduct a ${mockQuestionCount}-question mock interview focused specifically on **${topOverlapNames}** one question at a time. Ask Question 1 now!`,
+                apiBriefing = [
+                    `[Mock Interview Context — Top Overlapping Competencies Mode]`,
+                    `- Candidate Resume: ${resumeRef}`,
+                    `- Target Overlapping Competencies: ${topOverlapNames}`,
+                    `- Protocol: Conduct a ${mockQuestionCount}-question technical & recruiter mock interview focused on (${topOverlapNames}) one question at a time. Ask Question 1 now.`,
                 ].join('\n');
+                spokenPrompt = `Let's start a ${mockQuestionCount}-question mock interview on my top overlapping competencies!`;
             }
 
             if (targetJobMatch && campaign) {
@@ -1363,8 +1431,25 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 persistCampaign({ ...campaign, jobs: updatedJobs });
             }
 
+            const queryParams = new URLSearchParams({
+                action: 'mock_interview',
+                mode: mockFocusMode,
+                questions: String(mockQuestionCount),
+            });
+            if (targetJobMatch) {
+                queryParams.set('job_id', targetJobMatch.job.id);
+            }
+            if (activeResumeFile) {
+                queryParams.set('resume_file_index', activeResumeFile.fileIndex);
+            }
+
             setActiveModal(null);
-            await dispatchRecruiterPrompt(prompt);
+            await dispatchRecruiterPrompt(
+                spokenPrompt,
+                apiBriefing,
+                queryParams.toString(),
+                targetJobMatch?.job.source,
+            );
             if (targetJobMatch) {
                 await handleAnalyzeSingleJob(targetJobMatch.job, false);
             }
@@ -1386,7 +1471,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const handleApplyToJob = useCallback(
         (match: ComputedJobMatch) => {
             if (match.job.applyUrl) {
-                window.open(match.job.applyUrl, '_blank', 'noopener,noreferrer');
+                void openExternalJobUrl(match.job.applyUrl);
             }
             handleMoveJobToTab(match.job.id, 'applied');
             addToast(`Marked "${match.job.title}" at ${match.job.organization} as Applied!`, 'success');
@@ -1399,7 +1484,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const originData = useChatStore.getState().interactionData ?? interactionData;
         if (!campaign || !originData) return;
         const originSessionId = originData.id;
-
         scoutAbortRef.current?.abort();
         const controller = new AbortController();
         scoutAbortRef.current = controller;
@@ -1425,7 +1509,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             });
             if (controller.signal.aborted) return;
 
-            const { jobs: fetchedJobs, usedProviders, warnings } = await searchJobsFromApis({
+            const { jobs: fetchedJobs, usedProviders, warnings, providerQueries } = await searchJobsFromApis({
                 query: derived.query,
                 location: derived.location,
                 countryCode: derived.countryCode,
@@ -1455,6 +1539,54 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 j => !existingIds.has(j.id) && !existingFingerprints.has(getJobFingerprint(j)),
             );
 
+            const fallbackQueryStr = new URLSearchParams({
+                query: derived.query,
+                ...(derived.location ? { location: derived.location } : {}),
+                ...(derived.countryCode ? { country: derived.countryCode } : {}),
+            }).toString();
+
+            let workingData: InteractionData = latestData;
+            if (dedupedNew.length > 0) {
+                const protag =
+                    protagonistChar ||
+                    workingData.participants.find(p => workingData.protagonistIds?.includes(p.id)) ||
+                    workingData.participants[0];
+
+                if (protag) {
+                    const protagTimelineId = getMaxCharacterTimelineId(workingData, protag.id);
+                    const locId = getCurrentLocationId(workingData, protag, protagTimelineId) || 'global';
+                    let seqTimestamp = Date.now();
+
+                    const newJSearchJobs = dedupedNew.filter(j => j.source === 'JSearch');
+                    if (newJSearchJobs.length > 0) {
+                        const jsearchApiMsg = createJobApiMessage({
+                            character: protag,
+                            timelineId: protagTimelineId,
+                            organization: 'OpenWeb Ninja',
+                            api: 'JSearch',
+                            query: providerQueries.JSearch || fallbackQueryStr,
+                            text: formatScoutedJobsApiResultSummary('JSearch', newJSearchJobs),
+                            timestamp: seqTimestamp++,
+                        });
+                        workingData = addMessageToInteractionData(workingData, jsearchApiMsg, locId);
+                    }
+
+                    const newGoogleJobs = dedupedNew.filter(j => j.source === 'Google Jobs');
+                    if (newGoogleJobs.length > 0) {
+                        const serpApiMsg = createJobApiMessage({
+                            character: protag,
+                            timelineId: protagTimelineId,
+                            organization: 'SerpApi',
+                            api: 'Google Jobs',
+                            query: providerQueries['Google Jobs'] || fallbackQueryStr,
+                            text: formatScoutedJobsApiResultSummary('Google Jobs', newGoogleJobs),
+                            timestamp: seqTimestamp++,
+                        });
+                        workingData = addMessageToInteractionData(workingData, serpApiMsg, locId);
+                    }
+                }
+            }
+
             const nextCampaign: PersistedJobCampaignData = {
                 ...latestCampaign,
                 campaignTitle: derived.query.trim() || latestCampaign.campaignTitle,
@@ -1469,7 +1601,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 jobs: dedupedNew.length > 0 ? [...dedupedNew, ...latestCampaign.jobs] : latestCampaign.jobs,
                 updatedAt: Date.now(),
             };
-            persistCampaign(nextCampaign, latestData, originSessionId);
+
+            persistCampaign(nextCampaign, workingData, originSessionId);
 
             if (fetchedJobs.length === 0) {
                 if (warnings.length === 0) {
@@ -1535,6 +1668,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const cleanCompCurrency = customCompensationCurrency.trim() || undefined;
         const cleanWorkMetric = normalizeWorkMetric(customWorkMetric) || customWorkMetric.trim() || undefined;
         const cleanWorkAmount = customWorkAmount.trim() || (cleanWorkMetric ? '1' : undefined);
+        const cleanApplyUrl =
+            sanitizeExternalJobUrl(customApplyUrl) ||
+            `https://www.google.com/search?q=${encodeURIComponent(`${customTitle} ${customOrganization} careers`)}`;
+        const cleanOrganizationUrl = sanitizeExternalJobUrl(customOrganizationUrl);
 
         const newJob: JobItem = {
             id: `custom-${uuidv4()}`,
@@ -1552,9 +1689,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             workAmount: cleanWorkAmount,
             workMetric: cleanWorkMetric,
             postedAt: 'Custom Job',
-            applyUrl:
-                customApplyUrl.trim() ||
-                `https://www.google.com/search?q=${encodeURIComponent(`${customTitle} ${customOrganization} careers`)}`,
+            applyUrl: cleanApplyUrl,
+            ...(cleanOrganizationUrl ? { organizationUrl: cleanOrganizationUrl } : {}),
             description: descText,
             organizationInfo: customOrganizationInfo.trim() || undefined,
             source: 'Manual',
@@ -1582,6 +1718,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         setCustomWorkAmount('');
         setCustomWorkMetric('');
         setCustomApplyUrl('');
+        setCustomOrganizationUrl('');
         setCustomDescription('');
         setCustomOrganizationInfo('');
         setCustomBackgroundChecks(createDefaultBackgroundChecks());
@@ -1604,6 +1741,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         customWorkAmount,
         customWorkMetric,
         customApplyUrl,
+        customOrganizationUrl,
         customDescription,
         customOrganizationInfo,
         customBackgroundChecks,
@@ -2006,7 +2144,19 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             <span className="jb-job-title">{job.title}</span>
                                         </div>
                                         <div className="jb-job-meta-row">
-                                            <span className="jb-job-organization-tag">🏛️ {job.organization}</span>
+                                            {job.organizationUrl ? (
+                                                <button
+                                                    type="button"
+                                                    className="jb-job-organization-tag"
+                                                    style={{ cursor: 'pointer' }}
+                                                    onClick={e => handleOpenExternalLink(e, job.organizationUrl)}
+                                                    title={`Open ${job.organization} website: ${job.organizationUrl}`}
+                                                >
+                                                    🏛️ {job.organization} ↗
+                                                </button>
+                                            ) : (
+                                                <span className="jb-job-organization-tag">🏛️ {job.organization}</span>
+                                            )}
                                             <span className="jb-job-loc-tag">📍 {job.location}</span>
                                             <span className="jb-job-arrangement-tag">{formatWorkArrangementBadge(job.workArrangement)}</span>
                                             <span className="jb-job-tenure-tag">{formatTenureBadge(job.tenureType)}</span>
@@ -2014,6 +2164,17 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             <span className="jb-job-arrangement-tag">{formatSeniorityBadge(job.seniorityLevel)}</span>
                                             <span className="jb-job-tenure-tag">{formatWorkExperienceBadge(job.experienceYears, job.experienceMonths)}</span>
                                             {compBadge && <span className="jb-job-salary-tag">💰 {compBadge}</span>}
+                                            {job.applyUrl && (
+                                                <button
+                                                    type="button"
+                                                    className="jb-job-loc-tag"
+                                                    style={{ cursor: 'pointer' }}
+                                                    onClick={e => handleOpenExternalLink(e, job.applyUrl)}
+                                                    title={`Open job listing in browser: ${job.applyUrl}`}
+                                                >
+                                                    🔗 {job.source === 'Manual' || job.source === 'Demo' ? 'Listing' : job.source} ↗
+                                                </button>
+                                            )}
                                             {confirmedYesCheckCount > 0 && (
                                                 <span className="jb-job-mock-tag" title="Present Background Checks required for this job">
                                                     ⚖️ {confirmedYesCheckCount} Check{confirmedYesCheckCount > 1 ? 's' : ''}
@@ -2230,7 +2391,38 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     <span className="jb-status-label">
                                         Job Status: <strong>{formatJobStatusBadge(selectedJobMatch.job.status)}</strong>
                                     </span>
-                                    <div className="jb-status-pills">
+                                    <div className="jb-status-pills" style={{ flexWrap: 'wrap' }}>
+                                        {selectedJobMatch.job.applyUrl && (
+                                            <button
+                                                type="button"
+                                                className="jb-status-pill"
+                                                onClick={e => handleOpenExternalLink(e, selectedJobMatch.job.applyUrl)}
+                                                title={`Open job listing in default browser: ${selectedJobMatch.job.applyUrl}`}
+                                            >
+                                                🔗 Open Listing ↗
+                                            </button>
+                                        )}
+                                        {selectedJobMatch.job.organizationUrl && (
+                                            <button
+                                                type="button"
+                                                className="jb-status-pill"
+                                                onClick={e => handleOpenExternalLink(e, selectedJobMatch.job.organizationUrl)}
+                                                title={`Open ${selectedJobMatch.job.organization} website: ${selectedJobMatch.job.organizationUrl}`}
+                                            >
+                                                🌐 Website ↗
+                                            </button>
+                                        )}
+                                        {selectedJobMatch.job.googleJobsUrl &&
+                                            selectedJobMatch.job.googleJobsUrl !== selectedJobMatch.job.applyUrl && (
+                                                <button
+                                                    type="button"
+                                                    className="jb-status-pill"
+                                                    onClick={e => handleOpenExternalLink(e, selectedJobMatch.job.googleJobsUrl)}
+                                                    title={`View on Google Jobs: ${selectedJobMatch.job.googleJobsUrl}`}
+                                                >
+                                                    🔎 Google Jobs ↗
+                                                </button>
+                                            )}
                                         <button
                                             type="button"
                                             className="jb-status-pill"
@@ -2250,6 +2442,28 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </button>
                                     </div>
                                 </div>
+
+                                {selectedJobMatch.job.applyOptions && selectedJobMatch.job.applyOptions.length > 0 && (
+                                    <div className="jb-briefing-card">
+                                        <span className="jb-section-title">
+                                            🔗 Application Portals ({selectedJobMatch.job.applyOptions.length})
+                                        </span>
+                                        <div className="jb-chip-cloud">
+                                            {selectedJobMatch.job.applyOptions.map(opt => (
+                                                <button
+                                                    key={opt.url}
+                                                    type="button"
+                                                    className="jb-status-pill"
+                                                    onClick={e => handleOpenExternalLink(e, opt.url)}
+                                                    title={opt.url}
+                                                >
+                                                    🔗 {opt.label}{opt.isDirect ? ' (Direct)' : ''} ↗
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
                                 <div className="jb-briefing-grid">
                                     <div className="jb-briefing-card">
                                         <span className="jb-section-title">
@@ -2264,6 +2478,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         {renderCategorizedCompetencyBlocks(selectedJobMatch.missingCompetencies, 'missing')}
                                     </div>
                                 </div>
+
                                 <div className="jb-briefing-card">
                                     <span className="jb-section-title">🛡️ Background Check Intelligence</span>
                                     <div className="jb-bg-check-grid">
@@ -2283,6 +2498,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         })}
                                     </div>
                                 </div>
+
                                 {compiledActiveRecruiterVerdict && (
                                     <div className="jb-recruiter-note-box">
                                         <span className="jb-section-title">💬 {activeRecruiter?.name || 'AI Recruiter'}&apos;s Verdict</span>
@@ -2291,6 +2507,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </div>
                                     </div>
                                 )}
+
                                 {otherCharacterVerdictsForSelectedJob.map(entry => (
                                     <div key={entry.characterId} className="jb-recruiter-note-box">
                                         <span className="jb-section-title">💬 {entry.characterName}&apos;s Verdict</span>
@@ -2299,12 +2516,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </div>
                                     </div>
                                 ))}
+
                                 {selectedJobMatch.job.organizationInfo && (
                                     <div className="jb-briefing-section">
                                         <span className="jb-section-title">🏛️ Organization Intelligence</span>
                                         <div className="jb-description-box">{selectedJobMatch.job.organizationInfo}</div>
                                     </div>
                                 )}
+
                                 <div className="jb-briefing-section">
                                     <span className="jb-section-title">📋 Job Description</span>
                                     <div className="jb-description-box">{selectedJobMatch.job.description}</div>
@@ -2384,6 +2603,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             <label className="editor-label">Application URL</label>
                                             <input type="text" className="editor-input" value={customApplyUrl} onChange={e => setCustomApplyUrl(e.target.value)} placeholder="https://..." />
                                         </div>
+                                    </div>
+                                    <div className="editor-row-full">
+                                        <label className="editor-label">Organization Website URL (Optional)</label>
+                                        <input type="text" className="editor-input" value={customOrganizationUrl} onChange={e => setCustomOrganizationUrl(e.target.value)} placeholder="https://company.com" />
                                     </div>
                                     <div className="editor-row">
                                         <div>
@@ -2630,9 +2853,24 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 addToast('Save or select a resume first!', 'info');
                                                 return;
                                             }
+                                            const campaignRef = campaignFileEntry
+                                                ? `[File #${campaignFileEntry.fileIndex}] (${JOB_CAMPAIGN_STORAGE_PATH})`
+                                                : JOB_CAMPAIGN_STORAGE_PATH;
+                                            const apiBriefing = [
+                                                `[Resume Critique Context]`,
+                                                `- Equipped Resume: [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path})`,
+                                                `- Job Campaign File: ${campaignRef}`,
+                                                `- Instructions: Critique the candidate's resume across all 12 competency pillars (strengths, weak spots, bullet-point improvements) and highlight which scouted jobs in ${campaignRef} they should prioritize.`,
+                                            ].join('\n');
+                                            const queryParams = new URLSearchParams({
+                                                action: 'critique_resume',
+                                                resume_file_index: activeResumeFile.fileIndex,
+                                            });
                                             setActiveModal(null);
                                             await dispatchRecruiterPrompt(
-                                                `Please review my resume in [File #${activeResumeFile.fileIndex}] (${activeResumeFile.path}) across all 12 competency pillars and critique its strengths, weak spots, and which of our scouted jobs in ${JOB_CAMPAIGN_STORAGE_PATH} I should prioritize!`,
+                                                `Could you review my resume (${getFileBaseName(activeResumeFile.path)}) and let me know its strengths, weak spots, and which jobs on my board I should prioritize?`,
+                                                apiBriefing,
+                                                queryParams.toString(),
                                             );
                                         }}
                                     >
@@ -2815,6 +3053,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </button>
                                     ))}
                                 </div>
+
                                 {mockFocusMode === 'job_specific' && (
                                     <div className="jb-briefing-section" style={{ marginTop: '12px' }}>
                                         <label className="editor-label">Target Job:</label>
@@ -2831,6 +3070,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </select>
                                     </div>
                                 )}
+
                                 <div className="jb-briefing-section" style={{ marginTop: '12px' }}>
                                     <label className="editor-label">Number of Interview Questions ({mockQuestionCount})</label>
                                     <div className="jb-status-pills">
@@ -2846,6 +3086,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         ))}
                                     </div>
                                 </div>
+
                                 <div className="jb-briefing-card" style={{ marginTop: '12px' }}>
                                     <span className="jb-section-title">🎯 Overlapping Focus Stack for This Session</span>
                                     <div className="jb-chip-cloud">

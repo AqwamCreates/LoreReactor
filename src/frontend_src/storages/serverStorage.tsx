@@ -1,4 +1,5 @@
 // src/frontend_src/storages/serverStorage.tsx
+
 import { v4 as uuidv4 } from 'uuid';
 import type {
   StopPattern, RawStopPattern, TokenSampler, RawTokenSampler, Context, RawContext, LanguageModel, RawLanguageModel,
@@ -27,6 +28,7 @@ import type {
   ApplicationProgrammingInterfaceKeyContainer, RawApplicationProgrammingInterfaceKeyContainer,
   tool,
   HistoryMessage,
+  RawBaseMessage,
   RawHistoryMessage,
   tristateInteger,
   cacheConfigurationType,
@@ -58,11 +60,13 @@ import {
 import { defaultActions, defaultCharacterTools, defaultInputStrategy, defaultCharacter, defaultNarrateTexts } from '../dictionaries/defaults';
 import { createDemoData, type DemoDataBundle } from '../dictionaries/demoData';
 import type { FMSerialized } from '../libraries/factorizationMachine';
+
 export { inferMimeTypeFromPath, inferExtensionFromMimeType };
 
 // =============================================================================
 // DEMO DATA FALLBACK (In-Memory until Edited)
 // =============================================================================
+
 let _demoData: DemoDataBundle | null = null;
 const deletedDemoIds = new Set<string>();
 
@@ -76,6 +80,7 @@ function getDemoData(): DemoDataBundle {
 // =============================================================================
 // CONFIGURATION & CONSTANTS
 // =============================================================================
+
 const MANIFEST_FILE = 'manifest.json';
 const BATCH_SIZE = 10;
 const BATCH_DELAY_MS = 10;
@@ -149,6 +154,7 @@ const MODEL_USAGE_DATA_PATH = '/user_data/model_usage_data.json';
 // =============================================================================
 // DEFAULTS
 // =============================================================================
+
 const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Partial<Record<textType, string>> = {
   normal: '',
   quote: '',
@@ -171,6 +177,7 @@ const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Partial<Record<textType, string>> = {
 // =============================================================================
 // SERVER AVAILABILITY & HTTP HELPERS
 // =============================================================================
+
 let _serverAvailable: boolean | null = null;
 const browserMediaUrlCache = new Map<string, string>();
 let browserMediaCacheHydrated = false;
@@ -350,6 +357,7 @@ async function upload(
 // =============================================================================
 // MANIFEST MANAGEMENT (With Per-Entity Concurrency Lock)
 // =============================================================================
+
 const manifestLocks = new Map<EntityKey, Promise<void>>();
 
 async function withManifestLock<T>(entityKey: EntityKey, fn: () => Promise<T>): Promise<T> {
@@ -384,7 +392,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
         await putJson(manifestUrl, ids);
       }
       return ids;
-2    }
+    }
     const files = await fetchJson<string[]>(folderPath);
     if (files && Array.isArray(files)) {
       const ids = files
@@ -421,6 +429,7 @@ async function updateManifest(entityKey: EntityKey, id: string, action: 'add' | 
 // =============================================================================
 // BATCH LOADING UTILITY
 // =============================================================================
+
 async function loadInBatches<T>(ids: string[], loader: (id: string) => Promise<T | null>): Promise<(T | null)[]> {
   const results: (T | null)[] = [];
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
@@ -437,6 +446,7 @@ async function loadInBatches<T>(ids: string[], loader: (id: string) => Promise<T
 // =============================================================================
 // FILE UTILITIES
 // =============================================================================
+
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -479,6 +489,7 @@ export async function urlToFile(url: string, filename: string): Promise<File | n
 // =============================================================================
 // GENERIC HYDRATION UTILITY
 // =============================================================================
+
 function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
   raw: R,
   id: string,
@@ -493,6 +504,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
     firstCreatedTimestamp: raw.firstCreatedTimestamp || now,
     lastUpdatedTimestamp: raw.lastUpdatedTimestamp || now,
   } as unknown as T;
+
   if (transforms) {
     for (const [key, fn] of Object.entries(transforms)) {
       if (fn) (base as any)[key] = fn(raw, id);
@@ -504,6 +516,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
 // =============================================================================
 // GENERIC REPOSITORY FACTORY
 // =============================================================================
+
 interface RepositoryConfig<T, R> {
   entityKey: EntityKey;
   hydrate: (raw: R, id: string) => T | Promise<T>;
@@ -584,6 +597,7 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
 // =============================================================================
 // CHARACTER REPOSITORY
 // =============================================================================
+
 function createDeletedCharacterStub(id: string): Character {
   const deletedCharacter: Character = structuredClone(defaultCharacter);
   deletedCharacter.id = id;
@@ -601,15 +615,18 @@ const characterRepo = createRepository<Character, RawCharacter>({
       const loaded = await loadRawTokenSampler(lmTokenSamplerId);
       if (loaded) languageModelTokenSampler = loaded;
     }
+
     const ttsTokenSamplerId = raw.textToSpeechModelTokenSamplerId;
     let textToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
     if (ttsTokenSamplerId) {
       const loaded = await loadRawTokenSampler(ttsTokenSamplerId);
       if (loaded) textToSpeechModelTokenSampler = loaded;
     }
+
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.dialogueRetrievalConfigurationId) {
       dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId)) ?? undefined;
@@ -626,9 +643,11 @@ const characterRepo = createRepository<Character, RawCharacter>({
     if (raw.memoryRetrievalConfigurationId) {
       memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId)) ?? undefined;
     }
+
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
     const voices: Voice[] | undefined = Array.isArray(raw.voices) ? raw.voices : undefined;
+
     return hydrateEntity<Character, RawCharacter>(raw, id, {
       name: 'Unknown Character',
       images: {},
@@ -716,6 +735,7 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
   const memories = await hydrateMemories(rawCharacter.memories);
   const images: Record<string, string> = rawCharacter.images ?? {};
   const voices: Voice[] | undefined = Array.isArray(rawCharacter.voices) ? rawCharacter.voices : undefined;
+
   return hydrateEntity<Character, RawCharacter>(rawCharacter, id, {
     name: 'Unknown Character',
     images: {},
@@ -766,6 +786,7 @@ export async function loadAllCharacterShells(): Promise<Character[]> {
 // =============================================================================
 // MULTIPLAYER CHARACTER REPOSITORY (Isolated from Host Library)
 // =============================================================================
+
 const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
   entityKey: 'multiplayerCharacters',
   hydrate: async (raw, id) => {
@@ -775,15 +796,18 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
       const loaded = await loadRawTokenSampler(lmTokenSamplerId);
       if (loaded) languageModelTokenSampler = loaded;
     }
+
     const ttsTokenSamplerId = raw.textToSpeechModelTokenSamplerId;
     let textToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
     if (ttsTokenSamplerId) {
       const loaded = await loadRawTokenSampler(ttsTokenSamplerId);
       if (loaded) textToSpeechModelTokenSampler = loaded;
     }
+
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     let dialogueRetrievalConfiguration: RetrievalConfiguration | undefined = undefined;
     if (raw.dialogueRetrievalConfigurationId) {
       dialogueRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.dialogueRetrievalConfigurationId)) ?? undefined;
@@ -800,9 +824,11 @@ const multiplayerCharacterRepo = createRepository<Character, RawCharacter>({
     if (raw.memoryRetrievalConfigurationId) {
       memoryRetrievalConfiguration = (await loadRawRetrievalConfiguration(raw.memoryRetrievalConfigurationId)) ?? undefined;
     }
+
     const memories = await hydrateMemories(raw.memories);
     const images: Record<string, string> = raw.images ?? {};
     const voices: Voice[] | undefined = Array.isArray(raw.voices) ? raw.voices : undefined;
+
     return hydrateEntity<Character, RawCharacter>(raw, id, {
       name: 'Unknown Multiplayer Character',
       images: {},
@@ -879,6 +905,7 @@ export const deleteRawMultiplayerCharacter = multiplayerCharacterRepo.remove;
 // =============================================================================
 // CONTEXT REPOSITORY
 // =============================================================================
+
 const contextRepo = createRepository<Context, RawContext>({
   entityKey: 'contexts',
   getDemoItems: () => getDemoData().contexts,
@@ -907,6 +934,7 @@ export const deleteRawContext = contextRepo.remove;
 // =============================================================================
 // LOCATION REPOSITORY
 // =============================================================================
+
 const locationRepo = createRepository<Location, RawLocation>({
   entityKey: 'locations',
   getDemoItems: () => getDemoData().locations,
@@ -945,6 +973,7 @@ export const deleteRawLocation = locationRepo.remove;
 // =============================================================================
 // AUDIO TRACK REPOSITORY
 // =============================================================================
+
 const audioTrackRepo = createRepository<AudioTrack, RawAudioTrack>({
   entityKey: 'audioTracks',
   getDemoItems: () => getDemoData().audioTracks,
@@ -975,6 +1004,7 @@ export const deleteRawAudioTrack = audioTrackRepo.remove;
 // =============================================================================
 // TRANSPORT REPOSITORY
 // =============================================================================
+
 const transportRepo = createRepository<Transport, RawTransport>({
   entityKey: 'transports',
   getDemoItems: () => (getDemoData() as any).transports ?? [],
@@ -1001,6 +1031,7 @@ export const deleteRawTransport = transportRepo.remove;
 // =============================================================================
 // EVENT REPOSITORY
 // =============================================================================
+
 const eventRepo = createRepository<Event, RawEvent>({
   entityKey: 'events',
   getDemoItems: () => (getDemoData() as any).events ?? [],
@@ -1028,6 +1059,7 @@ export const deleteRawEvent = eventRepo.remove;
 // =============================================================================
 // WORLD REPOSITORY
 // =============================================================================
+
 const worldRepo = createRepository<World, World>({
   entityKey: 'worlds',
   getDemoItems: () => getDemoData().worlds,
@@ -1051,6 +1083,7 @@ export const deleteRawWorld = worldRepo.remove;
 // =============================================================================
 // PROMPT BLOCK REPOSITORY
 // =============================================================================
+
 const promptBlockRepo = createRepository<PromptBlock, RawPromptBlock>({
   entityKey: 'promptBlocks',
   getDemoItems: () => getDemoData().promptBlocks,
@@ -1076,6 +1109,7 @@ export const deleteRawPromptBlock = promptBlockRepo.remove;
 // =============================================================================
 // CHAT MESSAGE, LOCATION MESSAGE, TRANSPORT MESSAGE & FILE MESSAGE REPOSITORIES
 // =============================================================================
+
 export async function deleteRawMessage(id: string): Promise<void> {
   await deleteResource(`${PATHS.interactionMessages}/${id}.json`);
 }
@@ -1166,7 +1200,7 @@ export async function saveRawFileMessage(message: FileMessage, content?: string)
         ? new TextEncoder().encode(content).length
         : 0;
   const mimeType = message.mimeType || inferMimeTypeFromPath(message.path || '') || 'application/octet-stream';
-  
+
   await putJson(`${PATHS.fileMessages}/${id}.json`, {
     path: message.path,
     byteSize,
@@ -1174,7 +1208,7 @@ export async function saveRawFileMessage(message: FileMessage, content?: string)
     firstCreatedTimestamp: message.firstCreatedTimestamp || now,
     lastUpdatedTimestamp: now,
   });
-  
+
   if (content !== undefined) {
     await putJson(`${PATHS.files}/${id}.json`, { content });
   }
@@ -1195,6 +1229,7 @@ export async function loadRawFileContent(id: string): Promise<string | null> {
 // =============================================================================
 // INTERACTION DATA REPOSITORY
 // =============================================================================
+
 function interactionDataToRawShell(d: InteractionData): RawInteractionData {
   return {
     id: d.id,
@@ -1367,24 +1402,37 @@ export async function loadInteractionMessages(interactionData: InteractionData):
       interactionHistories[locationId] = new Array(messageIds.length);
       messageIds.forEach((messageId, index) => {
         allPromises.push((async () => {
-          const rawMessage = await fetchJson<RawHistoryMessage | (RawHistoryMessage & { messageType: 'tool' })>(
+          const rawMessage = await fetchJson<RawHistoryMessage | (RawBaseMessage & { messageType: 'tool'; text?: string })>(
             `${PATHS.interactionMessages}/${messageId}.json`
           );
           if (!rawMessage) {
             interactionHistories[locationId][index] = null as any;
             return;
           }
-          const character = charMap.get(rawMessage.characterId);
+
+          const character = rawMessage.characterId ? charMap.get(rawMessage.characterId) : undefined;
           const { characterId, characterAppearanceId, wakeReason, ...messageWithoutCharId } = rawMessage;
           const characterAppearance = characterAppearanceId
             ? (await resolveAppearanceCharacter(characterAppearanceId)) ?? undefined
             : undefined;
+
+          const resolvedCharacter =
+            !characterId && rawMessage.messageType === 'narration'
+              ? (null as unknown as Character)
+              : character ??
+                (characterId === defaultCharacter.id
+                  ? structuredClone(defaultCharacter)
+                  : createDeletedCharacterStub(characterId || 'unknown'));
+
           interactionHistories[locationId][index] = {
             id: messageId,
             ...messageWithoutCharId,
+            ...(rawMessage.messageType === 'applicationProgrammingInterface'
+              ? { query: rawMessage.query ?? '' }
+              : {}),
             ...(wakeReason !== undefined ? { wakeReason } : {}),
             ...(characterAppearance ? { characterAppearance } : {}),
-            character: character || createDeletedCharacterStub(characterId),
+            character: resolvedCharacter,
           } as HistoryMessage;
         })());
       });
@@ -1568,7 +1616,6 @@ export async function loadRawInteractionData(
     eventMap
   );
   if (!shell) return null;
-
   return loadInteractionMessages(shell);
 }
 
@@ -1578,7 +1625,6 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
   const ids = isEmpty
     ? getDemoData().interactionData.map(d => d.id).filter(id => !deletedDemoIds.has(id))
     : storedIds;
-
   if (ids.length === 0) return [];
 
   const results: (RawInteractionData | null)[] = [];
@@ -1615,19 +1661,20 @@ export async function loadAllRawInteractionDataShells(): Promise<RawInteractionD
 export async function saveRawInteractionData(interactionData: InteractionData): Promise<void> {
   deletedDemoIds.delete(interactionData.id);
   const now = Date.now();
-
   const allMessages = Object.values(interactionData.interactionHistories || {}).flat();
+
   const saveMessagePromises = allMessages.map(message => {
     const { id, character, characterAppearance, wakeReason, ...rawMsg } = message;
     const payload = {
       ...rawMsg,
-      characterId: character.id,
+      characterId: character?.id ?? '',
       ...(characterAppearance ? { characterAppearanceId: characterAppearance.id } : {}),
       ...(wakeReason !== undefined ? { wakeReason } : {}),
       lastUpdatedTimestamp: now,
     };
     return putJson(`${PATHS.interactionMessages}/${id}.json`, payload);
   });
+
   for (let i = 0; i < saveMessagePromises.length; i += BATCH_SIZE) {
     await Promise.all(saveMessagePromises.slice(i, i + BATCH_SIZE));
   }
@@ -1771,6 +1818,7 @@ export async function deleteRawInteractionData(id: string): Promise<void> {
 // =============================================================================
 // MEMORY REPOSITORY
 // =============================================================================
+
 const memoryRepo = createRepository<Memory, RawMemory>({
   entityKey: 'memories',
   hydrate: (raw, id) => {
@@ -1822,6 +1870,7 @@ async function serializeMemories(memories: Record<string, Memory[]> | undefined)
 // =============================================================================
 // LANGUAGE MODEL REPOSITORY
 // =============================================================================
+
 const modelRepo = createRepository<LanguageModel, RawLanguageModel>({
   entityKey: 'languageModels',
   hydrate: (raw, id) => hydrateEntity<LanguageModel, RawLanguageModel>(raw, id, {
@@ -1840,6 +1889,7 @@ export const deleteRawModel = modelRepo.remove;
 // =============================================================================
 // TEXT TO SPEECH MODEL REPOSITORY
 // =============================================================================
+
 const textToSpeechModelRepo = createRepository<TextToSpeechModel, RawTextToSpeechModel>({
   entityKey: 'textToSpeechModels',
   hydrate: (raw, id) => hydrateEntity<TextToSpeechModel, RawTextToSpeechModel>(raw, id, {
@@ -1857,6 +1907,7 @@ export const deleteRawTextToSpeechModel = textToSpeechModelRepo.remove;
 // =============================================================================
 // SPEECH TO TEXT MODEL REPOSITORY
 // =============================================================================
+
 const speechToTextModelRepo = createRepository<SpeechToTextModel, RawSpeechToTextModel>({
   entityKey: 'speechToTextModels',
   hydrate: (raw, id) => hydrateEntity<SpeechToTextModel, RawSpeechToTextModel>(raw, id, {
@@ -1874,6 +1925,7 @@ export const deleteRawSpeechToTextModel = speechToTextModelRepo.remove;
 // =============================================================================
 // IMAGE GENERATION MODEL REPOSITORY
 // =============================================================================
+
 const imageGenerationModelRepo = createRepository<ImageGenerationModel, RawImageGenerationModel>({
   entityKey: 'imageGenerationModels',
   hydrate: (raw, id) => hydrateEntity<ImageGenerationModel, RawImageGenerationModel>(raw, id, {
@@ -1891,6 +1943,7 @@ export const deleteRawImageGenerationModel = imageGenerationModelRepo.remove;
 // =============================================================================
 // VIDEO GENERATION MODEL REPOSITORY
 // =============================================================================
+
 const videoGenerationModelRepo = createRepository<VideoGenerationModel, RawVideoGenerationModel>({
   entityKey: 'videoGenerationModels',
   hydrate: (raw, id) => hydrateEntity<VideoGenerationModel, RawVideoGenerationModel>(raw, id, {
@@ -1908,6 +1961,7 @@ export const deleteRawVideoGenerationModel = videoGenerationModelRepo.remove;
 // =============================================================================
 // DECISION MODEL REPOSITORY
 // =============================================================================
+
 const decisionModelRepo = createRepository<DecisionModel, RawDecisionModel>({
   entityKey: 'decisionModels',
   hydrate: (raw, id) => hydrateEntity<DecisionModel, RawDecisionModel>(raw, id, {
@@ -1927,6 +1981,7 @@ export const deleteRawDecisionModel = decisionModelRepo.remove;
 // =============================================================================
 // TOKEN SAMPLER REPOSITORY
 // =============================================================================
+
 const tokenSamplerRepo = createRepository<TokenSampler, RawTokenSampler>({
   entityKey: 'tokenSamplers',
   getDemoItems: () => getDemoData().tokenSamplers,
@@ -1934,6 +1989,7 @@ const tokenSamplerRepo = createRepository<TokenSampler, RawTokenSampler>({
     const stopPatternIds = raw.stopPatternIds || [];
     const stopPatternsResults = await Promise.all(stopPatternIds.map(sid => loadRawStopPattern(sid)));
     const stopPatterns = stopPatternsResults.filter((p): p is StopPattern => p !== null);
+
     return hydrateEntity<TokenSampler, RawTokenSampler>(raw, id, {
       name: 'Unknown Token Sampler',
       parameters: {},
@@ -1961,6 +2017,7 @@ export const deleteRawTokenSampler = tokenSamplerRepo.remove;
 // =============================================================================
 // STOP PATTERN REPOSITORY
 // =============================================================================
+
 const stopPatternRepo = createRepository<StopPattern, RawStopPattern>({
   entityKey: 'stopPatterns',
   getDemoItems: () => getDemoData().stopPatterns,
@@ -1979,6 +2036,7 @@ export const deleteRawStopPattern = stopPatternRepo.remove;
 // =============================================================================
 // SUMMARIZER REPOSITORY
 // =============================================================================
+
 const summarizerRepo = createRepository<Summarizer, RawSummarizer>({
   entityKey: 'summarizers',
   getDemoItems: () => (getDemoData() as any).summarizers ?? [],
@@ -2000,6 +2058,7 @@ export const deleteRawSummarizer = summarizerRepo.remove;
 // =============================================================================
 // RETRIEVAL CONFIGURATION REPOSITORY
 // =============================================================================
+
 const retrievalConfigurationRepo = createRepository<RetrievalConfiguration, RawRetrievalConfiguration>({
   entityKey: 'retrievalConfigurations',
   getDemoItems: () => getDemoData().retrievalConfigurations,
@@ -2022,6 +2081,7 @@ export const deleteRawRetrievalConfiguration = retrievalConfigurationRepo.remove
 // =============================================================================
 // APPLICATION PROGRAMMING INTERFACE KEY CONTAINER REPOSITORY
 // =============================================================================
+
 const applicationProgrammingInterfaceKeyContainerRepo = createRepository<
   ApplicationProgrammingInterfaceKeyContainer,
   RawApplicationProgrammingInterfaceKeyContainer
@@ -2059,6 +2119,7 @@ export const deleteRawApplicationProgrammingInterfaceKeyContainer = applicationP
 // =============================================================================
 // LANGUAGE MODEL STRATEGY REPOSITORY
 // =============================================================================
+
 const languageModelStrategyRepo = createRepository<LanguageModelStrategy, RawLanguageModelStrategy>({
   entityKey: 'languageModelStrategies',
   hydrate: (raw, id) => hydrateEntity<LanguageModelStrategy, RawLanguageModelStrategy>(raw, id, {
@@ -2083,6 +2144,7 @@ export const deleteRawLanguageModelStrategy = languageModelStrategyRepo.remove;
 // =============================================================================
 // TEXT TO SPEECH MODEL STRATEGY REPOSITORY
 // =============================================================================
+
 const textToSpeechModelStrategyRepo = createRepository<TextToSpeechModelStrategy, RawTextToSpeechModelStrategy>({
   entityKey: 'textToSpeechModelStrategies',
   hydrate: (raw, id) => hydrateEntity<TextToSpeechModelStrategy, RawTextToSpeechModelStrategy>(raw, id, {
@@ -2104,6 +2166,7 @@ export const deleteRawTextToSpeechModelStrategy = textToSpeechModelStrategyRepo.
 // =============================================================================
 // SPEECH TO TEXT MODEL STRATEGY REPOSITORY
 // =============================================================================
+
 const speechToTextModelStrategyRepo = createRepository<SpeechToTextModelStrategy, RawSpeechToTextModelStrategy>({
   entityKey: 'speechToTextModelStrategies',
   hydrate: (raw, id) => hydrateEntity<SpeechToTextModelStrategy, RawSpeechToTextModelStrategy>(raw, id, {
@@ -2125,6 +2188,7 @@ export const deleteRawSpeechToTextModelStrategy = speechToTextModelStrategyRepo.
 // =============================================================================
 // IMAGE GENERATION MODEL STRATEGY REPOSITORY
 // =============================================================================
+
 const imageGenerationModelStrategyRepo = createRepository<ImageGenerationModelStrategy, RawImageGenerationModelStrategy>({
   entityKey: 'imageGenerationModelStrategies',
   hydrate: (raw, id) => hydrateEntity<ImageGenerationModelStrategy, RawImageGenerationModelStrategy>(raw, id, {
@@ -2146,6 +2210,7 @@ export const deleteRawImageGenerationModelStrategy = imageGenerationModelStrateg
 // =============================================================================
 // VIDEO GENERATION MODEL STRATEGY REPOSITORY
 // =============================================================================
+
 const videoGenerationModelStrategyRepo = createRepository<VideoGenerationModelStrategy, RawVideoGenerationModelStrategy>({
   entityKey: 'videoGenerationModelStrategies',
   hydrate: (raw, id) => hydrateEntity<VideoGenerationModelStrategy, RawVideoGenerationModelStrategy>(raw, id, {
@@ -2167,6 +2232,7 @@ export const deleteRawVideoGenerationModelStrategy = videoGenerationModelStrateg
 // =============================================================================
 // DECISION MODEL STRATEGY REPOSITORY
 // =============================================================================
+
 const decisionModelStrategyRepo = createRepository<DecisionModelStrategy, RawDecisionModelStrategy>({
   entityKey: 'decisionModelStrategies',
   hydrate: (raw, id) => hydrateEntity<DecisionModelStrategy, RawDecisionModelStrategy>(raw, id, {
@@ -2186,11 +2252,12 @@ export const loadRawDecisionModelStrategyManifest = decisionModelStrategyRepo.lo
 export const loadRawDecisionModelStrategy = decisionModelStrategyRepo.loadRaw;
 export const loadAllRawDecisionModelStrategies = decisionModelStrategyRepo.loadAll;
 export const saveRawDecisionModelStrategy = decisionModelStrategyRepo.save;
-export const deleteRawDecisionModelStrategy = decisionModelStrategyRepo.remove;
+export const deleteRawDecisionModelStrategy = decisionModelRepo.remove;
 
 // =============================================================================
 // PROFILE REPOSITORY
 // =============================================================================
+
 const profileRepo = createRepository<Profile, RawProfile>({
   entityKey: 'profiles',
   getDemoItems: () => getDemoData().profiles,
@@ -2198,11 +2265,12 @@ const profileRepo = createRepository<Profile, RawProfile>({
     const summarizerIds = raw.summarizerIds || [];
     const summarizersResults = await Promise.all(summarizerIds.map(sid => loadRawSummarizer(sid)));
     const summarizers = summarizersResults.filter((s): s is Summarizer => s !== null);
-    
+
     let characterLanguageModelTokenSampler: TokenSampler | undefined = undefined;
     let characterTextToSpeechModelTokenSampler: TokenSampler | undefined = undefined;
     let webpageSummarizationTokenSampler: TokenSampler | undefined = undefined;
     let interactionDataSummarizationTokenSampler: TokenSampler | undefined = undefined;
+
     if (raw.characterLanguageModelTokenSamplerId) {
       characterLanguageModelTokenSampler = (await loadRawTokenSampler(raw.characterLanguageModelTokenSamplerId)) ?? undefined;
     }
@@ -2219,6 +2287,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
     let characterStopPattern: StopPattern | undefined = undefined;
     let webpageSummarizationStopPattern: StopPattern | undefined = undefined;
     let interactionDataSummarizationStopPattern: StopPattern | undefined = undefined;
+
     if (raw.characterStopPatternId) {
       characterStopPattern = (await loadRawStopPattern(raw.characterStopPatternId)) ?? undefined;
     }
@@ -2353,6 +2422,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       characterMemoryRetrievalConfiguration,
       ...rest
     } = profile;
+
     return {
       ...rest,
       summarizerIds: (summarizers || []).map(s => s.id),
@@ -2381,6 +2451,7 @@ export const deleteRawProfile = profileRepo.remove;
 // =============================================================================
 // ACCOUNT REPOSITORY
 // =============================================================================
+
 const accountRepo = createRepository<Account, RawAccount>({
   entityKey: 'accounts',
   hydrate: (raw, id) => hydrateEntity<Account, RawAccount>(raw, id, {
@@ -2401,6 +2472,7 @@ export const deleteRawAccount = accountRepo.remove;
 // =============================================================================
 // MULTIPLAYER DATA REPOSITORY
 // =============================================================================
+
 const multiplayerDataRepo = createRepository<MultiplayerData, RawMultiplayerData>({
   entityKey: 'multiplayerData',
   hydrate: (raw, id) => hydrateEntity<MultiplayerData, RawMultiplayerData>(raw, id, {
@@ -2426,6 +2498,7 @@ export const deleteRawMultiplayerData = multiplayerDataRepo.remove;
 // =============================================================================
 // ENTITY FOLDER REPOSITORY (UNIFIED)
 // =============================================================================
+
 const entityFolderRepo = createRepository<EntityFolder, RawEntityFolder>({
   entityKey: 'entityFolders',
   hydrate: (raw, id) => hydrateEntity<EntityFolder, RawEntityFolder>(raw, id, {
@@ -2444,6 +2517,7 @@ export const deleteRawEntityFolder = entityFolderRepo.remove;
 // =============================================================================
 // WEBPAGE REPOSITORY
 // =============================================================================
+
 const webpageRepo = createRepository<Webpage, RawWebpage>({
   entityKey: 'webpages',
   hydrate: (raw, id) => hydrateEntity<Webpage, RawWebpage>(raw, id, {
@@ -2467,6 +2541,7 @@ export async function findWebpageByUrl(url: string): Promise<Webpage | null> {
 // =============================================================================
 // SINGLETON REPOSITORIES
 // =============================================================================
+
 export async function loadInterjectableActions(): Promise<InterjectableActions> {
   const actions = await fetchJson<InterjectableActions>(ACTIONS_PATH);
   return actions && Object.keys(actions).length > 0 ? actions : defaultActions;
@@ -2479,6 +2554,7 @@ export async function saveInterjectableActions(actions: InterjectableActions): P
 export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
   const raw = await fetchJson<RawModelUsageData>(MODEL_USAGE_DATA_PATH);
   if (!raw) return null;
+
   try {
     const languageModelStrategy = raw.languageModelStrategyId
       ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
@@ -2792,12 +2868,14 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
     firstCreatedTimestamp: data.firstCreatedTimestamp,
     lastUpdatedTimestamp: Date.now(),
   };
+
   await putJson(MODEL_USAGE_DATA_PATH, payload);
 }
 
 // =============================================================================
 // IMAGE & VOICE HELPERS
 // =============================================================================
+
 export function getCharacterImageUrl(characterId: string, characterExpression: string): string | null {
   return getURL('characterImages', characterId, characterExpression);
 }
@@ -2982,6 +3060,7 @@ export async function clonePromptBlockImage(sourcePromptBlockId: string, targetP
 }
 
 // --- Scene Files ---
+
 export function getSceneFileUrl(fileName: string): string {
   return getURL('sceneFiles', fileName) || '';
 }
@@ -2995,6 +3074,7 @@ export async function deleteSceneFile(fileName: string): Promise<void> {
 }
 
 // --- Isolated Multiplayer Character Assets ---
+
 export function getMultiplayerCharacterImageUrl(characterId: string, characterExpression?: string): string | null {
   return getURL('multiplayerCharacterImages', characterId, characterExpression || 'neutral');
 }
@@ -3058,19 +3138,24 @@ export async function deleteRawFactorizationMachine(name: string): Promise<void>
 // =============================================================================
 // IN-MEMORY CACHE & DEBOUNCED SAVE QUEUE
 // =============================================================================
+
 class PreferencesCache {
   private cache = new Map<string, unknown>();
+
   get<T>(key: string): T | null {
     const entry = this.cache.get(key);
     if (entry === undefined) return null;
     return entry as T;
   }
+
   set<T>(key: string, data: T): void {
     this.cache.set(key, data);
   }
+
   delete(key: string): void {
     this.cache.delete(key);
   }
+
   clear(): void {
     this.cache.clear();
   }
@@ -3090,6 +3175,7 @@ class SaveQueue {
     if (existing?.timer) {
       clearTimeout(existing.timer);
     }
+
     const timer = setTimeout(async () => {
       const pending = this.pendingSaves.get(key);
       if (pending) {
@@ -3101,6 +3187,7 @@ class SaveQueue {
         }
       }
     }, this.DEBOUNCE_MS);
+
     this.pendingSaves.set(key, { data, timer, saveFn });
   }
 
@@ -3137,6 +3224,7 @@ const saveQueue = new SaveQueue();
 // =============================================================================
 // PREFERENCES API HELPERS (Unified with Browser/IndexedDB Fallback)
 // =============================================================================
+
 async function fetchPreferences<T>(endpoint: string): Promise<T | null> {
   return await fetchJson<T>(`/user_data/${endpoint}.json`);
 }
@@ -3152,11 +3240,13 @@ async function deletePreferences(endpoint: string): Promise<void> {
 // =============================================================================
 // SESSION PREFERENCES STORAGE (merges partial updates)
 // =============================================================================
+
 const SESSION_KEY = 'session_data';
 
 export async function loadRawSessionData(): Promise<SessionData> {
   const cached = preferencesCache.get<SessionData>(SESSION_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<SessionData>(SESSION_KEY);
   if (data) {
     preferencesCache.set(SESSION_KEY, data);
@@ -3168,6 +3258,7 @@ export async function saveRawSessionData(data: Partial<SessionData>): Promise<vo
   const existing = preferencesCache.get<SessionData>(SESSION_KEY) ?? (await loadRawSessionData());
   const merged: SessionData = { ...existing, ...data };
   preferencesCache.set(SESSION_KEY, merged);
+
   saveQueue.enqueue(SESSION_KEY, merged, async (saveData) => {
     await savePreferences(SESSION_KEY, saveData as SessionData);
   });
@@ -3186,11 +3277,13 @@ export async function deleteSessionData(): Promise<void> {
 // =============================================================================
 // MULTIPLAYER JOIN DATA STORAGE
 // =============================================================================
+
 const MULTIPLAYER_JOIN_KEY = 'multiplayer_join_data';
 
 export async function loadRawMultiplayerJoinData(): Promise<MultiplayerJoinData> {
   const cached = preferencesCache.get<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<MultiplayerJoinData>(MULTIPLAYER_JOIN_KEY);
   if (data) {
     preferencesCache.set(MULTIPLAYER_JOIN_KEY, data);
@@ -3218,11 +3311,13 @@ export async function deleteMultiplayerJoinData(): Promise<void> {
 // =============================================================================
 // ACTION FORMAT DATA STORAGE
 // =============================================================================
+
 const ACTION_FORMAT_KEY = 'action_format_data';
 
 export async function loadActionFormatData(): Promise<ActionFormatData> {
   const cached = preferencesCache.get<ActionFormatData>(ACTION_FORMAT_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<ActionFormatData>(ACTION_FORMAT_KEY);
   if (data) {
     preferencesCache.set(ACTION_FORMAT_KEY, data);
@@ -3250,11 +3345,13 @@ export async function deleteActionFormatData(): Promise<void> {
 // =============================================================================
 // FORMAT PREFERENCES STORAGE (Bayesian Learning Data)
 // =============================================================================
+
 const FORMAT_PREFERENCES_KEY = 'format_preferences';
 
 export async function loadRawFormatPreferences(): Promise<FormatPreferenceData | null> {
   const cached = preferencesCache.get<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<FormatPreferenceData>(FORMAT_PREFERENCES_KEY);
   if (data) {
     preferencesCache.set(FORMAT_PREFERENCES_KEY, data);
@@ -3282,11 +3379,13 @@ export async function deleteFormatPreferences(): Promise<void> {
 // =============================================================================
 // TOOL PERMISSIONS STORAGE (User-Side Whitelist & Blacklist)
 // =============================================================================
+
 const TOOL_PERMISSIONS_KEY = 'tool_permissions';
 
 export async function loadRawToolPermissions(): Promise<ToolPermissions> {
   const cached = preferencesCache.get<ToolPermissions>(TOOL_PERMISSIONS_KEY);
   if (cached) return cached;
+
   const data = await fetchPreferences<ToolPermissions>(TOOL_PERMISSIONS_KEY);
   if (data) {
     preferencesCache.set(TOOL_PERMISSIONS_KEY, data);
@@ -3314,6 +3413,7 @@ export async function deleteToolPermissions(): Promise<void> {
 // =============================================================================
 // EXPORTED CACHE UTILITIES
 // =============================================================================
+
 export function clearPreferencesCache(): void {
   preferencesCache.clear();
 }

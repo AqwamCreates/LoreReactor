@@ -929,11 +929,19 @@ export interface NarrationMessage extends BaseMessage { // Giving a character is
   text: string;
 }
 
-export type messageType = 'interaction' | 'chat' | 'whisper' | 'tool' | 'narration'
+export interface ApplicationProgrammingInterfaceMessage extends BaseMessage {
+  messageType: 'applicationProgrammingInterface'
+  applicationProgrammingInterfaceOrganization: ApplicationProgrammingInterfaceOrganization
+  applicationProgrammingInterface: ApplicationProgrammingInterface
+  text?: string;
+  query: string;
+}
+
+export type messageType = 'interaction' | 'chat' | 'whisper' | 'tool' | 'narration' | 'applicationProgrammingInterface'
 
 export type TextMessage = ChatMessage | WhisperMessage
 
-export type HistoryMessage = InteractionMessage | TextMessage | ToolMessage | NarrationMessage;
+export type HistoryMessage = InteractionMessage | TextMessage | ToolMessage | NarrationMessage | ApplicationProgrammingInterfaceMessage;
 
 export interface RawBaseMessage {
   characterId: string;
@@ -997,7 +1005,15 @@ export interface RawNarrationMessage extends RawBaseMessage { // Giving a charac
   text: string;
 }
 
-export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage;
+export interface RawApplicationProgrammingInterfaceMessage extends RawBaseMessage {
+  messageType: 'applicationProgrammingInterface'
+  applicationProgrammingInterfaceOrganization: ApplicationProgrammingInterfaceOrganization
+  applicationProgrammingInterface: ApplicationProgrammingInterface
+  text?: string;
+  query: string;
+}
+
+export type RawHistoryMessage = RawInteractionMessage | RawChatMessage | RawWhisperMessage | RawNarrationMessage | RawApplicationProgrammingInterfaceMessage;
 
 export interface LocationMessage {
   id: string;

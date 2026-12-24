@@ -122,11 +122,16 @@ interface TimelineCacheEntry {
 const timelineCache = new Map<string, TimelineCacheEntry>();
 
 /**
- * Narration messages only use `character` as the TTS voiceover speaker (or `null` for default narrator),
- * so they must not be treated as an in-world turn from that character's perspective.
+ * Narration and API messages are not in-world actor turns from a character's perspective,
+ * so they must not override timeline tracking or actor state boundaries.
  */
 function isActorMessage(msg: HistoryMessage | undefined): boolean {
-    return Boolean(msg && msg.messageType !== 'narration' && msg.character?.id);
+    return Boolean(
+        msg &&
+        msg.messageType !== 'narration' &&
+        msg.messageType !== 'applicationProgrammingInterface' &&
+        msg.character?.id
+    );
 }
 
 /**
@@ -323,6 +328,7 @@ export function getLocalMessageHistory(
                 // If this convergence message belongs to the perspective character and has a parentMessageId
                 // in a parent InteractionData (from past_time_travel), trace directly into the parent branch!
                 if (
+                    isActorMessage(currentMsg) &&
                     currentMsg.character.id === character.id &&
                     currentMsg.parentMessageId &&
                     !getMessageById(interactionData, currentMsg.parentMessageId)
@@ -352,7 +358,7 @@ export function getLocalMessageHistory(
                     const candTimeline = normalizeTimelineId(candidate.timelineId);
                     if (
                         candTimeline === trackedTimelineId ||
-                        (currentMsg.character.id === character.id && candTimeline === steppedDownTimelineId)
+                        (isActorMessage(currentMsg) && currentMsg.character.id === character.id && candTimeline === steppedDownTimelineId)
                     ) {
                         prevCharIdx = i;
                         trackedTimelineId = candTimeline;
@@ -440,7 +446,7 @@ export function getLatestLocalLocationMessageHistory(
         sortedMessages = sortedMessages.filter(msg => messageTypes.includes(msg.messageType));
     }
 
-    // 3. Find the "arrival boundary" (the latest non-narration message sent by ANY current participant)
+    // 3. Find the "arrival boundary" (the latest actor message sent by ANY current participant)
     const participantIds = new Set(interactionData.participants.map(p => p.id));
     let arrivalIndex = -1;
 
@@ -516,7 +522,9 @@ export function getMessagesAfter(interactionData: InteractionData, messageId: st
  * Determines if a specific message is visible to a character based on message type and targeting.
  */
 export function isMessageVisibleTo(msg: HistoryMessage, characterId: string, timelineId?: number): boolean {
-    if (msg.messageType === 'chat') return true;
+    if (msg.messageType === 'chat' || msg.messageType === 'applicationProgrammingInterface') {
+        return true;
+    }
     const normTimeline = normalizeTimelineId(timelineId);
     if (msg.messageType === 'whisper') {
         const whisper = msg as WhisperMessage;
@@ -566,15 +574,15 @@ export function getPerspectiveMessageHistory(
 
     const normTimeline = normalizeTimelineId(timelineId);
     let isCurrentlyUnconscious = false;
-    
+
     const filtered: HistoryMessage[] = [];
-    
+
     for (const msg of fullLocalHistory) {
         const isSelf =
-            msg.messageType !== 'narration' &&
-            msg.character?.id === character.id &&
+            isActorMessage(msg) &&
+            msg.character.id === character.id &&
             normalizeTimelineId(msg.timelineId) === normTimeline;
-            
+
         if (isSelf) {
             // Update unconscious state based on the character's own messages
             isCurrentlyUnconscious =
@@ -593,7 +601,7 @@ export function getPerspectiveMessageHistory(
         if (messageTypes && messageTypes.length > 0 && !messageTypes.includes(msg.messageType)) {
             continue;
         }
-        
+
         filtered.push(msg);
     }
 
