@@ -26,6 +26,7 @@ import type {
     tool, entityType, ActiveToolActions, PendingToolAction, pendingToolActionType,
     TimerEntry, StopwatchEntry, ScheduleEntry, ScheduledResponseEntry, TradeOffer, Entity, EntityFolder,
     ModelUsageData, ToolPermissions, characterSuppressionType, wakeReason,
+    ApplicationProgrammingInterfaceKeyContainer,
 } from '../types';
 import {
     findLatestMessage,
@@ -92,7 +93,8 @@ import * as defaults from '../dictionaries/defaults';
 import { v4 as uuidv4 } from 'uuid';
 import { speakText, stopSpeech, getSystemInfo, sendDesktopNotification, controlVolume, focusWindow, lockScreen, setSystemPower, clipboardAction, captureScreenshot, scanLocalNetwork, startFileWatcher, getFileWatcherEvents, getActiveWindowInfo, getRunningProcesses, moveToTrash, writeFile, readFile, runShellCommand, captureVirtualHearing, captureVirtualVision, sendVirtualInput, sendVirtualController, getHardwarePorts, sendHardwareCommand, openBrowser } from '../utilities/serverTools';
 import { buildSearchUrl } from '../utilities/searchURLBuilder';
-import { generateSkyViewText, getTimeDataFromCoordinates, type TimeData } from './LocationEngine';
+import { generateSkyViewText, getLocation, getTimeDataFromCoordinates, type TimeData } from './LocationEngine';
+import { getApplicationProgrammingInterfaceEngine } from './ApplicationProgrammingInterfaceEngine';
 import { localURL } from '../../configurations';
 import { embeddingEngine } from './EmbeddingEngine';
 import { retrieveRelevantContext, type RetrievableItem } from './RetrievalEngine';
@@ -352,7 +354,6 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
     const id = uuidv4();
     const now = Date.now();
     const d = defaults as Record<string, any>;
-
     const resolveTemplate = (factoryKey: string, defaultObjKey: string, fallback: Record<string, any>): Record<string, any> => {
         if (typeof d[factoryKey] === 'function') {
             return JSON.parse(JSON.stringify(d[factoryKey]()));
@@ -362,7 +363,6 @@ function buildNewEntityInstance(type: entityType, name: string, interactionData:
         }
         return fallback;
     };
-
     switch (type) {
         case 'character':
             return { ...resolveTemplate('createDefaultCharacter', 'defaultCharacter', { images: {}, clothings: [], aliases: [], stopPatterns: [], dialoguePrompts: [], starterPrompts: [], knowledgePrompts: [], memories: {} }), id, name, firstCreatedTimestamp: now, lastUpdatedTimestamp: now };
@@ -513,7 +513,7 @@ export const TOOL_DEFINITIONS: Record<tool, ToolDefinition> = {
     },
     sky_view: {
         name: 'sky_view',
-        description: 'View the sky at the current location.',
+        description: 'View the sky and current weather conditions at the current location.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         examples: [{}],
     },
@@ -1508,7 +1508,6 @@ function matchesSchemaType(value: unknown, expected: JsonSchemaType): boolean {
 
 function validateToolArguments(def: ToolDefinition, obj: Record<string, unknown>): string | null {
     const schema = def.inputSchema;
-
     if (schema.additionalProperties === false) {
         const allowed = Object.keys(schema.properties);
         const unknown = Object.keys(obj).filter(k => !(k in schema.properties));
@@ -1516,7 +1515,6 @@ function validateToolArguments(def: ToolDefinition, obj: Record<string, unknown>
             return `Unknown parameter(s): ${unknown.join(', ')}. Allowed parameters: ${allowed.length > 0 ? allowed.join(', ') : '(none)'}.`;
         }
     }
-
     if (schema.required) {
         for (const req of schema.required) {
             const val = obj[req];
@@ -1525,17 +1523,14 @@ function validateToolArguments(def: ToolDefinition, obj: Record<string, unknown>
             }
         }
     }
-
     for (const [key, value] of Object.entries(obj)) {
         if (value === undefined) continue;
         const prop = schema.properties[key];
         if (!prop) continue;
-
         const allowedTypes = Array.isArray(prop.type) ? prop.type : [prop.type];
         if (!allowedTypes.some(t => matchesSchemaType(value, t))) {
             return `Parameter "${key}" must be of type ${allowedTypes.join(' | ')}.`;
         }
-
         if (prop.enum) {
             const matchesEnum = prop.enum.some(allowedVal =>
                 typeof allowedVal === 'string' && typeof value === 'string'
@@ -1546,12 +1541,10 @@ function validateToolArguments(def: ToolDefinition, obj: Record<string, unknown>
                 return `Parameter "${key}" must be one of: ${prop.enum.join(', ')}.`;
             }
         }
-
         if (typeof value === 'number') {
             if (prop.minimum !== undefined && value < prop.minimum) return `Parameter "${key}" must be >= ${prop.minimum}.`;
             if (prop.maximum !== undefined && value > prop.maximum) return `Parameter "${key}" must be <= ${prop.maximum}.`;
         }
-
         if (Array.isArray(value) && prop.items) {
             for (let i = 0; i < value.length; i++) {
                 if (!matchesSchemaType(value[i], prop.items.type)) {
@@ -1559,7 +1552,6 @@ function validateToolArguments(def: ToolDefinition, obj: Record<string, unknown>
                 }
             }
         }
-
         if (isPlainObject(value) && prop.additionalProperties && typeof prop.additionalProperties === 'object') {
             const valType = prop.additionalProperties.type;
             for (const [subKey, subVal] of Object.entries(value)) {
@@ -1569,7 +1561,6 @@ function validateToolArguments(def: ToolDefinition, obj: Record<string, unknown>
             }
         }
     }
-
     if (def.actionRequired) {
         const rawAction = typeof obj.action === 'string' ? obj.action.toLowerCase() : def.defaultAction;
         if (rawAction && def.actionRequired[rawAction]) {
@@ -1586,7 +1577,6 @@ function validateToolArguments(def: ToolDefinition, obj: Record<string, unknown>
             }
         }
     }
-
     return null;
 }
 
@@ -1741,7 +1731,6 @@ export class ArgAccessor {
 export function parsePythonArgs(rawArgs: string): ArgAccessor {
     const trimmed = rawArgs.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'").trim();
     if (!trimmed) return new ArgAccessor([], {}, rawArgs);
-
     if (/^\s*\{/.test(trimmed)) {
         try {
             const parsed: unknown = JSON.parse(trimmed);
@@ -1752,13 +1741,11 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
             // Fall through
         }
     }
-
     let input = trimmed;
     const fnMatch = input.match(/^[a-zA-Z_]\w*\s*\(([\s\S]*)\)$/);
     if (fnMatch) {
         input = fnMatch[1];
     }
-
     let hasTopLevelCommas = false;
     {
         let q: '"' | "'" | null = null;
@@ -1775,16 +1762,13 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
             if (ch === ',' && d === 0) { hasTopLevelCommas = true; break; }
         }
     }
-
     const rawTokens: string[] = [];
     let current = '';
     let inQuotes: '"' | "'" | null = null;
     let escapeNext = false;
     let depth = 0;
-
     for (let i = 0; i < input.length; i++) {
         const char = input[i];
-
         if (escapeNext) {
             current += char;
             escapeNext = false;
@@ -1816,11 +1800,9 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
             current += char;
             continue;
         }
-
         const isSeparator = hasTopLevelCommas
             ? (char === ',' && depth === 0)
             : (/\s/.test(char) && depth === 0);
-
         if (isSeparator) {
             if (current.length > 0) {
                 rawTokens.push(current);
@@ -1830,14 +1812,11 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
         }
         current += char;
     }
-
     if (current.length > 0) {
         rawTokens.push(current);
     }
-
     const positional: string[] = [];
     const kwargs: Record<string, string> = {};
-
     const cleanValue = (val: string): string => {
         let v = val;
         if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
@@ -1845,7 +1824,6 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
         }
         return v;
     };
-
     for (const token of rawTokens) {
         const kwMatch = token.match(/^([a-zA-Z_]\w*)\s*[:=]\s*([\s\S]*)$/);
         if (kwMatch) {
@@ -1854,7 +1832,6 @@ export function parsePythonArgs(rawArgs: string): ArgAccessor {
             positional.push(cleanValue(token));
         }
     }
-
     return new ArgAccessor(positional, kwargs, rawArgs);
 }
 
@@ -1901,20 +1878,16 @@ function resolveCharacterInstance(
     const { characterId, timelineId, explicitBaseTimeline } = parseCharacterTimelineKey(rawIdQuery);
     const idQuery = characterId.toLowerCase();
     if (!idQuery) return undefined;
-
     const participants = interactionData.participants || [];
     const character =
         participants.find(c => c.id.toLowerCase() === idQuery || c.id.toLowerCase().startsWith(idQuery)) ||
         allCharacters.find(c => c.id.toLowerCase() === idQuery || c.id.toLowerCase().startsWith(idQuery));
-
     if (!character) return undefined;
-
     const resolvedTimelineId = explicitBaseTimeline
         ? undefined
         : timelineId !== undefined
             ? timelineId
             : normalizeTimelineId(findLatestMessage(interactionData, character)?.message.timelineId);
-
     return {
         character,
         timelineId: resolvedTimelineId,
@@ -1995,6 +1968,58 @@ function resolveTransport(idQuery: string, interactionData: InteractionData): Tr
 function getCharacterTimeData(interactionData: InteractionData, character: Character, timelineId?: number): TimeData {
     const location = getCurrentLocation(interactionData, character, timelineId);
     return getTimeDataFromCoordinates(location?.latitude, location?.longitude);
+}
+
+function resolveConfiguredApiEngine(interactionData: InteractionData) {
+    const apiEngine = getApplicationProgrammingInterfaceEngine();
+    const chatState = useChatStore.getState() as unknown as Record<string, unknown>;
+    const entitiesState = useEntitiesStore.getState();
+
+    if (
+        'selectedApplicationProgrammingInterfaceKeyContainer' in chatState &&
+        chatState.selectedApplicationProgrammingInterfaceKeyContainer !== undefined
+    ) {
+        apiEngine.setContext(
+            (chatState.selectedApplicationProgrammingInterfaceKeyContainer as ApplicationProgrammingInterfaceKeyContainer | null) ?? null,
+        );
+        return apiEngine;
+    }
+
+    if (
+        'selectedApplicationProgrammingInterfaceKeyContainerId' in chatState &&
+        chatState.selectedApplicationProgrammingInterfaceKeyContainerId !== undefined
+    ) {
+        const selectedId = chatState.selectedApplicationProgrammingInterfaceKeyContainerId;
+        if (typeof selectedId === 'string' && selectedId.length > 0) {
+            const containers = entitiesState.getEntitiesByType(
+                'applicationProgrammingInterfaceKeyContainer',
+            ) as ApplicationProgrammingInterfaceKeyContainer[];
+            const matched = containers.find(c => c.id === selectedId) ?? null;
+            apiEngine.setContext(matched);
+        } else {
+            apiEngine.setContext(null);
+        }
+        return apiEngine;
+    }
+
+    if (!apiEngine.getContext() && interactionData.profile) {
+        const profileRecord = interactionData.profile as unknown as Record<string, unknown>;
+        const profileContainer = profileRecord.applicationProgrammingInterfaceKeyContainer as
+            | ApplicationProgrammingInterfaceKeyContainer
+            | undefined;
+        if (profileContainer && typeof profileContainer === 'object') {
+            apiEngine.setContext(profileContainer);
+        } else if (typeof profileRecord.applicationProgrammingInterfaceKeyContainerId === 'string') {
+            const containers = entitiesState.getEntitiesByType(
+                'applicationProgrammingInterfaceKeyContainer',
+            ) as ApplicationProgrammingInterfaceKeyContainer[];
+            const matched =
+                containers.find(c => c.id === profileRecord.applicationProgrammingInterfaceKeyContainerId) ?? null;
+            if (matched) apiEngine.setContext(matched);
+        }
+    }
+
+    return apiEngine;
 }
 
 export const TOOL_EMOJI_MAP: Record<tool, string> = {
@@ -2107,7 +2132,6 @@ export function getFallbackToolResult(innerString: string): ToolResult {
     const trimmedInnerString = innerString;
     let toolType = trimmedInnerString;
     let args = '';
-
     if (/^\s*\{/.test(trimmedInnerString)) {
         try {
             const parsed: unknown = JSON.parse(trimmedInnerString);
@@ -2136,7 +2160,6 @@ export function getFallbackToolResult(innerString: string): ToolResult {
             }
         }
     }
-
     const emoji = TOOL_EMOJI_MAP[toolType.toLowerCase() as tool] || '🔧';
     return {
         toolType, args, text: args, displayReplacement: `[${emoji} ${toolType}${args ? `: ${args}` : ''}]`
@@ -2148,19 +2171,15 @@ export async function executeTool(
 ): Promise<ToolResult> {
     const toolType = invocation.toolType as tool;
     const args = invocation.args;
-
     if (context.signal?.aborted) {
         return { toolType, args, text: '[Error: Tool execution aborted]', displayReplacement: '' };
     }
-
     const enabledViaCurrentTools = nextMessage.currentTools
         ? Boolean(nextMessage.currentTools[toolType])
         : isToolEnabled(nextMessage.character, toolType, interactionData.profile);
-
     if (!enabledViaCurrentTools) {
         return { toolType, args, text: 'Tool disabled', displayReplacement: "" };
     }
-
     const def = TOOL_DEFINITIONS[toolType];
     const executeFunction = toolFunctions[toolType as tool];
     if (!executeFunction) {
@@ -2170,15 +2189,12 @@ export async function executeTool(
         console.warn(`Unknown tool type: ${toolType}`);
         return { toolType, args, text: 'Something went wrong', displayReplacement: "" };
     }
-
     if (invocation.parseError && def) {
         return { toolType, args, text: formatSchemaError(def, invocation.parseError), displayReplacement: `[Error: Invalid ${toolType} JSON]` };
     }
-
     if (!args && def) {
         return { toolType, args: '', text: formatToolSchema(def), displayReplacement: `[ℹ️ ${toolType}]` };
     }
-
     if (def && /^\s*\{/.test(args)) {
         let parsedObj: unknown;
         try {
@@ -2194,14 +2210,12 @@ export async function executeTool(
             return { toolType, args, text: formatSchemaError(def, validationError), displayReplacement: `[Error: Invalid ${toolType} arguments]` };
         }
     }
-
     if (!context.userInitiated) {
         const activeToolPermissions = context.getToolPermissions
             ? context.getToolPermissions()
             : (context.toolPermissions || {});
         const permission = getToolPermission(activeToolPermissions, nextMessage.character, toolType);
         const turnDeclineKey = `${nextMessage.character.id}:${toolType}`;
-
         if (permission === -1 || context.declinedToolsInTurn?.has(turnDeclineKey)) {
             return { toolType, args, text: 'User declined this tool', displayReplacement: '' };
         }
@@ -2209,11 +2223,9 @@ export async function executeTool(
             const approved = context.requestToolPermission
                 ? await context.requestToolPermission(nextMessage.character, toolType, args)
                 : false;
-
             if (context.signal?.aborted) {
                 return { toolType, args, text: '[Error: Tool execution aborted]', displayReplacement: '' };
             }
-
             if (!approved) {
                 if (!context.declinedToolsInTurn) {
                     context.declinedToolsInTurn = new Set<string>();
@@ -2223,7 +2235,6 @@ export async function executeTool(
             }
         }
     }
-
     try {
         const result = await executeFunction(args, nextMessage, interactionData, context, displayMode);
         if (!result || !result.text) {
@@ -2332,7 +2343,6 @@ async function executeFileSearch(
         }
         const trimmedQuery = query.trim().replace(/^#/, '');
         const qLower = trimmedQuery.toLowerCase();
-
         let match: (typeof activeFiles)[number] | undefined;
         if (/^\d+$/.test(trimmedQuery)) {
             match = activeFiles.find(item => item.index === Number.parseInt(trimmedQuery, 10) || item.fileIndex === trimmedQuery);
@@ -2343,7 +2353,6 @@ async function executeFileSearch(
         if (!match) {
             match = activeFiles.find(item => item.path.toLowerCase().includes(qLower));
         }
-
         if (!match) {
             return {
                 toolType: 'file_search',
@@ -2352,9 +2361,7 @@ async function executeFileSearch(
                 displayReplacement: `[📎 File not found: "${query}"]`,
             };
         }
-
         const rawContent = (await loadRawFileContent(match.id)) ?? '';
-
         if (match.isImage) {
             const parsed = parseAttachmentDataUrl(rawContent, match.path || `file_${match.fileIndex}`);
             const dataUrl = rawContent.startsWith('data:')
@@ -2374,7 +2381,6 @@ async function executeFileSearch(
                 displayReplacement: `[📎 Loaded image: "${match.filename}"]`,
             };
         }
-
         if (match.isText) {
             const fullText = rawContent;
             const safeOffset = Math.min(offset, fullText.length);
@@ -2388,7 +2394,6 @@ async function executeFileSearch(
                 displayReplacement: `[📎 Read "${match.filename}"]`,
             };
         }
-
         return {
             toolType: 'file_search',
             args,
@@ -2409,13 +2414,10 @@ async function executeFileSearch(
             kind: string;
             snippets: string[];
         }> = [];
-
         let attachedImagesCount = 0;
-
         for (const item of activeFiles) {
             const nameMatches = item.path.toLowerCase().includes(qLower);
             const snippets: string[] = [];
-
             if (item.isText) {
                 const rawContent = (await loadRawFileContent(item.id)) ?? '';
                 const lines = rawContent.split(/\r?\n/);
@@ -2443,7 +2445,6 @@ async function executeFileSearch(
                     snippets.push('Image matched by filename and attached to visual input.');
                 }
             }
-
             if (nameMatches || snippets.length > 0) {
                 matches.push({
                     index: item.index,
@@ -2454,7 +2455,6 @@ async function executeFileSearch(
                 });
             }
         }
-
         if (matches.length === 0) {
             return {
                 toolType: 'file_search',
@@ -2463,7 +2463,6 @@ async function executeFileSearch(
                 displayReplacement: `[📎 0 matches for "${query}"]`,
             };
         }
-
         return {
             toolType: 'file_search',
             args,
@@ -2485,15 +2484,12 @@ async function executeFileSearch(
 function executeWhisper(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const chars = listSessionCharacterInstances(interactionData);
         return { toolType: 'whisper', args, text: JSON.stringify({ characters: chars }), displayReplacement: `[🤫 ${chars.length} character(s)]` };
     }
-
     let targetIdentifiers = pArgs.getStringArray(0, 'target_character_ids', 'target_char_id', 'target', 'target_id', 'to');
     let text = pArgs.get(1, 'text', 'message', 'content');
-
     if (!pArgs.isJson && !pArgs.kwargs.text && pArgs.positional.length > 0) {
         const trimmed = args;
         const cliMatch = trimmed.match(/^("([^"]+)"|'([^']+)'|([^\s]+))\s+([\s\S]+)$/);
@@ -2508,15 +2504,12 @@ function executeWhisper(args: string, nextMessage: BaseMessage, interactionData:
             text = pArgs.positional.slice(1).join(' ');
         }
     }
-
     if (targetIdentifiers.length === 0 || !text) {
         return helpResult('whisper', 'target_char_id="...", text="..."', 'send private message visible only to target(s)');
     }
-
     const allChars = useEntitiesStore.getState().allCharacters;
     const validTargetIds: string[] = [];
     const validTargetNames: string[] = [];
-
     for (const tid of targetIdentifiers) {
         const targetInst = resolveCharacterInstance(tid, interactionData, allChars);
         if (targetInst) {
@@ -2527,16 +2520,13 @@ function executeWhisper(args: string, nextMessage: BaseMessage, interactionData:
             validTargetNames.push(getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData));
         }
     }
-
     if (validTargetIds.length === 0) {
         return { toolType: 'whisper', args, text: `[Error: Target character "${targetIdentifiers.join(',')}" not found]`, displayReplacement: '[Error: Target not found]' };
     }
-
     appendPendingAction(nextMessage, {
         type: 'whisper',
         payload: { targetCharacterIds: validTargetIds.join(','), text }
     });
-
     return { toolType: 'whisper', args, text: text, displayReplacement: `[🤫 Whispered to ${validTargetNames.join(', ')}]` };
 }
 
@@ -2548,7 +2538,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
     if (!reasoning) {
         return helpResult('think', 'reasoning="..."', 'evaluate context and plan next move internally');
     }
-
     const character = nextMessage.character;
     const coLocated = getCoLocatedParticipants(interactionData, character, nextMessage.timelineId);
     const history = getPerspectiveMessageHistory(
@@ -2558,7 +2547,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
         coLocated.length,
         nextMessage.timelineId,
     );
-
     let wasAddressed = false;
     for (let i = history.length - 1; i >= 0; i--) {
         const msg = history[i];
@@ -2569,7 +2557,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
             }
         }
     }
-
     let messagesSinceLastSpoke = 0;
     for (let i = history.length - 1; i >= 0; i--) {
         if (
@@ -2581,7 +2568,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
         }
         messagesSinceLastSpoke++;
     }
-
     const contextLines = [
         `You were ${wasAddressed ? 'addressed' : 'not addressed'} in recent messages.`,
         `Messages since you last spoke: ${messagesSinceLastSpoke}.`,
@@ -2590,7 +2576,6 @@ function executeThink(args: string, nextMessage: BaseMessage, interactionData: I
         '',
         'Based on your reasoning, proceed naturally.'
     ].filter(Boolean);
-
     return {
         toolType: 'think', args: reasoning, text: contextLines.join('\n'), displayReplacement: `[💭 ${character.name} is thinking...]`,
     };
@@ -2603,7 +2588,6 @@ function executePick(args: string): ToolResult {
     let options = pArgs.isJson
         ? pArgs.getStringArray(0, 'options', 'choices')
         : pArgs.positional;
-
     if (!pArgs.isJson) {
         const optKwarg = pArgs.get(-1, 'options', 'choices');
         if (optKwarg) {
@@ -2612,25 +2596,93 @@ function executePick(args: string): ToolResult {
             options = options[0].split(',').filter(Boolean);
         }
     }
-
     if (options.length === 0) {
         return helpResult('pick', '"option1", "option2", ...', 'randomly pick one option');
     }
-
     const picked = options[Math.floor(Math.random() * options.length)];
     return { toolType: 'pick', args, text: picked, displayReplacement: `[🎯 "${picked}"]` };
 }
 
 // ─── Sky View ─────────────────────────────────────────────────────────────────
 
-function executeSkyView(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
+async function executeSkyView(
+    args: string,
+    nextMessage: BaseMessage,
+    interactionData: InteractionData,
+    context: ToolExecutionContext,
+): Promise<ToolResult> {
     const location = getCurrentLocation(interactionData, nextMessage.character, nextMessage.timelineId);
     if (!location || !location?.hasSkyView) {
         return { toolType: 'sky_view', args, text: 'You cannot see the sky from here.', displayReplacement: '[🔭 No sky view]' };
     }
-    const timeData = getCharacterTimeData(interactionData, nextMessage.character, nextMessage.timelineId).luxonTimestamp;
-    const skyDescription = generateSkyViewText(timeData.toMillis(), location?.latitude, location?.longitude);
-    return { toolType: 'sky_view', args, text: skyDescription, displayReplacement: `[🔭 ${skyDescription}]` };
+
+    if (context.signal?.aborted) {
+        return { toolType: 'sky_view', args, text: '[Error: Tool execution aborted]', displayReplacement: '' };
+    }
+
+    let latitude =
+        typeof location.latitude === 'number' && Number.isFinite(location.latitude)
+            ? location.latitude
+            : undefined;
+    let longitude =
+        typeof location.longitude === 'number' && Number.isFinite(location.longitude)
+            ? location.longitude
+            : undefined;
+
+    const hasValidLocationCoords =
+        latitude !== undefined &&
+        longitude !== undefined &&
+        latitude >= -90 &&
+        latitude <= 90 &&
+        longitude >= -180 &&
+        longitude <= 180 &&
+        (latitude !== 0 || longitude !== 0);
+
+    if (!hasValidLocationCoords) {
+        const deviceCoords = await getLocation();
+        if (context.signal?.aborted) {
+            return { toolType: 'sky_view', args, text: '[Error: Tool execution aborted]', displayReplacement: '' };
+        }
+        if (deviceCoords) {
+            latitude = deviceCoords.latitude;
+            longitude = deviceCoords.longitude;
+        } else {
+            latitude = undefined;
+            longitude = undefined;
+        }
+    }
+
+    const timeData = getTimeDataFromCoordinates(latitude, longitude).luxonTimestamp;
+    const skyDescription = generateSkyViewText(timeData.toMillis(), latitude, longitude);
+
+    let weatherDescription: string | null = null;
+    if (
+        latitude !== undefined &&
+        longitude !== undefined &&
+        latitude >= -90 &&
+        latitude <= 90 &&
+        longitude >= -180 &&
+        longitude <= 180
+    ) {
+        const apiEngine = resolveConfiguredApiEngine(interactionData);
+        weatherDescription = await apiEngine.fetchWeatherForecast(latitude, longitude, {
+            signal: context.signal,
+        });
+        if (context.signal?.aborted) {
+            return { toolType: 'sky_view', args, text: '[Error: Tool execution aborted]', displayReplacement: '' };
+        }
+    }
+
+    const combinedText = weatherDescription
+        ? `${skyDescription} Current weather: ${weatherDescription}`
+        : skyDescription;
+
+    return {
+        toolType: 'sky_view',
+        args,
+        text: combinedText,
+        displayReplacement: `[🔭 ${combinedText}]`,
+    };
 }
 
 // ─── Clock ────────────────────────────────────────────────────────────────────
@@ -2639,7 +2691,6 @@ function executeClock(args: string, nextMessage: BaseMessage, interactionData: I
     const pArgs = parsePythonArgs(args);
     const format = pArgs.get(0, 'format', 'type')?.toLowerCase();
     const dt = getCharacterTimeData(interactionData, nextMessage.character, nextMessage.timelineId).luxonTimestamp;
-
     let timeStr: string;
     if (format === '24h' || format === '24') {
         timeStr = dt.toLocaleString({ hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -2648,7 +2699,6 @@ function executeClock(args: string, nextMessage: BaseMessage, interactionData: I
     } else {
         timeStr = dt.toLocaleString({ hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
     }
-
     return { toolType: 'clock', args, text: timeStr, displayReplacement: `[🕰️ ${timeStr}]` };
 }
 
@@ -2658,7 +2708,6 @@ function executeCalendar(args: string, nextMessage: BaseMessage, interactionData
     const pArgs = parsePythonArgs(args);
     const format = pArgs.get(0, 'format', 'type')?.toLowerCase();
     const dt = getCharacterTimeData(interactionData, nextMessage.character, nextMessage.timelineId).luxonTimestamp;
-
     let dateStr: string;
     if (format === 'iso') {
         dateStr = dt.toISO() || new Date(dt.toMillis()).toISOString();
@@ -2671,7 +2720,6 @@ function executeCalendar(args: string, nextMessage: BaseMessage, interactionData
     } else {
         dateStr = dt.toLocaleString({ weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
     }
-
     return { toolType: 'calendar', args, text: dateStr, displayReplacement: `[📅 ${dateStr}]` };
 }
 
@@ -2689,12 +2737,10 @@ interface RollGroup { count: number; sides: number }
 function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: number; rolls: number[]; total: number } | null {
     const sanitized = expr.toLowerCase().replace(/\s+/g, '');
     if (!sanitized) return null;
-
     const rollGroupRegex = /(\d*)d(\d+)/gi;
     const groups: RollGroup[] = [];
     let match: RegExpExecArray | null;
     let lastIndex = 0;
-
     while ((match = rollGroupRegex.exec(sanitized)) !== null) {
         const count = match[1] ? Number.parseInt(match[1], 10) : 1;
         const sides = Number.parseInt(match[2], 10);
@@ -2702,9 +2748,7 @@ function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: num
         groups.push({ count, sides });
         lastIndex = match.index + match[0].length;
     }
-
     if (groups.length === 0) return null;
-
     let modifier = 0;
     const remainder = sanitized.slice(lastIndex);
     if (remainder) {
@@ -2713,14 +2757,12 @@ function parseRollExpression(expr: string): { groups: RollGroup[]; modifier: num
         modifier = Number.parseInt(modMatch[2], 10);
         if (modMatch[1] === '-') modifier = -modifier;
     }
-
     const allRolls: number[] = [];
     for (const group of groups) {
         for (let i = 0; i < group.count; i++) {
             allRolls.push(Math.floor(Math.random() * group.sides) + 1);
         }
     }
-
     const total = allRolls.reduce((sum, r) => sum + r, 0) + modifier;
     return { groups, modifier, rolls: allRolls, total };
 }
@@ -2731,7 +2773,6 @@ export function executeDiceRoll(args: string): ToolResult {
     const kwSides = pArgs.getNumber(-1, 'sides', 'side', 's', 'max');
     const kwCount = pArgs.getNumber(-1, 'count', 'num', 'dice_count', 'n');
     const kwMod = pArgs.getNumber(-1, 'modifier', 'mod', 'plus');
-
     if (!notation && kwSides !== undefined) {
         const count = kwCount ?? 1;
         const modifier = kwMod ?? 0;
@@ -2751,17 +2792,14 @@ export function executeDiceRoll(args: string): ToolResult {
     } else if (!notation) {
         notation = '1d6';
     }
-
     const result = parseRollExpression(notation);
     if (!result) {
         return { toolType: 'dice', args, text: `[Error: Invalid dice notation. Usage: dice(sides=6), dice("2d6+3"), or dice(count, sides). Received: "${args}"]`, displayReplacement: '[Error: Invalid dice call]' };
     }
-
     const rollsStr = result.rolls.join(', ');
     const modStr = result.modifier > 0 ? ` + ${result.modifier}` : result.modifier < 0 ? ` - ${Math.abs(result.modifier)}` : '';
     const label = result.groups.length === 1 ? `${result.groups[0].count}d${result.groups[0].sides}` : result.groups.map(g => `${g.count}d${g.sides}`).join(' + ');
     const content = result.rolls.length > 1 ? `${result.total} (Rolls: [${rollsStr}])` : `${result.total}`;
-
     return { toolType: 'dice', args, text: content, displayReplacement: `[🎲 ${label}${modStr} → [${rollsStr}] = ${result.total}]` };
 }
 
@@ -2771,7 +2809,6 @@ function executeRandomNumber(args: string): ToolResult {
     const pArgs = parsePythonArgs(args);
     let min = pArgs.getNumber(0, 'min', 'start') ?? 1;
     let max = pArgs.getNumber(1, 'max', 'end', 'stop');
-
     if (max === undefined && !pArgs.isJson && pArgs.positional.length === 1 && pArgs.positional[0].includes('-')) {
         const parts = pArgs.positional[0].split('-');
         min = Number(parts[0]) || 1;
@@ -2781,7 +2818,6 @@ function executeRandomNumber(args: string): ToolResult {
         if (!pArgs.isJson && pArgs.positional.length === 1 && !pArgs.kwargs['min']) min = 1;
     }
     if (min > max) [min, max] = [max, min];
-
     const result = Math.floor(Math.random() * (max - min + 1)) + min;
     return { toolType: 'random_number', args, text: result.toString(), displayReplacement: `[🎲 Random(${min}-${max}): ${result}]` };
 }
@@ -2792,29 +2828,24 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const contexts = interactionData.contexts || [];
-
     if (action === 'list') {
         const tables = contexts
             .filter(c => c.text && /^\d+[-:]/.test(c.text || ''))
             .map(c => ({ table_context_id: c.id, name: c.name }));
         return { toolType: 'rng_table', args, text: JSON.stringify({ tables }), displayReplacement: `[🎲 ${tables.length} RNG table(s)]` };
     }
-
     const tableId = pArgs.get(0, 'table_context_id', 'table', 'context_id') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!tableId) {
         return helpResult('rng_table', 'table_context_id="..."', 'roll on a named RNG table defined in contexts');
     }
-
     const q = tableId.toLowerCase();
     const tableContext = contexts.find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
     if (!tableContext || !tableContext.text) {
         return { toolType: 'rng_table', args, text: `[Error: RNG table "${tableId}" not found in contexts]`, displayReplacement: '[Error: Table not found]' };
     }
-
     const lines = tableContext.text.split('\n').filter(Boolean);
     const entries: { min: number; max: number; result: string }[] = [];
     let globalMax = 0;
-
     for (const line of lines) {
         const rangeMatch = line.match(/^(\d+)\s*[-–]\s*(\d+)\s*[:=]\s*(.+)$/);
         const singleMatch = line.match(/^(\d+)\s*[:=]\s*(.+)$/);
@@ -2829,11 +2860,9 @@ function executeRng(args: string, _nextMessage: BaseMessage, interactionData: In
             if (val > globalMax) globalMax = val;
         }
     }
-
     if (entries.length === 0) {
         return { toolType: 'rng_table', args, text: `[Error: RNG table "${tableContext.name}" has no valid entries]`, displayReplacement: '[Error: Empty table]' };
     }
-
     const roll = Math.floor(Math.random() * globalMax) + 1;
     const matched = entries.find(e => roll >= e.min && roll <= e.max);
     return {
@@ -2847,7 +2876,6 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const currentLocation = getCurrentLocation(interactionData, nextMessage.character, nextMessage.timelineId);
-
     if (action === 'list') {
         const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, nextMessage.timelineId).map(l => ({
             location_id: l.id,
@@ -2861,32 +2889,25 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
             displayReplacement: `[🚶 ${reachable.length} reachable location(s)]`,
         };
     }
-
     const targetQuery = pArgs.get(0, 'location_id', 'location', 'target', 'destination', 'to') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
     const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
-
     if (!targetQuery) {
         return helpResult('move', 'location_id="...", quiet_leave=False, quiet_enter=False', 'move character to an adjacent location');
     }
-
     const targetLocation = resolveLocation(targetQuery, interactionData);
     if (!targetLocation) return { toolType: 'move', args, text: `[Error: Location "${targetQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
-
     if (currentLocation && targetLocation.id === currentLocation.id) {
         return { toolType: 'move', args, text: `Already at "${targetLocation.name}".`, displayReplacement: `[🚶 Already at "${targetLocation.name}"]` };
     }
-
     const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, nextMessage.timelineId);
     const isAdjacent = reachable.some(l => l.id === targetLocation.id);
-
     if (!isAdjacent) {
         if (isLocationLocked(interactionData, targetLocation.id)) {
             return { toolType: 'move', args, text: `[Error: Location "${targetLocation.name}" is locked]`, displayReplacement: '[Error: Location locked]' };
         }
         return { toolType: 'move', args, text: `[Error: Location "${targetLocation.name}" is not adjacent]`, displayReplacement: '[Error: Not adjacent]' };
     }
-
     appendPendingAction(nextMessage, {
         type: 'move',
         payload: {
@@ -2896,11 +2917,9 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
             quietEnter: String(quietEnter),
         }
     });
-
     if (quietLeave) {
         return { toolType: 'move', args, text: '', displayReplacement: '' };
     }
-
     if (!currentLocation) {
         return {
             toolType: 'move',
@@ -2909,7 +2928,6 @@ function executeMove(args: string, nextMessage: BaseMessage, interactionData: In
             displayReplacement: `[🚶 Moved to "${targetLocation.name}"]`
         };
     }
-
     return {
         toolType: 'move',
         args,
@@ -2945,7 +2963,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
     if (action === 'status') {
         const transportQuery = pArgs.get(1, 'transport_id', 'transport', 'id');
         const coLocated = getCoLocatedTransports(interactionData, nextMessage.character, nextMessage.timelineId);
-
         if (transportQuery) {
             const targetTransport = resolveTransport(transportQuery, interactionData);
             if (!targetTransport) {
@@ -2972,7 +2989,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 displayReplacement: `[🛞 ${targetTransport.name}: ${liveEnergy}/${targetTransport.maximumEnergy} energy]`,
             };
         }
-
         const statuses = coLocated.map(t => {
             const latestMsg = getLatestTransportMessage(interactionData, t.id);
             const liveEnergy = Math.round(getLiveTransportEnergy(interactionData, t) * 100) / 100;
@@ -2996,11 +3012,9 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
     if (action === 'attach' || action === 'detach') {
         const transportQuery = pArgs.get(1, 'transport_id', 'transport', 'id');
         const targetTransportQuery = pArgs.get(2, 'target_transport_id', 'target', 'attached_transport_id');
-
         if (!transportQuery || !targetTransportQuery) {
             return helpResult('transport', 'action="attach|detach", transport_id="...", target_transport_id="..."', 'attach or detach co-located transports');
         }
-
         const pullingTransport = resolveTransport(transportQuery, interactionData);
         const targetTransport = resolveTransport(targetTransportQuery, interactionData);
         if (!pullingTransport) {
@@ -3012,7 +3026,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
         if (pullingTransport.id === targetTransport.id) {
             return { toolType: 'transport', args, text: '[Error: A transport cannot attach to itself]', displayReplacement: '[Error: Self-attach]' };
         }
-
         const pullingLocId = getTransportCurrentLocationId(interactionData, pullingTransport.id);
         const targetLocId = getTransportCurrentLocationId(interactionData, targetTransport.id);
         if (!currentLocId || pullingLocId !== currentLocId || targetLocId !== currentLocId) {
@@ -3023,7 +3036,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 displayReplacement: '[Error: Transports not co-located]',
             };
         }
-
         if (isTransportLocked(interactionData, pullingTransport.id) || isTransportLocked(interactionData, targetTransport.id)) {
             return {
                 toolType: 'transport',
@@ -3032,10 +3044,8 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 displayReplacement: '[Error: Transport locked]',
             };
         }
-
         const prevMsg = getLatestTransportMessage(interactionData, pullingTransport.id);
         const currentAttached = prevMsg?.attachedTransportIds ? [...prevMsg.attachedTransportIds] : [];
-
         if (action === 'attach') {
             if (currentAttached.includes(targetTransport.id)) {
                 return {
@@ -3067,13 +3077,11 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
             }
             currentAttached.splice(idx, 1);
         }
-
         const now = Date.now();
         const liveEnergy = getLiveTransportEnergy(interactionData, pullingTransport, now);
         const physicalLocks = getTransportPhysicalLockIds(interactionData, pullingTransport.id);
         const remoteLocks = getTransportRemoteLockIds(interactionData, pullingTransport.id);
         const timelineId = nextMessage.timelineId ?? prevMsg?.timelineId;
-
         const newTransportMsg = buildUpdatedTransportMessage(prevMsg, {
             locationId: pullingLocId,
             currentEnergy: liveEnergy,
@@ -3086,7 +3094,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
             lastUpdatedTimestamp: now,
         });
         appendTransportMessageToData(interactionData, pullingTransport.id, newTransportMsg);
-
         return {
             toolType: 'transport',
             args,
@@ -3109,25 +3116,20 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
         if (!transportQuery || !destQuery) {
             return helpResult('transport', 'action="move", transport_id="...", destination_location_id="...", passenger_ids=[]', 'travel via a co-located transport');
         }
-
         if (!currentLocation || !currentLocId) {
             return { toolType: 'transport', args, text: '[Error: Current character location unknown]', displayReplacement: '[Error: Unknown location]' };
         }
-
         const pullingTransport = resolveTransport(transportQuery, interactionData);
         if (!pullingTransport) {
             return { toolType: 'transport', args, text: `[Error: Transport "${transportQuery}" not found]`, displayReplacement: '[Error: Transport not found]' };
         }
-
         const transportLocId = getTransportCurrentLocationId(interactionData, pullingTransport.id);
         if (transportLocId !== currentLocId) {
             return { toolType: 'transport', args, text: `[Error: Transport "${pullingTransport.name}" is not at "${currentLocation.name}"]`, displayReplacement: '[Error: Transport not here]' };
         }
-
         if (isTransportLocked(interactionData, pullingTransport.id)) {
             return { toolType: 'transport', args, text: `[Error: Transport "${pullingTransport.name}" is locked]`, displayReplacement: '[Error: Transport locked]' };
         }
-
         const attachedTransports = getAttachedTransports(interactionData, pullingTransport);
         for (const attached of attachedTransports) {
             if (isTransportLocked(interactionData, attached.id)) {
@@ -3139,29 +3141,23 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 };
             }
         }
-
         const destLocation = resolveLocation(destQuery, interactionData);
         if (!destLocation) {
             return { toolType: 'transport', args, text: `[Error: Destination location "${destQuery}" not found]`, displayReplacement: '[Error: Destination not found]' };
         }
-
         if (destLocation.id === currentLocId) {
             return { toolType: 'transport', args, text: `Already at "${destLocation.name}".`, displayReplacement: `[🛞 Already at "${destLocation.name}"]` };
         }
-
         if (isLocationLocked(interactionData, destLocation.id)) {
             return { toolType: 'transport', args, text: `[Error: Destination location "${destLocation.name}" is locked]`, displayReplacement: '[Error: Destination locked]' };
         }
-
         const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, nextMessage.timelineId);
         if (!reachable.some(l => l.id === destLocation.id)) {
             return { toolType: 'transport', args, text: `[Error: Destination "${destLocation.name}" is not reachable from "${currentLocation.name}"]`, displayReplacement: '[Error: Not reachable]' };
         }
-
         const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
         const validPassengers: ResolvedCharacterInstance[] = [];
         const seenPassengerKeys = new Set<string>();
-
         for (const pid of rawPassengerIds) {
             const resolvedInst = resolveCharacterInstance(pid, interactionData);
             if (!resolvedInst) {
@@ -3184,7 +3180,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
             seenPassengerKeys.add(resolvedInst.instanceId);
             validPassengers.push(resolvedInst);
         }
-
         const totalCapacity = getTotalTransportCapacity(interactionData, pullingTransport);
         const totalTravellers = 1 + validPassengers.length;
         if (totalTravellers > totalCapacity) {
@@ -3195,11 +3190,9 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 displayReplacement: '[Error: Capacity exceeded]',
             };
         }
-
         const distanceKm = computeMovementCost(currentLocId, destLocation.id, interactionData.locations || []);
         const requiredEnergy = computeTransportEnergyCost(interactionData, pullingTransport, distanceKm);
         const liveEnergy = getLiveTransportEnergy(interactionData, pullingTransport);
-
         if (requiredEnergy > liveEnergy) {
             return {
                 toolType: 'transport',
@@ -3208,7 +3201,6 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 displayReplacement: '[Error: Insufficient energy]',
             };
         }
-
         appendPendingAction(nextMessage, {
             type: 'transport',
             payload: {
@@ -3221,15 +3213,12 @@ function executeTransport(args: string, nextMessage: BaseMessage, interactionDat
                 quietEnter: String(quietEnter),
             },
         });
-
         if (quietLeave) {
             return { toolType: 'transport', args, text: '', displayReplacement: '' };
         }
-
         const passengerSuffix = validPassengers.length > 0
             ? ` with ${validPassengers.map(p => getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, p.character, p.timelineId, interactionData)).join(', ')}`
             : '';
-
         return {
             toolType: 'transport',
             args,
@@ -3252,15 +3241,12 @@ function executeSleepSurface(args: string, nextMessage: BaseMessage, interaction
     const pArgs = parsePythonArgs(args);
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'sleep';
     let turns = pArgs.getNumber(1, 'turns', 'duration', 'count');
-
     if (!pArgs.isJson && action && !['sleep', 'wake', 'list'].includes(action) && /^\d+$/.test(action)) {
         turns = Number.parseInt(action, 10);
         action = 'sleep';
     }
-
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
     const name = nextMessage.character.name;
-
     if (action === 'list') {
         const targets = getCharacterTimelineInstances(interactionData)
             .filter(inst =>
@@ -3279,10 +3265,8 @@ function executeSleepSurface(args: string, nextMessage: BaseMessage, interaction
             });
         return { toolType: 'sleep_surface', args, text: JSON.stringify({ targets }), displayReplacement: `[😴 ${targets.length} target(s)]` };
     }
-
     const latest = findLatestMessage(interactionData, nextMessage.character, undefined, selfTimelineId)?.message;
     const current = nextMessage.unconsciousDuration ?? latest?.unconsciousDuration;
-
     if (action === 'wake') {
         if (current === undefined || current <= 0) {
             return { toolType: 'sleep_surface', args, text: `${name} is already conscious.`, displayReplacement: `[😴 ${name} already conscious]` };
@@ -3291,25 +3275,20 @@ function executeSleepSurface(args: string, nextMessage: BaseMessage, interaction
         nextMessage.wakeReason = 'forced';
         return { toolType: 'sleep_surface', args, text: `${name} forced themselves awake.`, displayReplacement: `[😴 ${name} forced awake]` };
     }
-
     if (action !== 'sleep') {
         return { toolType: 'sleep_surface', args, text: `[Error: Unknown sleep_surface action "${action}". Expected sleep, wake, or list.]`, displayReplacement: '[Error: Unknown action]' };
     }
-
     if (current !== undefined && current > 0) {
         return { toolType: 'sleep_surface', args, text: `${name} is already asleep.`, displayReplacement: `[😴 ${name} already asleep]` };
     }
-
     if (turns === undefined || !Number.isInteger(turns) || turns < 1) {
         return helpResult('sleep_surface', 'action="sleep|wake|list", turns=1', 'sleep on a surface for a positive integer number of turns (self only)');
     }
-
     const r = getLiveTotalStaminaRatio(nextMessage.character, interactionData, selfTimelineId);
     const jitter = 0.8 + Math.random() * 0.4;          // ±20%
     const fatigueBias = 1 + 0.5 * (1 - r);             // up to +50% when exhausted
     const actual = Math.max(1, Math.round(turns * jitter * fatigueBias));
     nextMessage.unconsciousDuration = actual;
-
     return {
         toolType: 'sleep_surface', args,
         text: `${name} lies down to sleep, intending ${turns} turn(s). Their body expects about ${actual} turn(s) of rest.`,
@@ -3350,11 +3329,9 @@ function executeTimer(args: string, nextMessage: BaseMessage, interactionData: I
     if (!action) {
         return helpResult('timer', 'action="set|check|delete|list", name="...", duration="..."', 'manage countdown timers');
     }
-
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const timers = activeActions.timers ? [...activeActions.timers] : [];
     const now = Date.now();
-
     switch (action) {
         case 'set': {
             const name = pArgs.get(1, 'name', 'timer_name');
@@ -3404,15 +3381,12 @@ function executeStopwatch(args: string, nextMessage: BaseMessage, interactionDat
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const name = pArgs.get(1, 'name', 'stopwatch_name');
-
     if (!action) {
         return helpResult('stopwatch', 'action="start|stop|pause|resume|reset|check|list", name="..."', 'manage stopwatch counters');
     }
-
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const stopwatches = activeActions.stopwatches ? [...activeActions.stopwatches] : [];
     const now = Date.now();
-
     switch (action) {
         case 'start': {
             if (!name) return { toolType: 'stopwatch', args, text: '[Error: stopwatch(action="start", name="...") requires name]', displayReplacement: '[Error: Usage]' };
@@ -3485,11 +3459,9 @@ function executeSchedule(args: string, nextMessage: BaseMessage, interactionData
     if (!action) {
         return helpResult('schedule', 'action="set|set_repeat|cancel|cancel_all|list", name="...", duration="...", action_desc="..."', 'schedule automated actions');
     }
-
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const schedules = activeActions.schedules ? [...activeActions.schedules] : [];
     const now = Date.now();
-
     switch (action) {
         case 'set': {
             const name = pArgs.get(1, 'name', 'schedule_name');
@@ -3576,11 +3548,9 @@ async function executeWeb(
     const pArgs = parsePythonArgs(args);
     const input = pArgs.get(0, 'url_or_search_query', 'query_or_url', 'query', 'url', 'search') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!input) return helpResult('web', 'url_or_search_query="..."', 'search the web or fetch a URL');
-
     if (context.signal?.aborted) {
         return { toolType: 'web', args, text: '[Error: Fetch aborted]', displayReplacement: '[Error: Fetch failed]' };
     }
-
     try {
         const isDirectUrl = /^https?:\/\//i.test(input);
         const urlToFetch = isDirectUrl ? input : buildSearchUrl([input]);
@@ -3609,7 +3579,6 @@ function executeLookup(args: string, _nextMessage: BaseMessage, interactionData:
     if (!query) {
         return helpResult('lookup', 'keyword="..."', 'search contexts, transports, events, and world lore for keywords');
     }
-
     const matches: string[] = [];
     for (const ctx of interactionData.contexts || []) {
         const search = `${ctx.name} ${ctx.text} ${ctx.description}`.toLowerCase();
@@ -3630,7 +3599,6 @@ function executeLookup(args: string, _nextMessage: BaseMessage, interactionData:
             matches.push(`[Event - ${ev.name}]: ${(ev.text || ev.description || '').slice(0, 150)}...`);
         }
     }
-
     return { toolType: 'lookup', args, text: matches.join('\n') || `No results for "${query}"`, displayReplacement: `[🔍 ${matches.length} result(s)]` };
 }
 
@@ -3639,22 +3607,17 @@ function executeLookup(args: string, _nextMessage: BaseMessage, interactionData:
 function executeMap(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const locs = (interactionData.locations || []).map(l => ({ location_id: l.id, name: l.name }));
         return { toolType: 'map', args, text: JSON.stringify({ locations: locs }), displayReplacement: `[🗺️ ${locs.length} location(s)]` };
     }
-
     const targetQuery = pArgs.get(0, 'to_location_id', 'target_location_id', 'target', 'to', 'destination');
     const fromQuery = pArgs.get(1, 'from_location_id', 'from', 'source');
-
     if (!targetQuery) {
         return helpResult('map', 'to="...", from="..."', 'calculate distance between locations');
     }
-
     let fromLoc: Location | undefined;
     let toLoc: Location | undefined;
-
     if (fromQuery) {
         fromLoc = resolveLocation(fromQuery, interactionData);
         toLoc = resolveLocation(targetQuery, interactionData);
@@ -3662,10 +3625,8 @@ function executeMap(args: string, nextMessage: BaseMessage, interactionData: Int
         fromLoc = getCurrentLocation(interactionData, nextMessage.character, nextMessage.timelineId);
         toLoc = resolveLocation(targetQuery, interactionData);
     }
-
     if (!fromLoc || !toLoc) return { toolType: 'map', args, text: '[Error: Locations not found]', displayReplacement: '[Error: Locations not found]' };
     if (fromLoc.id === toLoc.id) return { toolType: 'map', args, text: `Already at "${toLoc.name}".`, displayReplacement: `[🗺️ Already at "${toLoc.name}"]` };
-
     let distanceKm = fromLoc.locationIdDistances?.[toLoc.id];
     if (distanceKm === undefined && fromLoc.latitude !== undefined && fromLoc.longitude !== undefined && toLoc.latitude !== undefined && toLoc.longitude !== undefined) {
         const R = 6371;
@@ -3674,7 +3635,6 @@ function executeMap(args: string, nextMessage: BaseMessage, interactionData: Int
         const a = Math.sin(dLat / 2) ** 2 + Math.cos(fromLoc.latitude * Math.PI / 180) * Math.cos(toLoc.latitude * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
         distanceKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
-
     if (distanceKm === undefined) return { toolType: 'map', args, text: '[Error: Distance cannot be determined]', displayReplacement: '[Error: Unknown distance]' };
     const rounded = Math.round(distanceKm * 10) / 10;
     return { toolType: 'map', args, text: `Distance: ${rounded} km.`, displayReplacement: `[🗺️ ${fromLoc.name} -> ${toLoc.name}: ${rounded} km]` };
@@ -3686,32 +3646,26 @@ function executeAudio(args: string, _nextMessage: BaseMessage, interactionData: 
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const tracks = interactionData.audioTracks || useEntitiesStore.getState().allAudioTracks || [];
-
     if (!action) {
         return helpResult('audio', 'action="play|stop", track_id="..."', 'manage background audio playback');
     }
-
     if (action === 'list') {
         const list = tracks.map(t => ({ track_id: t.id, name: t.name, category: t.audioCategory }));
         return { toolType: 'audio', args, text: JSON.stringify({ audio_tracks: list }), displayReplacement: `[🔊 ${list.length} track(s)]` };
     }
-
     const trackId = pArgs.get(1, 'track_id', 'track', 'name') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
     const q = trackId ? trackId.toLowerCase() : '';
     const track = trackId ? tracks.find(t => t.id.toLowerCase() === q || t.id.toLowerCase().startsWith(q)) : undefined;
     const audioEngine = getAudioEngine();
-
     if (action === 'play') {
         if (!track) return { toolType: 'audio', args, text: `[Error: Track "${trackId}" not found]`, displayReplacement: '[Error: Track not found]' };
         audioEngine.startTrack(track);
         return { toolType: 'audio', args, text: `Playing "${track.name}".`, displayReplacement: `[🔊 Playing "${track.name}"]` };
     }
-
     if (action === 'stop') {
         if (track) audioEngine.stopTrack(track.id);
         return { toolType: 'audio', args, text: track ? `Stopped "${track.name}".` : 'Stopped audio.', displayReplacement: `[🔇 Stopped audio]` };
     }
-
     return { toolType: 'audio', args, text: `[Error: Unknown audio action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -3723,10 +3677,8 @@ function executeNote(args: string, nextMessage: BaseMessage, interactionData: In
     if (!action) {
         return helpResult('note', 'action="set|get|delete|list", key="...", text="..."', 'manage persistent character notes');
     }
-
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const notes = activeActions.notes ? { ...activeActions.notes } : {};
-
     switch (action) {
         case 'set': {
             const key = pArgs.get(1, 'key', 'name');
@@ -3765,12 +3717,10 @@ function executeInventory(args: string, nextMessage: BaseMessage, interactionDat
     if (!action) {
         return helpResult('inventory', 'action="list|add|remove|set", item="...", qty=1, value=None', 'manage character inventory items');
     }
-
     const latest = findLatestMessage(interactionData, nextMessage.character, undefined, nextMessage.timelineId);
     const inventory: Inventory = nextMessage.inventory
         ? { ...nextMessage.inventory }
         : (latest?.message?.inventory ? { ...latest.message.inventory } : {});
-
     switch (action) {
         case 'list': {
             const items = Object.entries(inventory).map(([k, v]) => `${k}: ${v}`);
@@ -3831,17 +3781,14 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     if (!action) return helpResult('trade', 'action="give|take|offer|accept|decline|list_offers", ...', 'transfer items or manage trade offers');
-
     if (action === 'list_characters') {
         const chars = listSessionCharacterInstances(interactionData);
         return { toolType: 'trade', args, text: JSON.stringify({ characters: chars }), displayReplacement: `[🤝 ${chars.length} character(s)]` };
     }
-
     const latest = findLatestMessage(interactionData, nextMessage.character, undefined, nextMessage.timelineId);
     const myInv: Inventory = nextMessage.inventory
         ? { ...nextMessage.inventory }
         : (latest?.message?.inventory ? { ...latest.message.inventory } : {});
-
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const offers = activeActions.tradeOffers ? [...activeActions.tradeOffers] : [];
 
@@ -3854,19 +3801,15 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         }
         const targetInst = resolveCharacterInstance(targetQuery, interactionData);
         if (!targetInst) return { toolType: 'trade', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
-
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
         if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         const targetInv: Inventory = targetLatest.message.inventory ? { ...targetLatest.message.inventory } : {};
-
         const myQty = typeof myInv[item] === 'number' ? (myInv[item] as number) : 0;
         if (myQty < qty) return { toolType: 'trade', args, text: `[Error: Not enough "${item}". Have ${myQty}, need ${qty}]`, displayReplacement: '[Error: Lacks items]' };
-
         if (myQty <= qty) delete myInv[item]; else myInv[item] = myQty - qty;
         targetInv[item] = (typeof targetInv[item] === 'number' ? (targetInv[item] as number) : 0) + qty;
         nextMessage.inventory = myInv;
         targetLatest.message.inventory = targetInv;
-
         const targetName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return { toolType: 'trade', args, text: `Gave ${qty}x "${item}" to ${targetName}.`, displayReplacement: `[🤝 Gave ${qty}x ${item} to ${targetName}]` };
     }
@@ -3880,19 +3823,15 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         }
         const targetInst = resolveCharacterInstance(targetQuery, interactionData);
         if (!targetInst) return { toolType: 'trade', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
-
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
         if (!targetLatest) return { toolType: 'trade', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         const targetInv: Inventory = targetLatest.message.inventory ? { ...targetLatest.message.inventory } : {};
-
         const theirQty = typeof targetInv[item] === 'number' ? (targetInv[item] as number) : 0;
         if (theirQty < qty) return { toolType: 'trade', args, text: `[Error: Target only has ${theirQty}x "${item}"]`, displayReplacement: '[Error: Target lacks items]' };
-
         if (theirQty <= qty) delete targetInv[item]; else targetInv[item] = theirQty - qty;
         myInv[item] = (typeof myInv[item] === 'number' ? (myInv[item] as number) : 0) + qty;
         nextMessage.inventory = myInv;
         targetLatest.message.inventory = targetInv;
-
         const targetName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return { toolType: 'trade', args, text: `Took ${qty}x "${item}" from ${targetName}.`, displayReplacement: `[🤝 Took ${qty}x ${item} from ${targetName}]` };
     }
@@ -3906,7 +3845,6 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         }
         const targetInst = resolveCharacterInstance(targetQuery, interactionData);
         if (!targetInst) return { toolType: 'trade', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
-
         const offerId = uuidv4().slice(0, 8);
         const newOffer: TradeOffer = {
             id: offerId,
@@ -3919,7 +3857,6 @@ function executeTrade(args: string, nextMessage: BaseMessage, interactionData: I
         offers.push(newOffer);
         activeActions.tradeOffers = offers;
         nextMessage.activeToolActions = activeActions;
-
         const targetName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return { toolType: 'trade', args, text: `Offered trade [${offerId}] to ${targetName} (Give: ${JSON.stringify(giveItems)}, Take: ${JSON.stringify(takeItems)}).`, displayReplacement: `[🤝 Offered trade to ${targetName}]` };
     }
@@ -3949,7 +3886,6 @@ function executeInvite(args: string, nextMessage: BaseMessage, interactionData: 
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-
     if (action === 'list') {
         const currentLocId = getCurrentLocationId(interactionData, nextMessage.character, selfTimelineId);
         const invitees = getCharacterTimelineInstances(interactionData)
@@ -3972,13 +3908,10 @@ function executeInvite(args: string, nextMessage: BaseMessage, interactionData: 
             });
         return { toolType: 'invite', args, text: JSON.stringify({ characters: invitees }), displayReplacement: `[📨 ${invitees.length} invitee(s)]` };
     }
-
     const targetQuery = pArgs.get(0, 'character_id', 'character', 'target', 'id') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!targetQuery) return helpResult('invite', 'character_id="..."', 'bring existing participant to current location');
-
     const targetInst = resolveCharacterInstance(targetQuery, interactionData);
     if (!targetInst) return { toolType: 'invite', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
-
     appendPendingAction(nextMessage, {
         type: 'invite',
         payload: {
@@ -3999,33 +3932,27 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
     const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
     const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-
     const currentLocation = getCurrentLocation(interactionData, nextMessage.character, selfTimelineId);
     if (!currentLocation) {
         return { toolType: 'kick', args, text: '[Error: Current character location unknown]', displayReplacement: '[Error: Unknown location]' };
     }
-
     const coLocatedInstances = getCharacterTimelineInstances(interactionData).filter(inst => {
         if (inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId) {
             return false;
         }
         return isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, inst.character, inst.timelineId);
     });
-
     if (action === 'list_characters' || (!pArgs.isJson && targetQuery?.toLowerCase() === 'characters')) {
         const list = coLocatedInstances.map(
             inst => `${formatCharacterInstanceName(inst.character.name, inst.timelineId)} (${formatCharacterInstanceId(inst.character.id, inst.timelineId)})`
         );
         return { toolType: 'kick', args, text: list.join('\n') || 'No co-located characters', displayReplacement: `[👢 ${list.length} character(s)]` };
     }
-
     if (action === 'list_locations' || (!pArgs.isJson && targetQuery?.toLowerCase() === 'locations')) {
         const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, selfTimelineId);
         return { toolType: 'kick', args, text: reachable.map(l => `${l.name} (${l.id})`).join('\n') || 'No reachable locations', displayReplacement: `[👢 ${reachable.length} location(s)]` };
     }
-
     if (!targetQuery) return helpResult('kick', 'character_id="...", destination_location_id=None, quiet_leave=False, quiet_enter=False', 'eject character from location');
-
     const resolvedTarget = resolveCharacterInstance(targetQuery, interactionData);
     const matchingCoLocated = resolvedTarget
         ? coLocatedInstances.find(inst =>
@@ -4033,19 +3960,15 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
             (!resolvedTarget.explicitTimeline || inst.timelineId === resolvedTarget.timelineId)
         )
         : undefined;
-
     if (!matchingCoLocated) {
         return { toolType: 'kick', args, text: `[Error: Character "${targetQuery}" is not in this location to be kicked]`, displayReplacement: '[Error: Target not here]' };
     }
-
     const targetInstanceId = formatCharacterInstanceId(matchingCoLocated.character.id, matchingCoLocated.timelineId);
     const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, matchingCoLocated.character, matchingCoLocated.timelineId, interactionData);
-
     const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, selfTimelineId);
     if (reachable.length === 0) {
         return { toolType: 'kick', args, text: `[Error: Cannot kick ${targetDisplayName}- there are no accessible exits from ${currentLocation.name}]`, displayReplacement: '[Error: No exits]' };
     }
-
     const destLocQuery = pArgs.get(1, 'destination_location_id', 'destination', 'location_id', 'to');
     let destLoc: Location | undefined;
     if (destLocQuery) {
@@ -4066,7 +3989,6 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
             return { toolType: 'kick', args, text: `[Error: All adjacent exits are locked]`, displayReplacement: '[Error: Exits locked]' };
         }
     }
-
     appendPendingAction(nextMessage, {
         type: 'kick',
         payload: {
@@ -4078,11 +4000,9 @@ function executeKick(args: string, nextMessage: BaseMessage, interactionData: In
             quietEnter: String(quietEnter),
         }
     });
-
     if (quietLeave) {
         return { toolType: 'kick', args, text: '', displayReplacement: '' };
     }
-
     return {
         toolType: 'kick', args,
         text: `${targetDisplayName} was kicked out of "${currentLocation.name}".`,
@@ -4099,12 +4019,10 @@ function extractReasoningFromText(text: string): string[] {
     const callEnd = escapeRegex(toolCallEndString);
     const resStart = escapeRegex(toolResultStartString);
     const resEnd = escapeRegex(toolResultEndString);
-
     const tokenRegex = new RegExp(`${callStart}([\\s\\S]*?)${callEnd}|${resStart}(think\\([\\s\\S]*?\\))${resEnd}`, 'g');
     for (const m of text.matchAll(tokenRegex)) {
         const callInner = m[1];
         const legacyResInner = m[2];
-
         if (callInner) {
             if (/^\s*\{/.test(callInner)) {
                 try {
@@ -4145,25 +4063,19 @@ function extractReasoningFromText(text: string): string[] {
 function executeMindReader(args: string, _nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const chars = listSessionCharacterInstances(interactionData);
         return { toolType: 'mind_reader', args, text: JSON.stringify({ characters: chars }), displayReplacement: `[🧠 ${chars.length} character(s)]` };
     }
-
     const targetQuery = pArgs.get(0, 'character_id', 'target', 'character', 'id') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const limit = pArgs.getNumber(1, 'limit', 'count', 'depth') ?? 1;
-
     if (!targetQuery) {
         return helpResult('mind_reader', 'target="...", limit=3', 'read the recent internal thoughts (think tool calls) of a target character');
     }
-
     const targetInst = resolveCharacterInstance(targetQuery, interactionData);
-
     if (!targetInst) {
         return { toolType: 'mind_reader', args, text: `[Error: Character "${targetQuery}" not found]`, displayReplacement: '[❌ Target not found]' };
     }
-
     const { character: targetChar, timelineId: targetTimelineId } = targetInst;
     const targetDisplayName = getActorPerspectiveName(_nextMessage.character, _nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const history = getGlobalMessageHistory(interactionData);
@@ -4173,9 +4085,7 @@ function executeMindReader(args: string, _nextMessage: BaseMessage, interactionD
             normalizeTimelineId(m.timelineId) === targetTimelineId &&
             (m.messageType === 'chat' || m.messageType === 'whisper')
     );
-
     const extractedThoughts: string[] = [];
-
     for (let i = targetMessages.length - 1; i >= 0; i--) {
         const msg = targetMessages[i] as ChatMessage | WhisperMessage;
         const found = extractReasoningFromText(msg.text || '');
@@ -4186,9 +4096,7 @@ function executeMindReader(args: string, _nextMessage: BaseMessage, interactionD
             break;
         }
     }
-
     const finalThoughts = extractedThoughts.slice(-limit);
-
     if (finalThoughts.length === 0) {
         return {
             toolType: 'mind_reader',
@@ -4197,10 +4105,8 @@ function executeMindReader(args: string, _nextMessage: BaseMessage, interactionD
             displayReplacement: `🧠 [Mind Reader: ${targetDisplayName}'s mind is quiet]`
         };
     }
-
     const compiledThoughts = finalThoughts.map((t, idx) => `Thought ${idx + 1}: "${t}"`).join('\n---\n');
     const resultText = `[mind_reader: You peer into ${targetDisplayName}'s mind and hear their unspoken thoughts:\n${compiledThoughts}]`;
-
     return {
         toolType: 'mind_reader',
         args,
@@ -4219,10 +4125,8 @@ function executeSuppressionTool(
 ): ToolResult {
     const pArgs = parsePythonArgs(args);
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-
     let targetCharQuery = pArgs.get(0, 'target_character_id', 'target', 'character_id', 'character');
     let probability = pArgs.getNumber(1, 'probability', 'value', 'chance', 'level');
-
     if (!pArgs.isJson && probability === undefined) {
         if (targetCharQuery && !Number.isNaN(Number(targetCharQuery))) {
             probability = Number(targetCharQuery);
@@ -4231,7 +4135,6 @@ function executeSuppressionTool(
             probability = pArgs.getNumber(1);
         }
     }
-
     if (probability === undefined || probability < 0 || probability > 1) {
         return helpResult(
             `${suppressionType}_suppression`,
@@ -4239,7 +4142,6 @@ function executeSuppressionTool(
             `set the ${suppressionType} suppression probability (0.0 to 1.0)`
         );
     }
-
     const targetInst: ResolvedCharacterInstance | undefined = targetCharQuery
         ? resolveCharacterInstance(targetCharQuery, interactionData)
         : {
@@ -4249,7 +4151,6 @@ function executeSuppressionTool(
             instanceId: formatCharacterInstanceId(nextMessage.character.id, selfTimelineId),
             displayName: formatCharacterInstanceName(nextMessage.character.name, selfTimelineId),
         };
-
     if (!targetInst) {
         return {
             toolType: `${suppressionType}_suppression`,
@@ -4258,11 +4159,9 @@ function executeSuppressionTool(
             displayReplacement: '[Error: Target not found]',
         };
     }
-
     const { character: targetChar, timelineId: targetTimelineId } = targetInst;
     const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
-
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
             return {
@@ -4273,7 +4172,6 @@ function executeSuppressionTool(
             };
         }
     }
-
     const targetLatest = findLatestMessage(interactionData, targetChar, undefined, targetTimelineId);
     if (!isExactSelf && !targetLatest) {
         return {
@@ -4283,19 +4181,15 @@ function executeSuppressionTool(
             displayReplacement: '[Error: Target missing]',
         };
     }
-
     const baseSuppressions = isExactSelf
         ? (nextMessage.characterSuppressions ?? targetLatest?.message?.characterSuppressions)
         : targetLatest?.message?.characterSuppressions;
-
     const updatedSuppressions: Record<string, number | undefined> = baseSuppressions ? { ...baseSuppressions } : {};
-
     if (probability === 0) {
         delete updatedSuppressions[suppressionType];
     } else {
         updatedSuppressions[suppressionType] = probability;
     }
-
     if (isExactSelf) {
         nextMessage.characterSuppressions = updatedSuppressions as any;
     } else {
@@ -4309,7 +4203,6 @@ function executeSuppressionTool(
             },
         });
     }
-
     const actionText = probability === 0 ? 'cleared' : `set to ${(probability * 100).toFixed(0)}%`;
     return {
         toolType: `${suppressionType}_suppression`,
@@ -4325,20 +4218,16 @@ function executeOracle(args: string, _nextMessage: BaseMessage, interactionData:
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const locations = interactionData.locations || [];
-
     if (action === 'list') {
         const list = locations.map(l => ({ location_id: l.id, name: l.name }));
         return { toolType: 'oracle', args, text: JSON.stringify({ locations: list }), displayReplacement: `[🔮 ${list.length} location(s)]` };
     }
-
     const targetLocQuery = pArgs.get(0, 'location_id', 'location', 'target', 'place', 'to');
     const limit = pArgs.getNumber(1, 'limit', 'count') ?? 5;
-
     if (!targetLocQuery) {
         const locList = locations.map(l => `"${l.name}" (${l.id})`).join(', ');
         return { toolType: 'oracle', args, text: `The scrying glass is unfocused. Available locations in this world: ${locList}. Specify a location to peer into it.`, displayReplacement: '[🔮 Oracle: Unfocused]' };
     }
-
     const targetLoc = locations.find(l =>
         l.id.toLowerCase() === targetLocQuery.toLowerCase() ||
         l.id.toLowerCase().startsWith(targetLocQuery.toLowerCase())
@@ -4346,10 +4235,8 @@ function executeOracle(args: string, _nextMessage: BaseMessage, interactionData:
     if (!targetLoc) {
         return { toolType: 'oracle', args, text: `[Error: Location "${targetLocQuery}" does not exist in the world map]`, displayReplacement: '[🔮 Oracle: Unknown location]' };
     }
-
     const remoteMessages = getLocationMessageHistory(interactionData, targetLoc.id, characterExternalTextMessageTypes, limit);
     if (remoteMessages.length === 0) return { toolType: 'oracle', args, text: `The scrying vision clears over ${targetLoc.name}, but the area is completely empty and silent right now.`, displayReplacement: `[🔮 Scried: ${targetLoc.name} (Empty)]` };
-
     const visionTranscript = remoteMessages.map(m => `[${formatCharacterInstanceName(m.character.name, m.timelineId)}]: ${(m as ChatMessage).text}`).join('\n');
     return { toolType: 'oracle', args, text: `[Scrying Vision of ${targetLoc.name}]:\n${visionTranscript}`, displayReplacement: `[🔮 Scried upon "${targetLoc.name}"]` };
 }
@@ -4359,26 +4246,20 @@ function executeOracle(args: string, _nextMessage: BaseMessage, interactionData:
 function executeTeleport(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const list = (interactionData.locations || []).map(l => ({ location_id: l.id, name: l.name }));
         return { toolType: 'teleport', args, text: JSON.stringify({ locations: list }), displayReplacement: `[⚡ ${list.length} location(s)]` };
     }
-
     const targetQuery = pArgs.get(0, 'location_id', 'location', 'destination', 'target') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
     const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
-
     if (!targetQuery) return helpResult('teleport', 'location_id="...", quiet_leave=False, quiet_enter=False', 'instantly move character to any location');
-
     const targetLocation = resolveLocation(targetQuery, interactionData);
     if (!targetLocation) return { toolType: 'teleport', args, text: `[Error: Location "${targetQuery}" not found]`, displayReplacement: '[Error: Not found]' };
-
     const currentLocation = getCurrentLocation(interactionData, nextMessage.character, nextMessage.timelineId);
     if (currentLocation && targetLocation.id === currentLocation.id) {
         return { toolType: 'teleport', args, text: `Already at "${targetLocation.name}".`, displayReplacement: `[⚡ Already at "${targetLocation.name}"]` };
     }
-
     const originName = currentLocation ? `"${currentLocation.name}"` : 'the area';
     appendPendingAction(nextMessage, {
         type: 'teleport',
@@ -4389,11 +4270,9 @@ function executeTeleport(args: string, nextMessage: BaseMessage, interactionData
             quietEnter: String(quietEnter),
         }
     });
-
     if (quietLeave) {
         return { toolType: 'teleport', args, text: '', displayReplacement: '' };
     }
-
     return {
         toolType: 'teleport', args,
         text: `${nextMessage.character.name} vanished from ${originName}.`,
@@ -4408,7 +4287,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'list';
     const character = nextMessage.character;
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-
     const myPhysicalKeys = nextMessage.physicalKeyIds !== undefined
         ? [...nextMessage.physicalKeyIds]
         : [...(getCharacterPhysicalKeyIds(interactionData, character, selfTimelineId) || [])];
@@ -4437,11 +4315,9 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
     if (action === 'lock' || action === 'unlock') {
         const locQuery = pArgs.get(1, 'location_id', 'location');
         const transportQuery = pArgs.get(1, 'transport_id', 'transport');
-
         if (!locQuery && !transportQuery) {
             return helpResult('key', 'action="lock|unlock", location_id="..." | transport_id="..."', 'lock or unlock a location or transport');
         }
-
         if (transportQuery) {
             const targetTransport = resolveTransport(transportQuery, interactionData);
             if (!targetTransport) {
@@ -4462,7 +4338,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             const physicalLocks = getTransportPhysicalLockIds(interactionData, targetTransport.id);
             const remoteLocks = getTransportRemoteLockIds(interactionData, targetTransport.id);
             const timelineId = selfTimelineId ?? prevTransMsg?.timelineId;
-
             const updatedTransMsg = buildUpdatedTransportMessage(prevTransMsg, {
                 locationId: tLocId,
                 currentEnergy: liveEnergy,
@@ -4485,7 +4360,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: `[${action === 'lock' ? '🔒 Locked' : '🔓 Unlocked'} "${targetTransport.name}"]`,
             };
         }
-
         const targetLoc = resolveLocation(locQuery!, interactionData);
         if (!targetLoc) {
             return { toolType: 'key', args, text: `[Error: Location "${locQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
@@ -4498,13 +4372,11 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Key access denied]',
             };
         }
-
         const now = Date.now();
         const prevLocMsg = getLatestLocationMessage(interactionData, targetLoc.id);
         const physicalLocks = getLocationPhysicalLockIds(interactionData, targetLoc.id);
         const remoteLocks = getLocationRemoteLockIds(interactionData, targetLoc.id);
         const timelineId = selfTimelineId ?? prevLocMsg?.timelineId;
-
         const updatedLocMsg = buildUpdatedLocationMessage(prevLocMsg, {
             isLocked: action === 'lock',
             physicallockIds: physicalLocks,
@@ -4539,7 +4411,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             : keyTypeRaw === 'physical'
                 ? (hasPhysical ? 'physical' : null)
                 : (hasPhysical ? 'physical' : hasRemote ? 'remote' : null);
-
         if (!resolvedKeyType) {
             return {
                 toolType: 'key',
@@ -4548,7 +4419,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Key not held]',
             };
         }
-
         if (resolvedKeyType === 'physical') {
             myPhysicalKeys.push(keyId);
             nextMessage.physicalKeyIds = myPhysicalKeys;
@@ -4568,11 +4438,9 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
         const keyId = pArgs.get(1, 'key_id', 'key');
         const targetCharQuery = pArgs.get(2, 'character_id', 'target_character_id', 'character', 'to');
         const keyTypeRaw = pArgs.get(3, 'key_type', 'type')?.toLowerCase();
-
         if (!keyId || !targetCharQuery) {
             return helpResult('key', 'action="give", key_id="...", character_id="...", key_type="physical|remote"', 'give a key to another character');
         }
-
         const targetInst = resolveCharacterInstance(targetCharQuery, interactionData);
         if (!targetInst) {
             return { toolType: 'key', args, text: `[Error: Character "${targetCharQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
@@ -4581,7 +4449,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
         if (!targetLatest) {
             return { toolType: 'key', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         }
-
         const hasRemote = myRemoteKeys.includes(keyId);
         const hasPhysical = myPhysicalKeys.includes(keyId);
         const resolvedKeyType: 'physical' | 'remote' | null = keyTypeRaw === 'remote'
@@ -4589,7 +4456,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             : keyTypeRaw === 'physical'
                 ? (hasPhysical ? 'physical' : null)
                 : (hasRemote ? 'remote' : hasPhysical ? 'physical' : null);
-
         if (!resolvedKeyType) {
             return {
                 toolType: 'key',
@@ -4598,7 +4464,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Key not held]',
             };
         }
-
         if (resolvedKeyType === 'physical') {
             if (!isInstanceCoLocatedWith(interactionData, character, selfTimelineId, targetInst.character, targetInst.timelineId)) {
                 return {
@@ -4611,7 +4476,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             const idx = myPhysicalKeys.indexOf(keyId);
             if (idx !== -1) myPhysicalKeys.splice(idx, 1);
             nextMessage.physicalKeyIds = myPhysicalKeys;
-
             const theirPhys = targetLatest.message.physicalKeyIds !== undefined
                 ? [...targetLatest.message.physicalKeyIds]
                 : [...(getCharacterPhysicalKeyIds(interactionData, targetInst.character, targetInst.timelineId) || [])];
@@ -4621,14 +4485,12 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             const idx = myRemoteKeys.indexOf(keyId);
             if (idx !== -1) myRemoteKeys.splice(idx, 1);
             nextMessage.remoteKeyIds = myRemoteKeys;
-
             const theirRem = targetLatest.message.remoteKeyIds !== undefined
                 ? [...targetLatest.message.remoteKeyIds]
                 : [...(getCharacterRemoteKeyIds(interactionData, targetInst.character, targetInst.timelineId) || [])];
             theirRem.push(keyId);
             targetLatest.message.remoteKeyIds = theirRem;
         }
-
         const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return {
             toolType: 'key',
@@ -4641,11 +4503,9 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
     if (action === 'take') {
         const keyId = pArgs.get(1, 'key_id', 'key');
         const targetCharQuery = pArgs.get(2, 'character_id', 'target_character_id', 'character', 'from');
-
         if (!keyId || !targetCharQuery) {
             return helpResult('key', 'action="take", key_id="...", character_id="..."', 'take a physical key from a co-located character');
         }
-
         const targetInst = resolveCharacterInstance(targetCharQuery, interactionData);
         if (!targetInst) {
             return { toolType: 'key', args, text: `[Error: Character "${targetCharQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
@@ -4658,12 +4518,10 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Target not co-located]',
             };
         }
-
         const targetLatest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
         if (!targetLatest) {
             return { toolType: 'key', args, text: `[Error: Target has no message history]`, displayReplacement: '[Error: Target missing]' };
         }
-
         const theirPhys = targetLatest.message.physicalKeyIds !== undefined
             ? [...targetLatest.message.physicalKeyIds]
             : [...(getCharacterPhysicalKeyIds(interactionData, targetInst.character, targetInst.timelineId) || [])];
@@ -4676,13 +4534,10 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Target lacks key]',
             };
         }
-
         theirPhys.splice(idx, 1);
         targetLatest.message.physicalKeyIds = theirPhys;
-
         myPhysicalKeys.push(keyId);
         nextMessage.physicalKeyIds = myPhysicalKeys;
-
         const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
         return {
             toolType: 'key',
@@ -4697,11 +4552,9 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
         const transportQuery = pArgs.get(1, 'transport_id', 'transport');
         const lockTypeRaw = pArgs.get(2, 'key_type', 'lock_type', 'type')?.toLowerCase();
         const lockType: 'physical' | 'remote' = lockTypeRaw === 'remote' ? 'remote' : 'physical';
-
         if (!locQuery && !transportQuery) {
             return helpResult('key', `action="${action}", location_id="..." | transport_id="...", key_type="physical|remote"`, 'add or remove a lock on an owned location or transport');
         }
-
         if (transportQuery) {
             const targetTransport = resolveTransport(transportQuery, interactionData);
             if (!targetTransport) {
@@ -4715,7 +4568,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                     displayReplacement: '[Error: Lock modification denied]',
                 };
             }
-
             const now = Date.now();
             const prevTransMsg = getLatestTransportMessage(interactionData, targetTransport.id);
             const tLocId = prevTransMsg?.locationId || getCurrentLocationId(interactionData, character, selfTimelineId) || 'global';
@@ -4723,7 +4575,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
             let physicalLocks = [...getTransportPhysicalLockIds(interactionData, targetTransport.id)];
             let remoteLocks = [...getTransportRemoteLockIds(interactionData, targetTransport.id)];
             const timelineId = selfTimelineId ?? prevTransMsg?.timelineId;
-
             if (action === 'add_lock') {
                 const { updatedLockIds, newLockId } = addLockUuid(lockType === 'physical' ? physicalLocks : remoteLocks);
                 if (lockType === 'physical') {
@@ -4782,7 +4633,6 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 };
             }
         }
-
         const targetLoc = resolveLocation(locQuery!, interactionData);
         if (!targetLoc) {
             return { toolType: 'key', args, text: `[Error: Location "${locQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
@@ -4795,13 +4645,11 @@ function executeKey(args: string, nextMessage: BaseMessage, interactionData: Int
                 displayReplacement: '[Error: Lock modification denied]',
             };
         }
-
         const now = Date.now();
         const prevLocMsg = getLatestLocationMessage(interactionData, targetLoc.id);
         let physicalLocks = [...getLocationPhysicalLockIds(interactionData, targetLoc.id)];
         let remoteLocks = [...getLocationRemoteLockIds(interactionData, targetLoc.id)];
         const timelineId = selfTimelineId ?? prevLocMsg?.timelineId;
-
         if (action === 'add_lock') {
             const { updatedLockIds, newLockId } = addLockUuid(lockType === 'physical' ? physicalLocks : remoteLocks);
             if (lockType === 'physical') {
@@ -4866,11 +4714,9 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allDialoguePrompts = nextMessage.character.dialoguePrompts || [];
-
     if (!action) {
         return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
     }
-
     const perspectiveHistory = getPerspectiveMessageHistory(
         interactionData,
         nextMessage.character,
@@ -4889,37 +4735,30 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
     const textArray = filteredHistory.map(m => m.text);
     const searchSpace = buildDialogueSearchSpace(textArray);
     const combinationCache: CombinationCache = {};
-
     const evalContext: TriggerEvaluationContext = {
         characterIdArray,
-        textArray: textArray,
+        textArray,
         selectedCharacterId: nextMessage.character.id,
         protagonistIds: interactionData.protagonistIds || [],
         fallbackSearchSpace: searchSpace,
         combinationCache,
     };
-
     const activeDialoguePrompts = getActiveDialoguePrompts(allDialoguePrompts, evalContext);
-
     if (action === 'list') {
         const entries = activeDialoguePrompts.map(dp => `${dp.id} | ${dp.name}`);
         return { toolType: 'dialogue', args, text: entries.join('\n') || 'No active dialogue prompts', displayReplacement: `[💬 ${entries.length} active prompt(s)]` };
     }
-
     if (action === 'recall') {
         const rawQueryId = pArgs.get(1, 'prompt_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!rawQueryId) {
             return helpResult('dialogue', 'action="list|recall", prompt_id="..."', 'manage dialogue prompts');
         }
-
         const queryId = rawQueryId.toLowerCase();
         const matched = activeDialoguePrompts.filter(dp => dp.id.toLowerCase() === queryId || dp.id.toLowerCase().startsWith(queryId));
-
         if (matched.length > 0) {
             const recalled = await collectActiveDialoguePromptContent(matched, evalContext);
             return { toolType: 'dialogue', args, text: recalled.join('\n') || 'No active instructions', displayReplacement: `[💬 Recalled ${recalled.length} instruction(s)]` };
         }
-
         if (nextMessage.character.useEmbeddingModelForDialoguePrompts && nextMessage.character.dialogueRetrievalConfiguration) {
             const queryVector = await embeddingEngine.embed(rawQueryId);
             if (queryVector) {
@@ -4938,10 +4777,8 @@ async function executeDialogue(args: string, nextMessage: BaseMessage, interacti
                 }
             }
         }
-
         return { toolType: 'dialogue', args, text: `No active dialogue prompt matching "${rawQueryId}".`, displayReplacement: '[💬 No match]' };
     }
-
     return { toolType: 'dialogue', args, text: `[Error: Unknown dialogue action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -4951,11 +4788,9 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const allKnowledgePrompts = nextMessage.character.knowledgePrompts || [];
-
     if (!action) {
         return helpResult('knowledge', 'action="list|recall|fuzzy_recall", id="..."', 'inspect character knowledge base');
     }
-
     const perspectiveHistory = getPerspectiveMessageHistory(
         interactionData,
         nextMessage.character,
@@ -4974,7 +4809,6 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
     const textArray = filteredHistory.map(m => m.text);
     const searchSpace = textArray.join('\n');
     const combinationCache: CombinationCache = {};
-
     const activeKnowledgePrompts = allKnowledgePrompts.filter(kp =>
         isEntityActiveWithCache(
             kp.regularExpressionActivationTriggers,
@@ -4989,12 +4823,10 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
             combinationCache
         )
     );
-
     if (action === 'list') {
         const entries = activeKnowledgePrompts.map(kp => `${kp.id} | ${kp.name}`);
         return { toolType: 'knowledge', args, text: entries.join('\n') || 'No active knowledge prompts', displayReplacement: `[🧠 ${entries.length} active prompt(s)]` };
     }
-
     if (action === 'recall') {
         const rawQueryId = pArgs.get(1, 'knowledge_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!rawQueryId) {
@@ -5002,24 +4834,19 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
         }
         const queryId = rawQueryId.toLowerCase();
         const matched = activeKnowledgePrompts.filter(kp => kp.id.toLowerCase() === queryId || kp.id.toLowerCase().startsWith(queryId));
-
         if (matched.length === 0) return { toolType: 'knowledge', args, text: `No active knowledge matching "${rawQueryId}".`, displayReplacement: '[🧠 No match]' };
         return { toolType: 'knowledge', args, text: matched.map(k => `[${k.name}]: ${k.text}`).join('\n'), displayReplacement: `[🧠 Recalled ${matched.length} entry(ies)]` };
     }
-
     if (action === 'fuzzy_recall') {
         const searchString = pArgs.get(1, 'query', 'search', 'text') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : '');
         if (!searchString) return { toolType: 'knowledge', args, text: 'No search string provided for fuzzy recall.', displayReplacement: '[🧠 Fuzzy Recall: Empty]' };
-
         if (!nextMessage.character.useEmbeddingModelForKnowledgePrompts || !nextMessage.character.knowledgeRetrievalConfiguration) {
             return { toolType: 'knowledge', args, text: "Semantic search is disabled for this character's knowledge prompts.", displayReplacement: '[🧠 Fuzzy Recall: Disabled]' };
         }
-
         const queryVector = await embeddingEngine.embed(searchString);
         if (!queryVector) {
             return { toolType: 'knowledge', args, text: 'Failed to generate embedding for fuzzy recall.', displayReplacement: '[🧠 Fuzzy Recall: Error]' };
         }
-
         const items: RetrievableItem[] = activeKnowledgePrompts.map(kp => ({
             id: kp.id,
             name: kp.name,
@@ -5027,13 +4854,10 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
             embedding: kp.embedding,
             firstCreatedTimestamp: kp.firstCreatedTimestamp
         }));
-
         const results = await retrieveRelevantContext(queryVector, searchString, items, nextMessage.character.knowledgeRetrievalConfiguration);
-
         if (results.length === 0) {
             return { toolType: 'knowledge', args, text: `No active knowledge semantically matched for "${searchString}".`, displayReplacement: '[🧠 Fuzzy Recall: No match]' };
         }
-
         return {
             toolType: 'knowledge',
             args,
@@ -5041,7 +4865,6 @@ async function executeKnowledge(args: string, nextMessage: BaseMessage, interact
             displayReplacement: `[🧠 Fuzzy Recall: ${results.length} entries]`
         };
     }
-
     return { toolType: 'knowledge', args, text: `[Error: Unknown knowledge action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -5052,11 +4875,9 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
     const character = nextMessage.character;
-
     if (!action) {
         return helpResult('memory', 'action="list|recall|save", id="..."', 'manage persistent character memories');
     }
-
     if (action === 'list') {
         const entries: string[] = [];
         for (const [key, mems] of Object.entries(character.memories || {})) {
@@ -5064,12 +4885,10 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
         }
         return { toolType: 'memory', args, text: entries.join('\n') || 'No memories stored', displayReplacement: `[🧠 ${entries.length} memories]` };
     }
-
     if (action === 'recall') {
         const queryId = pArgs.get(1, 'memory_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
         const latest = findLatestMessage(interactionData, character, undefined, nextMessage.timelineId);
         const knownNames = latest?.message.knownCharacterNames;
-
         if (queryId) {
             const q = queryId.toLowerCase();
             for (const [, mems] of Object.entries(character.memories || {})) {
@@ -5084,7 +4903,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
                     return { toolType: 'memory', args, text: detokenized, displayReplacement: `[🧠 Recalled "${found.name}"]` };
                 }
             }
-
             const retrieved = await retrieveEligibleMemories(
                 character,
                 interactionData,
@@ -5102,7 +4920,6 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
             }
             return { toolType: 'memory', args, text: `Memory "${queryId}" not found.`, displayReplacement: '[🧠 Not found]' };
         }
-
         const retrieved = await retrieveEligibleMemories(
             character,
             interactionData,
@@ -5117,12 +4934,10 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
             displayReplacement: '[🧠 Recalled memories]'
         };
     }
-
     if (action === 'save') {
         if (context.signal?.aborted) {
             return { toolType: 'memory', args, text: '[Error: Failed to summarize memory]', displayReplacement: '[Error: Memory error]' };
         }
-
         const others = interactionData.participants.filter(p => p.id !== character.id);
         const summary = await generateCharacterMemory(
             interactionData,
@@ -5133,14 +4948,11 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
             nextMessage.timelineId,
             context.signal,
         );
-
         if (!summary || context.signal?.aborted) {
             return { toolType: 'memory', args, text: '[Error: Failed to summarize memory]', displayReplacement: '[Error: Memory error]' };
         }
-
         const ts = Date.now();
         if (!character.memories) character.memories = {};
-
         for (const o of others) {
             if (!character.memories[o.id]) character.memories[o.id] = [];
             character.memories[o.id].push({
@@ -5152,13 +4964,10 @@ async function executeMemory(args: string, nextMessage: BaseMessage, interaction
                 lastUpdatedTimestamp: ts
             });
         }
-
         await store.saveEntity('character', character as Entity).catch(() => saveRawCharacter(character as any).catch(console.warn));
         context.addToast?.(`🧠 Memory saved for ${character.name}`, 'success');
-
         return { toolType: 'memory', args, text: `Saved memory: ${summary}`, displayReplacement: '[🧠 Memory saved]' };
     }
-
     return { toolType: 'memory', args, text: `[Error: Unknown memory action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -5170,9 +4979,7 @@ function computeCoveredClothingIds(
 ): Set<string> {
     const coveredIds = new Set<string>();
     if (!clothings || clothings.length === 0) return coveredIds;
-
     const clothingMap = new Map(clothings.map(c => [c.id, c]));
-
     for (const clothing of clothings) {
         if (!wearingStatus[clothing.id]) continue;
         const queue = [...(clothing.clothingIdBindings || [])];
@@ -5188,7 +4995,6 @@ function computeCoveredClothingIds(
             }
         }
     }
-
     return coveredIds;
 }
 
@@ -5231,12 +5037,10 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
     let action = pArgs.get(-1, 'action', 'command')?.toLowerCase();
     let charQuery = pArgs.get(-1, 'character_id', 'character');
     let clothingQuery = pArgs.get(-1, 'clothing_id', 'clothing', 'item');
-
     if (!pArgs.isJson) {
         charQuery = pArgs.get(0, 'character_id', 'character');
         action = pArgs.get(1, 'action', 'command')?.toLowerCase();
         clothingQuery = pArgs.get(2, 'clothing_id', 'clothing', 'item');
-
         if (charQuery && (charQuery.toLowerCase() === 'wear' || charQuery.toLowerCase() === 'remove' || charQuery.toLowerCase() === 'list')) {
             action = charQuery.toLowerCase();
             charQuery = pArgs.get(1, 'character_id', 'character');
@@ -5245,9 +5049,7 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
             clothingQuery = pArgs.positional.slice(2).join(' ');
         }
     }
-
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-
     if (action === 'list') {
         const targetInst: ResolvedCharacterInstance | undefined = charQuery
             ? resolveCharacterInstance(charQuery, interactionData)
@@ -5259,7 +5061,6 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
                 displayName: formatCharacterInstanceName(nextMessage.character.name, selfTimelineId),
             };
         if (!targetInst) return { toolType: 'clothing', args, text: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
-
         const targetChar = targetInst.character;
         const isExactSelf = targetChar.id === nextMessage.character.id && targetInst.timelineId === selfTimelineId;
         const latest = findLatestMessage(
@@ -5268,21 +5069,17 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
             undefined,
             targetInst.timelineId,
         );
-
         const activeAppearance = isExactSelf
             ? (nextMessage.characterAppearance ?? latest?.message?.characterAppearance)
             : latest?.message?.characterAppearance;
         const effectiveChar = activeAppearance ?? targetChar;
-
         const rawStatuses = isExactSelf
             ? (nextMessage.characterClothingWearingStatuses && Object.keys(nextMessage.characterClothingWearingStatuses).length > 0
                 ? nextMessage.characterClothingWearingStatuses
                 : latest?.message?.characterClothingWearingStatuses)
             : latest?.message?.characterClothingWearingStatuses;
-
         const statuses = resolveInitialClothingStatuses(effectiveChar, rawStatuses);
         const coveredIds = computeCoveredClothingIds(effectiveChar.clothings || [], statuses);
-
         const items = (effectiveChar.clothings || []).map(c => {
             const worn = Boolean(statuses[c.id]);
             return {
@@ -5295,52 +5092,41 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
         });
         return { toolType: 'clothing', args, text: JSON.stringify({ character_id: targetInst.instanceId, clothings: items }), displayReplacement: `[👕 ${items.length} clothing item(s)]` };
     }
-
     if (!charQuery || !action || !clothingQuery) {
         return helpResult('clothing', 'action="wear|remove", character_id="...", clothing_id="..."', 'manage worn clothing items');
     }
-
     const targetInst = resolveCharacterInstance(charQuery, interactionData);
     if (!targetInst) return { toolType: 'clothing', args, text: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
-
     const { character: targetChar, timelineId: targetTimelineId } = targetInst;
     const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
-
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
             return { toolType: 'clothing', args, text: `[Error: Character "${targetDisplayName}" is not co-located with you]`, displayReplacement: '[Error: Not co-located]' };
         }
     }
-
     const targetLatest = findLatestMessage(
         interactionData,
         targetChar,
         undefined,
         targetTimelineId,
     );
-
     if (!isExactSelf && !targetLatest) {
         return { toolType: 'clothing', args, text: `[Error: Target "${targetDisplayName}" has no message history]`, displayReplacement: '[Error: Target missing]' };
     }
-
     const activeAppearance = isExactSelf
         ? (nextMessage.characterAppearance ?? targetLatest?.message?.characterAppearance)
         : targetLatest?.message?.characterAppearance;
     const effectiveChar = activeAppearance ?? targetChar;
-
     const q = clothingQuery.toLowerCase();
     const clothing = effectiveChar.clothings?.find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
     if (!clothing) return { toolType: 'clothing', args, text: `[Error: Clothing "${clothingQuery}" not found on ${targetDisplayName}]`, displayReplacement: '[Error: Clothing not found]' };
-
     const baseStatuses = isExactSelf
         ? (nextMessage.characterClothingWearingStatuses && Object.keys(nextMessage.characterClothingWearingStatuses).length > 0
             ? nextMessage.characterClothingWearingStatuses
             : targetLatest?.message?.characterClothingWearingStatuses)
         : targetLatest?.message?.characterClothingWearingStatuses;
-
     const wearing = resolveInitialClothingStatuses(effectiveChar, baseStatuses);
-
     if (action === 'wear') {
         wearing[clothing.id] = true;
         if (isExactSelf) {
@@ -5373,7 +5159,6 @@ function executeClothing(args: string, nextMessage: BaseMessage, interactionData
         }
         return { toolType: 'clothing', args, text: `${targetDisplayName} removed "${clothing.name}".`, displayReplacement: `[👕 Removed "${clothing.name}"]` };
     }
-
     return { toolType: 'clothing', args, text: `[Error: Unknown clothing action "${action}"]`, displayReplacement: '[Error: Unknown action]' };
 }
 
@@ -5383,26 +5168,22 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
     const pArgs = parsePythonArgs(args);
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
     const currentLocation = getCurrentLocation(interactionData, nextMessage.character, selfTimelineId);
-
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'carry';
     let targetCharQuery = pArgs.get(1, 'character_id', 'target_character_id', 'target', 'character');
     let destLocQuery = pArgs.get(2, 'location_id', 'destination_location_id', 'destination', 'to');
     const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
     const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
-
     if (!pArgs.isJson && action && !['carry', 'list'].includes(action)) {
         targetCharQuery = pArgs.positional[0];
         destLocQuery = pArgs.positional[1];
         action = 'carry';
     }
-
     const coLocatedOthers = getCharacterTimelineInstances(interactionData).filter(inst => {
         if (inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId) {
             return false;
         }
         return isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, inst.character, inst.timelineId);
     });
-
     if (action === 'list') {
         const characters = coLocatedOthers.map(inst => {
             const latestMsg = findLatestMessage(interactionData, inst.character, undefined, inst.timelineId)?.message;
@@ -5431,7 +5212,6 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
             displayReplacement: `[🚑 ${characters.length} character(s), ${reachable.length} location(s)]`,
         };
     }
-
     if (action !== 'carry') {
         return {
             toolType: 'stretcher',
@@ -5440,7 +5220,6 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
             displayReplacement: '[Error: Unknown action]',
         };
     }
-
     if (!targetCharQuery || !destLocQuery) {
         return helpResult(
             'stretcher',
@@ -5448,23 +5227,19 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
             'carry a co-located character to an adjacent location',
         );
     }
-
     if (!currentLocation) {
         return { toolType: 'stretcher', args, text: '[Error: Current character location unknown]', displayReplacement: '[Error: Unknown location]' };
     }
-
     const resolvedTarget = resolveCharacterInstance(targetCharQuery, interactionData);
     if (!resolvedTarget) {
         return { toolType: 'stretcher', args, text: `[Error: Character "${targetCharQuery}" not found]`, displayReplacement: '[Error: Target not found]' };
     }
-
     const isExactSelf =
         resolvedTarget.character.id === nextMessage.character.id &&
         resolvedTarget.timelineId === selfTimelineId;
     if (isExactSelf) {
         return { toolType: 'stretcher', args, text: '[Error: You cannot carry yourself on a stretcher]', displayReplacement: '[Error: Cannot carry self]' };
     }
-
     const matchingCoLocated = coLocatedOthers.find(inst =>
         inst.character.id === resolvedTarget.character.id &&
         (!resolvedTarget.explicitTimeline || inst.timelineId === resolvedTarget.timelineId)
@@ -5477,16 +5252,13 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
             displayReplacement: '[Error: Target not co-located]',
         };
     }
-
     const targetLocation = resolveLocation(destLocQuery, interactionData);
     if (!targetLocation) {
         return { toolType: 'stretcher', args, text: `[Error: Location "${destLocQuery}" not found]`, displayReplacement: '[Error: Location not found]' };
     }
-
     if (targetLocation.id === currentLocation.id) {
         return { toolType: 'stretcher', args, text: `Already at "${targetLocation.name}".`, displayReplacement: `[🚑 Already at "${targetLocation.name}"]` };
     }
-
     const reachable = getReachableLocationsByCharacter(interactionData, nextMessage.character, undefined, selfTimelineId);
     const isAdjacent = reachable.some(l => l.id === targetLocation.id);
     if (!isAdjacent) {
@@ -5495,10 +5267,8 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
         }
         return { toolType: 'stretcher', args, text: `[Error: Location "${targetLocation.name}" is not adjacent]`, displayReplacement: '[Error: Not adjacent]' };
     }
-
     const targetInstanceId = formatCharacterInstanceId(matchingCoLocated.character.id, matchingCoLocated.timelineId);
     const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, matchingCoLocated.character, matchingCoLocated.timelineId, interactionData);
-
     appendPendingAction(nextMessage, {
         type: 'stretcher' as pendingToolActionType,
         payload: {
@@ -5510,11 +5280,9 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
             quietEnter: String(quietEnter),
         },
     });
-
     if (quietLeave) {
         return { toolType: 'stretcher', args, text: '', displayReplacement: '' };
     }
-
     return {
         toolType: 'stretcher',
         args,
@@ -5528,11 +5296,9 @@ function executeStretcher(args: string, nextMessage: BaseMessage, interactionDat
 function executeSedative(args: string, nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'sedate';
     let targetCharQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character');
     let turns = pArgs.getNumber(2, 'turns', 'duration', 'count');
-
     if (!pArgs.isJson && action && !['sedate', 'wake', 'list'].includes(action)) {
         if (pArgs.positional.length === 1 && /^\d+$/.test(action)) {
             turns = Number.parseInt(action, 10);
@@ -5544,7 +5310,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             action = 'sedate';
         }
     }
-
     if (action === 'list') {
         const coLocatedInstances = getCharacterTimelineInstances(interactionData).filter(inst => {
             if (inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId) {
@@ -5552,14 +5317,12 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             }
             return isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, inst.character, inst.timelineId);
         });
-
         const targets = coLocatedInstances.map(inst => {
             const isSelf = inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId;
             const latestMsg = findLatestMessage(interactionData, inst.character, undefined, inst.timelineId)?.message;
             const unconsciousDuration = isSelf
                 ? (nextMessage.unconsciousDuration ?? latestMsg?.unconsciousDuration)
                 : latestMsg?.unconsciousDuration;
-
             return {
                 character_id: formatCharacterInstanceId(inst.character.id, inst.timelineId),
                 name: formatCharacterInstanceName(inst.character.name, inst.timelineId),
@@ -5567,7 +5330,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
                 unconscious_duration: unconsciousDuration ?? null,
             };
         });
-
         return {
             toolType: 'sedative',
             args,
@@ -5575,7 +5337,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             displayReplacement: `[💉 ${targets.length} target(s)]`,
         };
     }
-
     const targetInst: ResolvedCharacterInstance | undefined = targetCharQuery
         ? resolveCharacterInstance(targetCharQuery, interactionData)
         : {
@@ -5585,7 +5346,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             instanceId: formatCharacterInstanceId(nextMessage.character.id, selfTimelineId),
             displayName: formatCharacterInstanceName(nextMessage.character.name, selfTimelineId),
         };
-
     if (!targetInst) {
         return {
             toolType: 'sedative',
@@ -5594,11 +5354,9 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             displayReplacement: '[Error: Target not found]',
         };
     }
-
     const { character: targetChar, timelineId: targetTimelineId } = targetInst;
     const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
-
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
             return {
@@ -5609,7 +5367,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             };
         }
     }
-
     const targetLatest = findLatestMessage(interactionData, targetChar, undefined, targetTimelineId);
     if (!isExactSelf && !targetLatest) {
         return {
@@ -5619,7 +5376,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             displayReplacement: '[Error: Target missing]',
         };
     }
-
     if (action === 'sedate') {
         if (turns === undefined || !Number.isInteger(turns) || turns < 1) {
             return helpResult(
@@ -5628,7 +5384,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
                 'sedate yourself or a co-located character for a positive integer number of turns',
             );
         }
-
         if (isExactSelf) {
             nextMessage.unconsciousDuration = turns;
         } else {
@@ -5642,7 +5397,6 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
                 },
             });
         }
-
         return {
             toolType: 'sedative',
             args,
@@ -5650,26 +5404,21 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
             displayReplacement: `[💉 Sedated ${targetDisplayName} (${turns} turn(s))]`,
         };
     }
-
     if (action === 'wake') {
         const currentDuration = isExactSelf
             ? (nextMessage.unconsciousDuration ?? targetLatest?.message?.unconsciousDuration)
             : targetLatest?.message?.unconsciousDuration;
-
         if (currentDuration === undefined || currentDuration <= 0) {
             return { toolType: 'sedative', args, text: `${targetDisplayName} is already conscious.`, displayReplacement: `[💉 ${targetDisplayName} already conscious]` };
         }
-
         if (isExactSelf) {
             nextMessage.unconsciousDuration = 0;
             nextMessage.wakeReason = 'forced';
             return { toolType: 'sedative', args, text: `${targetDisplayName} was woken up and is now conscious.`, displayReplacement: `[💉 Woke up ${targetDisplayName}]` };
         }
-
         const resistProb = computeWakeResistanceProbability(targetChar, interactionData, currentDuration, targetTimelineId);
         const resisted = Math.random() < resistProb;
         const shortened = resisted ? Math.max(1, Math.floor(currentDuration / 2)) : 0;
-
         appendPendingAction(nextMessage, {
             type: 'sedative',
             payload: {
@@ -5680,12 +5429,10 @@ function executeSedative(args: string, nextMessage: BaseMessage, interactionData
                 turns: String(shortened),
             },
         });
-
         return resisted
             ? { toolType: 'sedative', args, text: `${targetDisplayName} stirs groggily but does not wake (${shortened} turn(s) remaining).`, displayReplacement: `[💉 ${targetDisplayName} stirred, still asleep]` }
             : { toolType: 'sedative', args, text: `${targetDisplayName} was woken up and is now conscious.`, displayReplacement: `[💉 Woke up ${targetDisplayName}]` };
     }
-
     return {
         toolType: 'sedative',
         args,
@@ -5700,11 +5447,9 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
     const pArgs = parsePythonArgs(args);
     const allCharacters = useEntitiesStore.getState().allCharacters || [];
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
-
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'transfigure';
     let targetCharQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character');
     let appearanceCharQuery = pArgs.get(2, 'appearance_character_id', 'appearance_id', 'appearance', 'into', 'form');
-
     if (!pArgs.isJson && action && !['transfigure', 'revert', 'list'].includes(action)) {
         if (pArgs.positional.length === 1) {
             appearanceCharQuery = action;
@@ -5715,7 +5460,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             action = 'transfigure';
         }
     }
-
     if (action === 'list') {
         const coLocatedTargets = getCharacterTimelineInstances(interactionData)
             .filter(inst => {
@@ -5730,7 +5474,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
                 const currentAppearance = isSelf
                     ? (nextMessage.characterAppearance ?? latestMsg?.characterAppearance)
                     : latestMsg?.characterAppearance;
-
                 return {
                     character_id: formatCharacterInstanceId(inst.character.id, inst.timelineId),
                     name: formatCharacterInstanceName(inst.character.name, inst.timelineId),
@@ -5738,12 +5481,10 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
                     current_appearance_name: currentAppearance?.name ?? null,
                 };
             });
-
         const availableAppearances = allCharacters.map(c => ({
             appearance_character_id: c.id,
             name: c.name,
         }));
-
         return {
             toolType: 'transfigure',
             args,
@@ -5754,7 +5495,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🪄 ${availableAppearances.length} appearance(s)]`,
         };
     }
-
     const targetInst: ResolvedCharacterInstance | undefined = targetCharQuery
         ? resolveCharacterInstance(targetCharQuery, interactionData, allCharacters)
         : {
@@ -5764,7 +5504,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             instanceId: formatCharacterInstanceId(nextMessage.character.id, selfTimelineId),
             displayName: formatCharacterInstanceName(nextMessage.character.name, selfTimelineId),
         };
-
     if (!targetInst) {
         return {
             toolType: 'transfigure',
@@ -5773,11 +5512,9 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: '[Error: Target not found]',
         };
     }
-
     const { character: targetChar, timelineId: targetTimelineId } = targetInst;
     const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
-
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
             return {
@@ -5788,7 +5525,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             };
         }
     }
-
     const targetLatest = findLatestMessage(interactionData, targetChar, undefined, targetTimelineId);
     if (!isExactSelf && !targetLatest) {
         return {
@@ -5798,7 +5534,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: '[Error: Target missing]',
         };
     }
-
     const restoreToOriginalForm = (): ToolResult => {
         const originalClothingStatuses = findLatestUntransfiguredClothingStatuses(
             interactionData,
@@ -5806,7 +5541,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             targetTimelineId,
         );
         const restoredStatuses = resolveInitialClothingStatuses(targetChar, originalClothingStatuses);
-
         if (isExactSelf) {
             delete nextMessage.characterAppearance;
             nextMessage.characterClothingWearingStatuses = restoredStatuses;
@@ -5821,7 +5555,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
                 },
             });
         }
-
         return {
             toolType: 'transfigure',
             args,
@@ -5829,11 +5562,9 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🪄 ${targetDisplayName} reverted to original form]`,
         };
     };
-
     if (action === 'revert') {
         return restoreToOriginalForm();
     }
-
     if (action === 'transfigure') {
         if (!appearanceCharQuery) {
             return helpResult(
@@ -5842,13 +5573,11 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
                 'transform outer appearance into a character from the global pool or revert to original form',
             );
         }
-
         const { characterId: parsedAppearanceId } = parseCharacterTimelineKey(appearanceCharQuery);
         const q = parsedAppearanceId.toLowerCase();
         const appearanceChar = allCharacters.find(
             c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q)
         );
-
         if (!appearanceChar) {
             return {
                 toolType: 'transfigure',
@@ -5857,13 +5586,10 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
                 displayReplacement: '[Error: Appearance not found]',
             };
         }
-
         if (appearanceChar.id === targetChar.id) {
             return restoreToOriginalForm();
         }
-
         const newClothingStatuses = resolveInitialClothingStatuses(appearanceChar);
-
         if (isExactSelf) {
             nextMessage.characterAppearance = appearanceChar;
             nextMessage.characterClothingWearingStatuses = newClothingStatuses;
@@ -5878,7 +5604,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
                 },
             });
         }
-
         const appearanceName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, appearanceChar, undefined, interactionData);
         return {
             toolType: 'transfigure',
@@ -5887,7 +5612,6 @@ function executeTransfigure(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🪄 ${targetDisplayName} → ${appearanceName}]`,
         };
     }
-
     return {
         toolType: 'transfigure',
         args,
@@ -5915,7 +5639,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
     const pArgs = parsePythonArgs(args);
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
     const controllerId = nextMessage.character.id;
-
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'add';
     let targetCharQuery = pArgs.get(1, 'target_character_id', 'target', 'character_id', 'character');
     let indexArg = pArgs.getNumber(2, 'index', 'idx');
@@ -5923,13 +5646,11 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
         action === 'change'
             ? pArgs.getRest(3, 'prompt', 'instruction', 'text', 'order')
             : pArgs.getRest(2, 'prompt', 'instruction', 'text', 'order');
-
     if (!pArgs.isJson && action === 'change' && targetCharQuery !== undefined && /^\d+$/.test(targetCharQuery)) {
         indexArg = Number.parseInt(targetCharQuery, 10);
         targetCharQuery = undefined;
         promptText = pArgs.getRest(2, 'prompt', 'instruction', 'text', 'order');
     }
-
     if (!pArgs.isJson && action && !['add', 'change', 'remove', 'clear', 'list'].includes(action)) {
         if (pArgs.positional.length === 1) {
             promptText = action;
@@ -5940,7 +5661,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             action = 'add';
         }
     }
-
     const resolveTarget = (): { targetInst?: ResolvedCharacterInstance; error?: ToolResult } => {
         if (!targetCharQuery) {
             return {
@@ -5966,7 +5686,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
         }
         return { targetInst: resolved };
     };
-
     if (action === 'list') {
         if (!targetCharQuery) {
             const coLocatedInstances = getCharacterTimelineInstances(interactionData).filter(inst => {
@@ -5975,7 +5694,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
                 }
                 return isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, inst.character, inst.timelineId);
             });
-
             const listPayload = coLocatedInstances.map(inst => {
                 const isSelf = inst.character.id === nextMessage.character.id && inst.timelineId === selfTimelineId;
                 const latestMsg = findLatestMessage(interactionData, inst.character, undefined, inst.timelineId)?.message;
@@ -5983,14 +5701,12 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
                     ? (nextMessage.mindControlPrompts ?? latestMsg?.mindControlPrompts ?? {})
                     : (latestMsg?.mindControlPrompts ?? {});
                 const commands = (map[controllerId] || []).map((p, i) => ({ index: i + 1, prompt: p }));
-
                 return {
                     character_id: formatCharacterInstanceId(inst.character.id, inst.timelineId),
                     name: formatCharacterInstanceName(inst.character.name, inst.timelineId),
                     commands,
                 };
             });
-
             return {
                 toolType: 'mind_control',
                 args,
@@ -5998,10 +5714,8 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
                 displayReplacement: `[🌀 ${listPayload.length} target(s)]`,
             };
         }
-
         const { targetInst, error } = resolveTarget();
         if (error || !targetInst) return error!;
-
         const isExactSelf = targetInst.character.id === nextMessage.character.id && targetInst.timelineId === selfTimelineId;
         const latestMsg = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId)?.message;
         const map = isExactSelf
@@ -6009,7 +5723,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             : (latestMsg?.mindControlPrompts ?? {});
         const myCommands = (map[controllerId] || []).map((p, i) => ({ index: i + 1, prompt: p }));
         const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
-
         return {
             toolType: 'mind_control',
             args,
@@ -6021,14 +5734,11 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🌀 Listed mind control on ${targetDisplayName}]`,
         };
     }
-
     const { targetInst, error } = resolveTarget();
     if (error || !targetInst) return error!;
-
     const { character: targetChar, timelineId: targetTimelineId } = targetInst;
     const targetDisplayName = getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, targetChar, targetTimelineId, interactionData);
     const isExactSelf = targetChar.id === nextMessage.character.id && targetTimelineId === selfTimelineId;
-
     if (!isExactSelf) {
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, targetChar, targetTimelineId)) {
             return {
@@ -6039,7 +5749,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             };
         }
     }
-
     const targetLatest = findLatestMessage(interactionData, targetChar, undefined, targetTimelineId);
     if (!isExactSelf && !targetLatest) {
         return {
@@ -6049,12 +5758,10 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: '[Error: Target missing]',
         };
     }
-
     const basePrompts = isExactSelf
         ? (nextMessage.mindControlPrompts ?? targetLatest?.message?.mindControlPrompts)
         : targetLatest?.message?.mindControlPrompts;
     const updatedMap = cloneMindControlPrompts(basePrompts);
-
     const commitMindControlMap = (map: Record<string, string[]>) => {
         if (isExactSelf) {
             nextMessage.mindControlPrompts = map;
@@ -6069,7 +5776,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             });
         }
     };
-
     if (action === 'add') {
         if (!promptText) {
             return helpResult(
@@ -6082,7 +5788,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
         existingList.push(promptText);
         updatedMap[controllerId] = existingList;
         commitMindControlMap(updatedMap);
-
         return {
             toolType: 'mind_control',
             args,
@@ -6090,7 +5795,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🌀 Mind controlled ${targetDisplayName}]`,
         };
     }
-
     if (action === 'change') {
         if (indexArg === undefined || !Number.isInteger(indexArg) || indexArg < 1 || !promptText) {
             return helpResult(
@@ -6116,13 +5820,11 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
                 displayReplacement: '[Error: Index out of bounds]',
             };
         }
-
         const arrayIndex = indexArg - 1;
         const previousPrompt = existingList[arrayIndex];
         existingList[arrayIndex] = promptText;
         updatedMap[controllerId] = existingList;
         commitMindControlMap(updatedMap);
-
         return {
             toolType: 'mind_control',
             args,
@@ -6130,7 +5832,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🌀 Updated command #${indexArg} on ${targetDisplayName}]`,
         };
     }
-
     if (action === 'remove') {
         const existingList = updatedMap[controllerId] ? [...updatedMap[controllerId]] : [];
         if (existingList.length === 0) {
@@ -6141,7 +5842,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
                 displayReplacement: `[🌀 No commands on ${targetDisplayName}]`,
             };
         }
-
         let removed: string | undefined;
         let removedIndex: number | undefined;
         if (indexArg !== undefined && Number.isInteger(indexArg) && indexArg >= 1 && indexArg <= existingList.length) {
@@ -6157,7 +5857,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             removedIndex = existingList.length;
             removed = existingList.pop();
         }
-
         if (removed === undefined) {
             return {
                 toolType: 'mind_control',
@@ -6166,14 +5865,12 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
                 displayReplacement: '[Error: Command not found]',
             };
         }
-
         if (existingList.length > 0) {
             updatedMap[controllerId] = existingList;
         } else {
             delete updatedMap[controllerId];
         }
         commitMindControlMap(updatedMap);
-
         return {
             toolType: 'mind_control',
             args,
@@ -6181,7 +5878,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🌀 Removed command #${removedIndex} from ${targetDisplayName}]`,
         };
     }
-
     if (action === 'clear') {
         if (!updatedMap[controllerId] || updatedMap[controllerId].length === 0) {
             return {
@@ -6193,7 +5889,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
         }
         delete updatedMap[controllerId];
         commitMindControlMap(updatedMap);
-
         return {
             toolType: 'mind_control',
             args,
@@ -6201,7 +5896,6 @@ function executeMindControl(args: string, nextMessage: BaseMessage, interactionD
             displayReplacement: `[🌀 Released ${targetDisplayName}]`,
         };
     }
-
     return {
         toolType: 'mind_control',
         args,
@@ -6234,11 +5928,9 @@ function validateTimeTravelTransportAndPassengers(
         }
         return { validPassengers: [] };
     }
-
     const selfTimelineId = normalizeTimelineId(nextMessage.timelineId);
     const currentLocation = getCurrentLocation(interactionData, nextMessage.character, selfTimelineId);
     const currentLocId = currentLocation?.id;
-
     if (!currentLocation || !currentLocId) {
         return {
             error: {
@@ -6250,7 +5942,6 @@ function validateTimeTravelTransportAndPassengers(
             validPassengers: [],
         };
     }
-
     const pullingTransport = resolveTransport(transportQuery, interactionData);
     if (!pullingTransport) {
         return {
@@ -6263,7 +5954,6 @@ function validateTimeTravelTransportAndPassengers(
             validPassengers: [],
         };
     }
-
     const transportLocId = getTransportCurrentLocationId(interactionData, pullingTransport.id);
     if (transportLocId !== currentLocId) {
         return {
@@ -6276,7 +5966,6 @@ function validateTimeTravelTransportAndPassengers(
             validPassengers: [],
         };
     }
-
     if (isTransportLocked(interactionData, pullingTransport.id)) {
         return {
             error: {
@@ -6288,7 +5977,6 @@ function validateTimeTravelTransportAndPassengers(
             validPassengers: [],
         };
     }
-
     const attachedTransports = getAttachedTransports(interactionData, pullingTransport);
     for (const attached of attachedTransports) {
         if (isTransportLocked(interactionData, attached.id)) {
@@ -6303,10 +5991,8 @@ function validateTimeTravelTransportAndPassengers(
             };
         }
     }
-
     const validPassengers: ResolvedCharacterInstance[] = [];
     const seenPassengerKeys = new Set<string>();
-
     for (const pid of rawPassengerIds) {
         const resolvedInst = resolveCharacterInstance(pid, interactionData);
         if (!resolvedInst) {
@@ -6320,14 +6006,12 @@ function validateTimeTravelTransportAndPassengers(
                 validPassengers: [],
             };
         }
-
         const isExactSelf =
             resolvedInst.character.id === nextMessage.character.id &&
             resolvedInst.timelineId === selfTimelineId;
         if (isExactSelf || seenPassengerKeys.has(resolvedInst.instanceId)) {
             continue;
         }
-
         if (!isInstanceCoLocatedWith(interactionData, nextMessage.character, selfTimelineId, resolvedInst.character, resolvedInst.timelineId)) {
             return {
                 error: {
@@ -6339,12 +6023,10 @@ function validateTimeTravelTransportAndPassengers(
                 validPassengers: [],
             };
         }
-
         const passengerLatest = findLatestMessage(interactionData, resolvedInst.character, undefined, resolvedInst.timelineId)?.message;
         const hasCapability = passengerLatest?.currentTools
             ? Boolean(passengerLatest.currentTools[toolType])
             : isToolEnabled(resolvedInst.character, toolType, interactionData.profile);
-
         if (!hasCapability) {
             return {
                 error: {
@@ -6356,11 +6038,9 @@ function validateTimeTravelTransportAndPassengers(
                 validPassengers: [],
             };
         }
-
         seenPassengerKeys.add(resolvedInst.instanceId);
         validPassengers.push(resolvedInst);
     }
-
     const totalCapacity = getTotalTransportCapacity(interactionData, pullingTransport);
     const totalTravellers = 1 + validPassengers.length;
     if (totalTravellers > totalCapacity) {
@@ -6374,7 +6054,6 @@ function validateTimeTravelTransportAndPassengers(
             validPassengers: [],
         };
     }
-
     return { pullingTransport, validPassengers };
 }
 
@@ -6388,12 +6067,10 @@ function executePastTimeTravel(
     const pArgs = parsePythonArgs(args);
     let action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'list';
     let targetMessageId = pArgs.get(1, 'message_id', 'target_message_id', 'id');
-
     if (!pArgs.isJson && action && action !== 'list' && action !== 'travel') {
         targetMessageId = action;
         action = 'travel';
     }
-
     const perspectiveHistory = getPerspectiveMessageHistory(
         interactionData,
         nextMessage.character,
@@ -6401,14 +6078,11 @@ function executePastTimeTravel(
         undefined,
         nextMessage.timelineId,
     ) as TextMessage[];
-
     const currentSessionMessages = perspectiveHistory.filter(m => Boolean(getMessageById(interactionData, m.id)));
-
     if (action === 'list') {
         const candidates = currentSessionMessages.length > 1
             ? currentSessionMessages.slice(0, -1)
             : currentSessionMessages;
-
         const listPayload = candidates.map(m => {
             const found = getMessageById(interactionData, m.id);
             const locObj = found ? (interactionData.locations || []).find(l => l.id === found.locationId) : undefined;
@@ -6423,7 +6097,6 @@ function executePastTimeTravel(
                 preview: (m.text || '').slice(0, 140),
             };
         });
-
         return {
             toolType: 'past_time_travel',
             args,
@@ -6431,7 +6104,6 @@ function executePastTimeTravel(
             displayReplacement: `[⏪ ${listPayload.length} past checkpoint(s)]`,
         };
     }
-
     if (action === 'travel') {
         if (!targetMessageId) {
             return helpResult(
@@ -6440,7 +6112,6 @@ function executePastTimeTravel(
                 'travel to a past message in your local perspective history',
             );
         }
-
         const q = targetMessageId.toLowerCase();
         const targetMsg = currentSessionMessages.find(
             m => m.id.toLowerCase() === q || m.id.toLowerCase().startsWith(q)
@@ -6453,12 +6124,10 @@ function executePastTimeTravel(
                 displayReplacement: '[Error: Target message not in local history]',
             };
         }
-
         const transportQuery = pArgs.get(2, 'transport_id', 'transport');
         const rawPassengerIds = pArgs.getStringArray(3, 'passenger_ids', 'passengers');
         const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
         const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
-
         const validation = validateTimeTravelTransportAndPassengers(
             'past_time_travel',
             args,
@@ -6468,9 +6137,7 @@ function executePastTimeTravel(
             rawPassengerIds,
         );
         if (validation.error) return validation.error;
-
         const { pullingTransport, validPassengers } = validation;
-
         appendPendingAction(nextMessage, {
             type: 'past_time_travel',
             payload: {
@@ -6486,16 +6153,13 @@ function executePastTimeTravel(
                 quietEnter: String(quietEnter),
             },
         });
-
         if (quietLeave) {
             return { toolType: 'past_time_travel', args, text: '', displayReplacement: '' };
         }
-
         const transportSuffix = pullingTransport ? ` in "${pullingTransport.name}"` : '';
         const passengerSuffix = validPassengers.length > 0
             ? ` with ${validPassengers.map(p => getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, p.character, p.timelineId, interactionData)).join(', ')}`
             : '';
-
         return {
             toolType: 'past_time_travel',
             args,
@@ -6503,7 +6167,6 @@ function executePastTimeTravel(
             displayReplacement: `[⏪ Traveled to the past${transportSuffix}]`,
         };
     }
-
     return {
         toolType: 'past_time_travel',
         args,
@@ -6521,7 +6184,6 @@ function executeFutureTimeTravel(
 ): ToolResult {
     const pArgs = parsePythonArgs(args);
     const turns = pArgs.getNumber(0, 'turns', 'steps', 'count');
-
     if (turns === undefined || !Number.isInteger(turns) || turns < 1) {
         return helpResult(
             'future_time_travel',
@@ -6529,12 +6191,10 @@ function executeFutureTimeTravel(
             'travel forward in time by a positive integer number of turns',
         );
     }
-
     const transportQuery = pArgs.get(1, 'transport_id', 'transport');
     const rawPassengerIds = pArgs.getStringArray(2, 'passenger_ids', 'passengers');
     const quietLeave = pArgs.getBoolean(-1, 'quiet_leave');
     const quietEnter = pArgs.getBoolean(-1, 'quiet_enter');
-
     const validation = validateTimeTravelTransportAndPassengers(
         'future_time_travel',
         args,
@@ -6544,9 +6204,7 @@ function executeFutureTimeTravel(
         rawPassengerIds,
     );
     if (validation.error) return validation.error;
-
     const { pullingTransport, validPassengers } = validation;
-
     appendPendingAction(nextMessage, {
         type: 'future_time_travel',
         payload: {
@@ -6562,16 +6220,13 @@ function executeFutureTimeTravel(
             quietEnter: String(quietEnter),
         },
     });
-
     if (quietLeave) {
         return { toolType: 'future_time_travel', args, text: '', displayReplacement: '' };
     }
-
     const transportSuffix = pullingTransport ? ` in "${pullingTransport.name}"` : '';
     const passengerSuffix = validPassengers.length > 0
         ? ` with ${validPassengers.map(p => getActorPerspectiveName(nextMessage.character, nextMessage.timelineId, p.character, p.timelineId, interactionData)).join(', ')}`
         : '';
-
     return {
         toolType: 'future_time_travel',
         args,
@@ -6586,23 +6241,19 @@ function executeSummon(args: string, nextMessage: BaseMessage, interactionData: 
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const allChars = useEntitiesStore.getState().allCharacters;
-
     if (action === 'list') {
         const participantIds = new Set((interactionData.participants || []).map(p => p.id));
         const summonable = allChars.filter(c => !participantIds.has(c.id)).map(c => ({ character_id: c.id, name: c.name }));
         return { toolType: 'summon', args, text: JSON.stringify({ summonable_characters: summonable }), displayReplacement: `[✨ ${summonable.length} summonable character(s)]` };
     }
-
     const charQuery = pArgs.get(0, 'character_id', 'character', 'target', 'name') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!charQuery) return helpResult('summon', 'character_id="..."', 'add a non-participant character to current session');
-
     const { characterId } = parseCharacterTimelineKey(charQuery);
     const q = characterId.toLowerCase();
     const targetChar =
         interactionData.participants.find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q)) ||
         allChars.find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
     if (!targetChar) return { toolType: 'summon', args, text: `[Error: Character "${charQuery}" does not exist]`, displayReplacement: '[Error: Character not found]' };
-
     appendPendingAction(nextMessage, { type: 'summon', payload: { characterId: targetChar.id, characterName: targetChar.name } });
     return { toolType: 'summon', args, text: `Summoned ${targetChar.name}.`, displayReplacement: `[✨ Summoned ${targetChar.name}]` };
 }
@@ -6613,7 +6264,6 @@ function executeUnsummon(args: string, nextMessage: BaseMessage, interactionData
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
     const allChars = useEntitiesStore.getState().allCharacters;
-
     if (action === 'list') {
         const protagonistIds = new Set(interactionData.protagonistIds || []);
         const unsummonable = (interactionData.participants || [])
@@ -6626,10 +6276,8 @@ function executeUnsummon(args: string, nextMessage: BaseMessage, interactionData
             displayReplacement: `[💨 ${unsummonable.length} unsummonable character(s)]`
         };
     }
-
     const charQuery = pArgs.get(0, 'character_id', 'character', 'target', 'name') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!charQuery) return helpResult('unsummon', 'character_id="..."', 'remove a participant character from current session');
-
     const { characterId } = parseCharacterTimelineKey(charQuery);
     const q = characterId.toLowerCase();
     const targetChar = (interactionData.participants || []).find(c => c.id.toLowerCase() === q || c.id.toLowerCase().startsWith(q));
@@ -6647,7 +6295,6 @@ function executeUnsummon(args: string, nextMessage: BaseMessage, interactionData
     if (interactionData.protagonistIds?.includes(targetChar.id)) {
         return { toolType: 'unsummon', args, text: '[Error: Cannot unsummon session protagonist]', displayReplacement: '[Error: Protected character]' };
     }
-
     appendPendingAction(nextMessage, { type: 'unsummon', payload: { characterId: targetChar.id, characterName: targetChar.name } });
     return { toolType: 'unsummon', args, text: `Unsummoned ${targetChar.name}.`, displayReplacement: `[💨 Unsummoned ${targetChar.name}]` };
 }
@@ -6698,7 +6345,6 @@ async function executeSubstrate(
     const positivePrompt =
         pArgs.get(0, 'prompt', 'positive_prompt', 'description', 'text') ||
         (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
-
     if (!positivePrompt) {
         return helpResult(
             'substrate',
@@ -6706,7 +6352,6 @@ async function executeSubstrate(
             'generate an image and attach it to the chat message',
         );
     }
-
     if (context.signal?.aborted) {
         return {
             toolType: 'substrate',
@@ -6715,7 +6360,6 @@ async function executeSubstrate(
             displayReplacement: '[❌ Image generation aborted]',
         };
     }
-
     const negativePrompt = pArgs.get(1, 'negative_prompt', 'negative');
     const width = pArgs.getNumber(2, 'width', 'w');
     const height = pArgs.getNumber(3, 'height', 'h');
@@ -6726,17 +6370,14 @@ async function executeSubstrate(
 
     const chatStore = useChatStore.getState();
     const entitiesStore = useEntitiesStore.getState();
-
     const runningImageModels = Object.keys(chatStore.runningImageGenerationModels || {}).length > 0
         ? chatStore.runningImageGenerationModels
         : entitiesStore.runningImageGenerationModels;
     const allImageModels = entitiesStore.allImageGenerationModels || [];
-
     const activeStrategy = chatStore.activeImageGenerationModelStrategy ??
         (chatStore.selectedImageGenerationModelStrategyId
             ? entitiesStore.allImageGenerationModelStrategies.find(s => s.id === chatStore.selectedImageGenerationModelStrategyId) ?? null
             : null);
-
     const selectedModel = chatStore.selectedImageGenerationModel ??
         (chatStore.selectedImageGenerationModelId
             ? allImageModels.find(m => m.id === chatStore.selectedImageGenerationModelId) ?? null
@@ -6754,7 +6395,6 @@ async function executeSubstrate(
     };
 
     let result: ImageResult;
-
     if (activeStrategy && activeStrategy.imageGenerationModelIds.length > 0) {
         let mud: ModelUsageData | null = chatStore.modelUsageData;
         if (!mud) {
@@ -6764,7 +6404,6 @@ async function executeSubstrate(
             };
             chatStore.setModelUsageData(mud);
         }
-
         let strategyEngine: ReturnType<typeof getImageGenerationModelStrategyEngine>;
         try {
             strategyEngine = getImageGenerationModelStrategyEngine();
@@ -6780,7 +6419,6 @@ async function executeSubstrate(
                 allImageModels,
             );
         }
-
         await strategyEngine.ensureFMsLoaded();
         if (context.signal?.aborted) {
             return {
@@ -6790,7 +6428,6 @@ async function executeSubstrate(
                 displayReplacement: '[❌ Image generation aborted]',
             };
         }
-
         const globalMsgCount = getGlobalMessageHistory(interactionData).length;
         result = await strategyEngine.generate(
             imageRequest,
@@ -6798,7 +6435,6 @@ async function executeSubstrate(
             undefined,
             { numberOfImages: 1, numberOfMessages: globalMsgCount },
         );
-
         const updatedMud = strategyEngine.getModelUsageData();
         chatStore.setModelUsageData(updatedMud);
         void saveRawModelUsageData(updatedMud).catch(e =>
@@ -6826,7 +6462,6 @@ async function executeSubstrate(
             displayReplacement: '[❌ Image generation aborted]',
         };
     }
-
     if (!result.success || !result.images || result.images.length === 0) {
         return {
             toolType: 'substrate',
@@ -6841,7 +6476,6 @@ async function executeSubstrate(
         result.mediaType || 'image/png',
         context.signal,
     );
-
     if (context.signal?.aborted) {
         return {
             toolType: 'substrate',
@@ -6854,15 +6488,12 @@ async function executeSubstrate(
     const ext = inferExtensionFromMimeType(result.mediaType || 'image/png');
     const savedFileName = `substrate_${uuidv4().slice(0, 8)}.${ext}`;
     const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
-
     pushEphemeralVisual(nextMessage, {
         source: 'user_file',
         label: `Generated Image #${fileIndex} ("${positivePrompt.slice(0, 80)}")`,
         dataUrl,
     });
-
     context.addToast?.('🎨 Image generated via substrate', 'success');
-
     return {
         toolType: 'substrate',
         args,
@@ -6876,24 +6507,19 @@ async function executeSubstrate(
 function executeInspect(args: string, _nextMessage: BaseMessage, interactionData: InteractionData): ToolResult {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(-1, 'action')?.toLowerCase();
-
     if (action === 'list') {
         const chars = listSessionCharacterInstances(interactionData);
         return { toolType: 'inspect', args, text: JSON.stringify({ characters: chars }), displayReplacement: `[🔍 ${chars.length} character(s)]` };
     }
-
     const charQuery = pArgs.get(0, 'character_id', 'character', 'target') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!charQuery) return helpResult('inspect', 'character_id="..."', "examine character's visible state");
-
     const targetInst = resolveCharacterInstance(charQuery, interactionData);
     if (!targetInst) return { toolType: 'inspect', args, text: `[Error: Character "${charQuery}" not found]`, displayReplacement: '[Error: Character not found]' };
-
     const targetDisplayName = getActorPerspectiveName(_nextMessage.character, _nextMessage.timelineId, targetInst.character, targetInst.timelineId, interactionData);
     const latest = findLatestMessage(interactionData, targetInst.character, undefined, targetInst.timelineId);
     const loc = latest ? interactionData.locations?.find(l => l.id === latest.locationId)?.name || 'unknown' : 'unknown';
     const expr = latest?.message.characterExpression || 'neutral';
     const items = Object.keys(latest?.message.inventory || {}).length;
-
     return {
         toolType: 'inspect', args,
         text: `${targetDisplayName} (${targetInst.instanceId}): Location: ${loc}, Expression: ${expr}, Items: ${items}`,
@@ -6910,7 +6536,6 @@ function redactSensitiveEntityFields(item: Record<string, any>): Record<string, 
         ...rest
     } = item;
     const redacted: Record<string, any> = { ...rest };
-
     if ('apiKey' in redacted && typeof redacted.apiKey === 'string' && redacted.apiKey.length > 0) {
         redacted.apiKey = '[HIDDEN]';
     }
@@ -6942,7 +6567,6 @@ function redactSensitiveEntityFields(item: Record<string, any>): Record<string, 
         }
         redacted.applicationProgrammingInterfaceKeys = maskedOrgs;
     }
-
     return redacted;
 }
 
@@ -6961,11 +6585,9 @@ function executeAdministrator(
     const store = useEntitiesStore.getState();
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     if (!action) {
         return helpResult('administrator', 'action="list_entities|view_entity|edit_entity|add_to_entity_folder|switch_model|...", entity_type="...", entity_id="..."', 'manage and inspect all system entities and settings');
     }
-
     if (action === 'list_entities' || (action.startsWith('list_') && action !== 'list_chats' && action !== 'list_sessions')) {
         let rawType = pArgs.get(1, 'entity_type', 'type') || '';
         if (!rawType && action.startsWith('list_')) {
@@ -6989,7 +6611,6 @@ function executeAdministrator(
         });
         return { toolType: 'administrator', args, text: `Entities for "${resolvedType}" (${entities.length}):\n${lines.join('\n')}`, displayReplacement: `[🔧 ${entities.length} ${resolvedType}(s)]` };
     }
-
     if (action === 'view_entity' || action === 'get_entity') {
         const rawType = pArgs.get(1, 'entity_type', 'type') || '';
         const query = pArgs.get(2, 'entity_id', 'id');
@@ -7008,7 +6629,6 @@ function executeAdministrator(
         const displayItem = redactSensitiveEntityFields(item as Record<string, any>);
         return { toolType: 'administrator', args, text: `[Entity: ${resolvedType}]\n${JSON.stringify(displayItem, null, 2)}`, displayReplacement: `[🔧 View: ${item.name || item.username || item.id}]` };
     }
-
     if (action === 'edit_entity') {
         const rawType = pArgs.get(1, 'entity_type', 'type') || '';
         const entityId = pArgs.get(2, 'entity_id', 'id');
@@ -7021,12 +6641,10 @@ function executeAdministrator(
         const value = typeof rawVal === 'string'
             ? (pArgs.isJson ? rawVal : (pArgs.positional.slice(4).join(' ') || rawVal))
             : JSON.stringify(rawVal);
-
         const entities = store.getEntitiesByType(resolvedType);
         const item = entities.find((x: any) => x.id?.toLowerCase() === entityId.toLowerCase() || x.id?.toLowerCase().startsWith(entityId.toLowerCase()));
         const targetId = item ? item.id : entityId;
         const targetName = item?.name || item?.username || entityId;
-
         if (item) {
             let parsedVal: unknown = rawVal;
             if (typeof rawVal === 'string') {
@@ -7034,14 +6652,19 @@ function executeAdministrator(
             }
             const updatedEntity = { ...item, [field]: parsedVal, lastUpdatedTimestamp: Date.now() };
             void store.saveEntity(resolvedType, updatedEntity as Entity);
+            if (resolvedType === 'applicationProgrammingInterfaceKeyContainer') {
+                const apiEngine = getApplicationProgrammingInterfaceEngine();
+                if (apiEngine.getContext()?.id === updatedEntity.id) {
+                    apiEngine.setContext(updatedEntity as unknown as ApplicationProgrammingInterfaceKeyContainer);
+                }
+                apiEngine.clearCache();
+            }
         }
-
         const safeValueForOutput = isSensitiveFieldName(field) ? '[HIDDEN]' : value;
         appendPendingAction(nextMessage, { type: 'administrator_edit_entity', payload: { entityType: resolvedType, entityId: targetId, field, value: safeValueForOutput } });
         context.addToast?.(`Administrator: Edited ${resolvedType} "${targetName}" [${field}].`, 'info');
         return { toolType: 'administrator', args, text: `Edited ${resolvedType} "${targetName}": set ${field} = "${safeValueForOutput}".`, displayReplacement: `[🔧 Edit: ${targetName}.${field}]` };
     }
-
     if (action === 'add_to_entity_folder') {
         const entityFolderQuery = pArgs.get(1, 'entity_folder_id');
         const itemId = pArgs.get(2, 'item_id', 'id', 'item');
@@ -7058,7 +6681,6 @@ function executeAdministrator(
         appendPendingAction(nextMessage, { type: 'administrator_add_to_entity_folder', payload: { entityFolderId: folderId, entityFolderName: folderName, itemId } });
         return { toolType: 'administrator', args, text: `Added item "${itemId}" to entity folder "${folderName}".`, displayReplacement: `[🔧 Add to entity folder: ${folderName}]` };
     }
-
     if (action === 'remove_from_entity_folder') {
         const entityFolderQuery = pArgs.get(1, 'entity_folder_id');
         const itemId = pArgs.get(2, 'item_id', 'id', 'item');
@@ -7075,7 +6697,6 @@ function executeAdministrator(
         appendPendingAction(nextMessage, { type: 'administrator_remove_from_entity_folder', payload: { entityFolderId: folderId, entityFolderName: folderName, itemId } });
         return { toolType: 'administrator', args, text: `Removed item "${itemId}" from entity folder "${folderName}".`, displayReplacement: `[🔧 Remove from entity folder: ${folderName}]` };
     }
-
     switch (action) {
         case 'list_chats':
         case 'list_sessions': {
@@ -7140,25 +6761,20 @@ function executeCreator(args: string, nextMessage: BaseMessage, interactionData:
     const rawType = pArgs.get(0, 'entity_type', 'type') || '';
     const entityName = pArgs.get(1, 'name', 'entity_name') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
     const resolvedType = normalizeEntityType(rawType);
-
     if (!resolvedType || !entityName) {
         return helpResult('creator', 'entity_type="...", name="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
-
     const newEntity = buildNewEntityInstance(resolvedType, entityName, interactionData);
-
     if (resolvedType === 'entityFolder') {
         void store.saveEntityFolder(newEntity as EntityFolder);
     } else {
         void store.saveEntity(resolvedType, newEntity as Entity);
     }
-
     appendPendingAction(nextMessage, {
         type: 'creator',
         payload: { entityType: resolvedType, entityId: newEntity.id, entityName },
     });
     context.addToast?.(`Creator: Created ${resolvedType} "${entityName}".`, 'success');
-
     return {
         toolType: 'creator',
         args,
@@ -7175,40 +6791,38 @@ function executeDestroyer(args: string, nextMessage: BaseMessage, interactionDat
     const action = pArgs.get(-1, 'action')?.toLowerCase() || 'destroy';
     const rawType = pArgs.get(0, 'entity_type', 'type') || '';
     const resolvedType = normalizeEntityType(rawType);
-
     if (action === 'list') {
         if (!resolvedType) return helpResult('destroyer', 'entity_type="...", entity_id="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
         const list = store.getEntitiesByType(resolvedType).map((item: any) => ({ entity_id: item.id, name: item.name || item.username || item.id }));
         return { toolType: 'destroyer', args, text: JSON.stringify({ entity_type: resolvedType, entities: list }), displayReplacement: `[💀 ${list.length} ${resolvedType}(s)]` };
     }
-
     const rawEntityId = pArgs.get(1, 'entity_id', 'id') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
-
     if (!resolvedType || !rawEntityId) {
         return helpResult('destroyer', 'entity_type="...", entity_id="..."', `valid types: ${VALID_ENTITY_TYPES.join(', ')}`);
     }
-
     const entityId = resolvedType === 'character' ? parseCharacterTimelineKey(rawEntityId).characterId : rawEntityId;
-
     const targetItem = store.getEntitiesByType(resolvedType).find((item: any) =>
         item.id?.toLowerCase() === entityId.toLowerCase() || item.id?.toLowerCase().startsWith(entityId.toLowerCase())
     );
     const resolvedId = targetItem?.id || entityId;
     const resolvedName = targetItem?.name || targetItem?.username || entityId;
-
     if (resolvedType === 'character' && interactionData.protagonistIds?.some(pid => pid.toLowerCase() === resolvedId.toLowerCase())) {
         return { toolType: 'destroyer', args, text: '[Error: Cannot destroy session protagonist]', displayReplacement: '[Error: Protected character]' };
     }
-
     if (resolvedType === 'entityFolder') {
         store.deleteEntityFolder(resolvedId);
     } else {
         void store.deleteEntity(resolvedType, resolvedId, true);
+        if (resolvedType === 'applicationProgrammingInterfaceKeyContainer') {
+            const apiEngine = getApplicationProgrammingInterfaceEngine();
+            if (apiEngine.getContext()?.id === resolvedId) {
+                apiEngine.setContext(null);
+            }
+            apiEngine.clearCache();
+        }
     }
-
     appendPendingAction(nextMessage, { type: 'destroyer', payload: { entityType: resolvedType, entityId: resolvedId, entityName: resolvedName } });
     context.addToast?.(`Destroyer: ${resolvedType} "${resolvedName}" deleted.`, 'info');
-
     return { toolType: 'destroyer', args, text: `Destroyed ${resolvedType} "${resolvedName}".`, displayReplacement: `[💀 Destroyed: "${resolvedName}"]` };
 }
 
@@ -7219,11 +6833,9 @@ function executeScheduleResponse(args: string, nextMessage: BaseMessage, interac
     const durationRaw = pArgs.get(0, 'duration', 'time', 'delay');
     const thought = pArgs.get(1, 'thought', 'reason', 'prompt') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined) || 'Checking in later';
     const durationMs = durationRaw ? parseDurationToMs(durationRaw) : null;
-
     if (!durationMs) {
         return helpResult('schedule_response', 'duration="2h", thought="Check if Sensei is awake"', 'schedule a delayed follow-up response from this character');
     }
-
     const activeActions = resolveActiveToolActions(nextMessage, interactionData);
     const scheduled = activeActions.scheduledResponses ? [...activeActions.scheduledResponses] : [];
     scheduled.push({
@@ -7235,7 +6847,6 @@ function executeScheduleResponse(args: string, nextMessage: BaseMessage, interac
     });
     activeActions.scheduledResponses = scheduled;
     nextMessage.activeToolActions = activeActions;
-
     return {
         toolType: 'schedule_response', args,
         text: `Scheduled follow-up in ${formatDuration(durationMs)}: "${thought}"`,
@@ -7249,12 +6860,10 @@ async function executeTextToSpeech(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const text = pArgs.get(0, 'text', 'message') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     const voice = pArgs.get(1, 'voice');
-
     if (!text || text.toLowerCase() === 'stop') {
         await stopSpeech();
         return { toolType: 'text_to_speech', args, text: 'Speech playback stopped.', displayReplacement: '[🔇 Stopped speaking]' };
     }
-
     await speakText(text, voice);
     return { toolType: 'text_to_speech', args, text: `Speaking: "${text}"`, displayReplacement: `[🗣️ Speaking aloud]` };
 }
@@ -7281,17 +6890,14 @@ async function executeGpu(
         const tempStr = data.temperatureC !== null ? `${data.temperatureC}°C` : null;
         const powerStr = data.powerWatts !== null ? `${data.powerWatts}W` : null;
         const vramPercent = data.memoryTotalMB > 0 ? ((data.memoryUsedMB / data.memoryTotalMB) * 100).toFixed(1) : '0.0';
-
         const telemetryParts = [
             `Model: ${data.name} (${data.vendor.toUpperCase()})`, `Utilization: ${data.utilizationPercent}%`,
             `VRAM: ${data.memoryUsedMB}MB / ${data.memoryTotalMB}MB (${vramPercent}%)`, tempStr ? `Temperature: ${tempStr}` : null,
             powerStr ? `Power Draw: ${powerStr}` : null,
         ].filter(Boolean);
-
         const vramUsedGB = (data.memoryUsedMB / 1024).toFixed(1);
         const vramTotalGB = (data.memoryTotalMB / 1024).toFixed(1);
         const tempBadge = data.temperatureC !== null ? ` | ${data.temperatureC}°C` : '';
-
         return { toolType: 'gpu', args, text: telemetryParts.join(', '), displayReplacement: `[📟 GPU: ${data.utilizationPercent}% | ${vramUsedGB}/${vramTotalGB}GB${tempBadge}]` };
     } catch (e) {
         return { toolType: 'gpu', args, text: `[Error: ${(e as Error).message}]`, displayReplacement: '[❌ GPU Unavailable]' };
@@ -7316,11 +6922,9 @@ async function executeNotify(args: string, _nextMessage: BaseMessage, _interacti
     const pArgs = parsePythonArgs(args);
     const title = pArgs.get(0, 'title', 'heading') || 'AI Assistant';
     const message = pArgs.get(1, 'message', 'text', 'content') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
-
     if (!message) {
         return helpResult('notify', 'title="...", message="..."', 'send a native OS desktop notification');
     }
-
     const res = await sendDesktopNotification(title, message);
     if (!res.success) {
         return { toolType: 'notify', args, text: `[Error: ${res.error || 'Failed to send notification'}]`, displayReplacement: '[❌ Notification failed]' };
@@ -7335,12 +6939,10 @@ async function executeVolumeControl(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const action = (pArgs.get(0, 'action', 'command')?.toLowerCase() || 'get') as 'get' | 'set' | 'mute' | 'unmute';
     const level = pArgs.getNumber(1, 'level', 'volume', 'val');
-
     const res = await controlVolume(action, level);
     if (!res.success) {
         return { toolType: 'volume_control', args, text: `[Error: ${res.error}]`, displayReplacement: '[❌ Volume error]' };
     }
-
     if (action === 'get') {
         return { toolType: 'volume_control', args, text: `Master Volume: ${res.volume}% (Muted: ${res.muted})`, displayReplacement: `[🔊 Volume: ${res.volume}%]` };
     }
@@ -7360,11 +6962,9 @@ async function executeFocusWindow(args: string, _nextMessage: BaseMessage, _inte
     const appName = pArgs.get(0, 'appname', 'app', 'name') || (!pArgs.isJson && pArgs.positional.length > 0 ? pArgs.positional[0] : undefined);
     const title = pArgs.get(1, 'title', 'window_title') || (!pArgs.isJson && pArgs.positional.length > 1 ? pArgs.positional[1] : undefined);
     const pid = pArgs.getNumber(2, 'pid', 'processid');
-
     if (!appName && !title && pid === undefined) {
         return helpResult('focus_window', 'appName="chrome", title="...", pid=1234', 'bring a specific desktop application or window to the foreground');
     }
-
     const res = await focusWindow({ appName, title, pid });
     if (!res.success) {
         return {
@@ -7374,7 +6974,6 @@ async function executeFocusWindow(args: string, _nextMessage: BaseMessage, _inte
             displayReplacement: '[❌ Focus failed]',
         };
     }
-
     const targetDesc = appName || title || (pid !== undefined ? `PID ${pid}` : 'window');
     context.addToast?.(`Brought ${targetDesc} to foreground`, 'info');
     return {
@@ -7415,16 +7014,13 @@ async function executeClipboard(args: string, _nextMessage: BaseMessage, _intera
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'read';
     const text = pArgs.get(1, 'text', 'content') || (!pArgs.isJson ? pArgs.positional.slice(1).join(' ') : undefined);
-
     if (action !== 'read' && action !== 'write') {
         return helpResult('clipboard', 'action="read|write", text="..."', 'read or write to the host OS clipboard');
     }
-
     const res = await clipboardAction(action, text);
     if (!res.success) {
         return { toolType: 'clipboard', args, text: `[Error: ${res.error || 'Clipboard action failed'}]`, displayReplacement: '[❌ Clipboard failed]' };
     }
-
     if (action === 'read') {
         return { toolType: 'clipboard', args, text: res.content || '', displayReplacement: `[📋 Clipboard read]` };
     } else {
@@ -7439,21 +7035,17 @@ async function executeFrontCamera(args: string, nextMessage: BaseMessage, intera
     if (!context.captureFrontCameraImage) {
         return { toolType: 'front_camera', args, text: '[Error: Front camera capture is not available in this context.]', displayReplacement: '[❌ front_camera unavailable]' };
     }
-
     const dataUrl = await context.captureFrontCameraImage();
     if (!dataUrl) {
         return { toolType: 'front_camera', args, text: '[Error: Failed to capture front_camera snapshot. Permission denied or hardware error.]', displayReplacement: '[❌ front_camera error]' };
     }
-
     const savedFileName = `front_camera_${uuidv4().slice(0, 8)}.jpg`;
     const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
-
     pushEphemeralVisual(nextMessage, {
         source: 'front_camera',
         label: 'Front Camera Snapshot',
         dataUrl,
     });
-
     context.addToast?.('Front camera snapshot captured and sent to language model', 'success');
     return {
         toolType: 'front_camera',
@@ -7470,18 +7062,15 @@ async function executeScreenshot(args: string, nextMessage: BaseMessage, interac
     if (!res.success || !res.base64) {
         return { toolType: 'screenshot', args, text: `[Error: ${res.error || 'Failed to capture screenshot'}]`, displayReplacement: '[❌ Screenshot failed]' };
     }
-
     const mimeType = res.contentType || 'image/jpeg';
     const dataUrl = `data:${mimeType};base64,${res.base64}`;
     const savedFileName = `screenshot_${uuidv4().slice(0, 8)}.jpg`;
     const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
-
     pushEphemeralVisual(nextMessage, {
         source: 'screenshot',
         label: 'Screenshot Capture',
         dataUrl,
     });
-
     context.addToast?.('Screenshot captured and sent to the language model', 'success');
     return {
         toolType: 'screenshot',
@@ -7508,7 +7097,6 @@ async function executeFileWatcher(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'check';
     const targetPath = pArgs.get(1, 'path', 'dir') || '.';
-
     if (action === 'start') {
         const res = await startFileWatcher(targetPath);
         if (!res.success) return { toolType: 'file_watcher', args, text: `[Error: ${res.error}]`, displayReplacement: '[❌ Watcher failed]' };
@@ -7542,7 +7130,6 @@ async function executeProcessMonitor(args: string): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const query = pArgs.get(0, 'query', 'name') || '';
     const limit = pArgs.getNumber(1, 'limit') ?? 5;
-
     const res = await getRunningProcesses(query, limit);
     if (!res.success || !res.processes) {
         return { toolType: 'process_monitor', args, text: '[Error: Failed to query processes]', displayReplacement: '[❌ Process error]' };
@@ -7559,7 +7146,6 @@ async function executeTrash(args: string, _nextMessage: BaseMessage, _interactio
     if (!targetPath) {
         return helpResult('trash', 'path="..."', 'safely move a file or folder to OS recycle bin / trash');
     }
-
     const res = await moveToTrash(targetPath);
     if (!res.success) {
         return { toolType: 'trash', args, text: `[Error: ${res.error}]`, displayReplacement: '[❌ Trash error]' };
@@ -7574,10 +7160,8 @@ async function executeBrowser(args: string, _nextMessage: BaseMessage, _interact
     const pArgs = parsePythonArgs(args);
     const input = pArgs.get(0, 'url_or_search_query', 'query_or_url', 'query', 'url', 'search') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!input) return helpResult('browser', 'url_or_search_query="..."', 'open webpage or web search in browser');
-
     const isDirectUrl = /^https?:\/\//i.test(input) || /^[\w-]+\.[\w-]+(\S*)/i.test(input);
     const finalUrl = isDirectUrl ? (/^https?:\/\//i.test(input) ? input : `https://${input}`) : buildSearchUrl([input], 'Google');
-
     const res = await openBrowser(finalUrl);
     if (!res.success) {
         return { toolType: 'browser', args, text: `[Error: ${res.error || 'Failed to open browser'}]`, displayReplacement: '[❌ Browser failed]' };
@@ -7592,7 +7176,6 @@ async function executeReadFile(args: string, _nextMessage: BaseMessage, interact
     const pArgs = parsePythonArgs(args);
     const target = pArgs.get(0, 'path_or_url', 'path', 'file_path', 'url') || (!pArgs.isJson ? pArgs.positional.join(' ') : undefined);
     if (!target) return helpResult('read_file', 'path_or_url="..."', 'read a local file or open a link');
-
     const res = await readFile(target);
     if (!res.success) {
         return { toolType: 'read_file', args, text: `[Error: ${res.error || 'Failed to read target'}]`, displayReplacement: '[❌ Read failed]' };
@@ -7621,11 +7204,9 @@ async function executeWriteFile(args: string, _nextMessage: BaseMessage, interac
     if (content === undefined && !pArgs.isJson && pArgs.positional.length > 1) {
         content = pArgs.positional.slice(1).join(' ');
     }
-
     if (!filePath || content === undefined) {
         return helpResult('write_file', 'file_path="...", content="..."', 'write or create a file on local filesystem');
     }
-
     const res = await writeFile(filePath, content);
     if (!res.success) {
         return { toolType: 'write_file', args, text: `[Error: ${res.error || 'Failed to write file'}]`, displayReplacement: '[❌ Write failed]' };
@@ -7648,7 +7229,6 @@ async function executeShell(args: string, _nextMessage: BaseMessage, _interactio
     if (!command) {
         return helpResult('shell', 'command="..."', 'execute a terminal/shell command on the host OS');
     }
-
     const res = await runShellCommand(command);
     if (!res.success) {
         return { toolType: 'shell', args, text: `[Error: ${res.error || res.stderr || 'Command failed'}]`, displayReplacement: '[❌ Shell failed]' };
@@ -7666,12 +7246,10 @@ async function executeVirtualHearing(args: string, _nextMessage: BaseMessage, _i
     let action: string = rawAction || 'start';
     if (action === 'end') action = 'stop';
     const duration = pArgs.getNumber(1, 'duration', 'timeout', 'time') ?? 30;
-
     const res = await captureVirtualHearing({ action: action as any, duration });
     if (!res.success) {
         return { toolType: 'virtual_hearing', args, text: `[Error: ${res.error || 'Server audio perception failed'}]`, displayReplacement: '[❌ Hearing failed]' };
     }
-
     if (action === 'start') {
         context.addToast?.('🎧 Virtual hearing: Ears opened on server', 'info');
         return { toolType: 'virtual_hearing', args, text: res.message || `Virtual hearing started on host server (${duration}s).`, displayReplacement: `[🎧 Hearing Started (${duration}s)]` };
@@ -7695,27 +7273,22 @@ async function executeVirtualVision(args: string, nextMessage: BaseMessage, inte
     const y = pArgs.getNumber(2, 'y');
     const width = pArgs.getNumber(3, 'width', 'w');
     const height = pArgs.getNumber(4, 'height', 'h');
-
     const res = await captureVirtualVision({ target, appName, title, x, y, width, height });
     if (!res.success || !res.base64) {
         return { toolType: 'virtual_vision', args, text: `[Error: ${res.error || 'Failed to capture targeted vision'}]`, displayReplacement: '[❌ Vision failed]' };
     }
-
     const mimeType = res.contentType || 'image/png';
     const dataUrl = `data:${mimeType};base64,${res.base64}`;
     const savedFileName = `vision_${target}_${uuidv4().slice(0, 8)}.png`;
     const fileIndex = recordFileInInteractionData(interactionData, savedFileName, dataUrl);
-
     pushEphemeralVisual(nextMessage, {
         source: 'virtual_vision',
         label: `Virtual Vision (${res.target || target})`,
         dataUrl,
     });
-
     const boundsDesc = res.bounds
         ? ` Window Offset: (X=${res.bounds.left}, Y=${res.bounds.top}, Width=${res.bounds.width}, Height=${res.bounds.height}). When clicking inside this target with virtual_input, translate relative coordinates by adding X+${res.bounds.left} and Y+${res.bounds.top}.`
         : '';
-
     context.addToast?.(`Captured target: ${res.target}`, 'info');
     return {
         toolType: 'virtual_vision',
@@ -7733,7 +7306,6 @@ async function executeVirtualInput(args: string, _nextMessage: BaseMessage, _int
     if (!action) {
         return helpResult('virtual_input', 'action="move|click|type|press|scroll|screen_size", x=0, y=0, text="...", key="..."', 'control host mouse and keyboard');
     }
-
     const x = pArgs.getNumber(1, 'x');
     const y = pArgs.getNumber(2, 'y');
     const text = pArgs.get(1, 'text', 'content');
@@ -7741,19 +7313,16 @@ async function executeVirtualInput(args: string, _nextMessage: BaseMessage, _int
     const button = (pArgs.get(1, 'button')?.toLowerCase() || 'left') as 'left' | 'right' | 'middle';
     const modifier = pArgs.get(2, 'modifier', 'mod');
     const double = pArgs.getBoolean(2, 'double');
-
     const res = await sendVirtualInput({ action: action as any, x, y, text, key, button, modifier, double });
     if (!res.success) {
         return { toolType: 'virtual_input', args, text: `[Error: ${res.error || 'Input simulation failed'}]`, displayReplacement: '[❌ Input failed]' };
     }
-
     if (action === 'screen_size') {
         return { toolType: 'virtual_input', args, text: `Screen Resolution: ${res.width}x${res.height}`, displayReplacement: `[🖥️ Display: ${res.width}x${res.height}]` };
     }
     if (action === 'get_position') {
         return { toolType: 'virtual_input', args, text: `Current Mouse Position: (${res.x}, ${res.y})`, displayReplacement: `[🖱️ Cursor: (${res.x}, ${res.y})]` };
     }
-
     context.addToast?.(`Input executed: ${res.message}`, 'info');
     return { toolType: 'virtual_input', args, text: res.message || 'Action executed successfully.', displayReplacement: `[🖱️ ${action.toUpperCase()}]` };
 }
@@ -7763,13 +7332,11 @@ async function executeVirtualInput(args: string, _nextMessage: BaseMessage, _int
 async function executeVirtualController(args: string, _nextMessage: BaseMessage, _interactionData: InteractionData, context: ToolExecutionContext): Promise<ToolResult> {
     const pArgs = parsePythonArgs(args);
     const rawFirst = pArgs.get(0, 'action', 'command')?.toLowerCase();
-
     const BUTTON_SET = new Set([
         'a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'l1', 'r1', 'l2', 'r2', 'l3', 'r3',
         'ls', 'rs', 'start', 'back', 'select', 'menu', 'guide', 'home',
         'up', 'down', 'left', 'right', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right'
     ]);
-
     let action = 'tap';
     let button: string | undefined;
     let stick: 'left' | 'right' = 'left';
@@ -7778,7 +7345,6 @@ async function executeVirtualController(args: string, _nextMessage: BaseMessage,
     let y: number | undefined;
     let value: number | undefined;
     const durationMs = pArgs.getNumber(-1, 'durationms', 'duration', 'time', 'ms');
-
     if (pArgs.isJson) {
         action = rawFirst || 'tap';
         button = pArgs.get(-1, 'button', 'btn', 'key')?.toUpperCase();
@@ -7820,20 +7386,16 @@ async function executeVirtualController(args: string, _nextMessage: BaseMessage,
         action = rawFirst || 'tap';
         button = (pArgs.get(1, 'button', 'btn', 'key') || pArgs.kwargs['button'])?.toUpperCase();
     }
-
     if (!rawFirst && !button) {
         return helpResult('virtual_controller', 'action="tap|press|release|stick|trigger|reset", button="A", x=0.0, y=0.0, value=1.0', 'control host virtual Xbox 360 gamepad');
     }
-
     const res = await sendVirtualController({ action: action as any, button, stick, x, y, trigger, value, durationMs });
     if (!res.success) {
         return { toolType: 'virtual_controller', args, text: `[Error: ${res.error || 'Virtual controller action failed'}]`, displayReplacement: '[❌ Controller failed]' };
     }
-
     const label = action === 'stick' ? `STICK ${stick.toUpperCase()} (${x ?? 0}, ${y ?? 0})`
         : action === 'trigger' ? `TRIGGER ${trigger.toUpperCase()} (${value ?? 1.0})`
             : button ? `${action.toUpperCase()} ${button}` : action.toUpperCase();
-
     context.addToast?.(`Gamepad: ${label}`, 'info');
     return { toolType: 'virtual_controller', args, text: res.message || `Controller action ${label} executed successfully.`, displayReplacement: `[🎮 ${label}]` };
 }
@@ -7845,7 +7407,6 @@ async function executeHardwareControl(args: string): Promise<ToolResult> {
     const action = pArgs.get(0, 'action', 'command')?.toLowerCase() || 'list';
     const port = pArgs.get(1, 'port', 'path');
     const command = pArgs.get(2, 'command', 'cmd') || (!pArgs.isJson ? pArgs.positional.slice(2).join(' ') : undefined);
-
     if (action === 'list') {
         const res = await getHardwarePorts();
         if (!res.ports || res.ports.length === 0) return { toolType: 'hardware_control', args, text: 'No connected serial ports found.', displayReplacement: '[🔌 No ports]' };
@@ -7871,9 +7432,7 @@ export function processPendingToolActions(
         m.pendingToolActions.some(a => a.type !== 'past_time_travel' && a.type !== 'future_time_travel')
     );
     if (messagesWithPending.length === 0) return data;
-
     const allCharacters = useEntitiesStore.getState().allCharacters;
-
     let updatedData: InteractionData = {
         ...data,
         interactionHistories: { ...data.interactionHistories },
@@ -7882,39 +7441,31 @@ export function processPendingToolActions(
         fileHistories: cloneFileHistories(data.fileHistories),
     };
     let changed = false;
-
     const findPrevMsg = (d: InteractionData, charIdOrKey: string, explicitTimelineId?: number) => {
         const parsed = parseCharacterTimelineKey(charIdOrKey);
         const char = allCharacters.find(c => c.id === parsed.characterId) || d.participants.find(p => p.id === parsed.characterId);
         if (!char) return null;
-
         const resolvedTimeline = explicitTimelineId !== undefined
             ? explicitTimelineId
             : (parsed.explicitBaseTimeline ? undefined : parsed.timelineId);
-
         const hasTimelineArgument = explicitTimelineId !== undefined || parsed.explicitBaseTimeline || parsed.timelineId !== undefined;
         const latest = hasTimelineArgument
             ? findLatestMessage(d, char, undefined, resolvedTimeline)
             : findLatestMessage(d, char);
-
         return latest?.message || null;
     };
-
     let sequenceTime = Date.now();
     let currentLastMessageId = history.length > 0 ? history[history.length - 1].id : null;
-
     for (const targetMsg of messagesWithPending) {
         const actions = targetMsg.pendingToolActions!;
         const keptTimeTravelActions = actions.filter(
             a => a.type === 'past_time_travel' || a.type === 'future_time_travel'
         );
-
         for (const action of actions) {
             if (action.type === 'past_time_travel' || action.type === 'future_time_travel') {
                 continue;
             }
             sequenceTime++;
-
             switch (action.type as string) {
                 case 'move': {
                     const destLocId = action.payload.destinationLocationId;
@@ -7931,7 +7482,6 @@ export function processPendingToolActions(
                                 updatedActionStamina = Math.max(0, updatedActionStamina - movementCost);
                             }
                         }
-
                         if (!updatedData.interactionHistories[destLocId]) {
                             updatedData.interactionHistories[destLocId] = [];
                         }
@@ -7963,12 +7513,10 @@ export function processPendingToolActions(
                     const isQuietLeave = action.payload.quietLeave === 'true';
                     const isQuietEnter = action.payload.quietEnter === 'true';
                     if (!destLocId || !rawCarriedKey) break;
-
                     const parsedCarried = parseCharacterTimelineKey(rawCarriedKey);
                     const carriedChar = (updatedData.participants || []).find(p => p.id === parsedCarried.characterId) ||
                         allCharacters.find(c => c.id === parsedCarried.characterId);
                     if (!carriedChar) break;
-
                     const prevCarrierMsg = findPrevMsg(updatedData, targetMsg.character.id, targetMsg.timelineId);
                     let updatedCarrierActionStamina = prevCarrierMsg?.remainingActionStamina;
                     if (updatedCarrierActionStamina !== undefined) {
@@ -7978,11 +7526,9 @@ export function processPendingToolActions(
                             updatedCarrierActionStamina = Math.max(0, updatedCarrierActionStamina - movementCost * 1.5);
                         }
                     }
-
                     if (!updatedData.interactionHistories[destLocId]) {
                         updatedData.interactionHistories[destLocId] = [];
                     }
-
                     const carrierMoveMsg = createMessage(targetMsg.character, {
                         ...(isQuietEnter ? {} : { text: `[Entered "${destLocName}" carrying ${carriedName}]` }),
                         remainingActionStamina: updatedCarrierActionStamina,
@@ -7994,13 +7540,11 @@ export function processPendingToolActions(
                     });
                     currentLastMessageId = carrierMoveMsg.id;
                     updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], carrierMoveMsg];
-
                     sequenceTime++;
                     const prevCarriedMsg = findPrevMsg(updatedData, rawCarriedKey);
                     const carriedTimelineId = parsedCarried.explicitBaseTimeline
                         ? undefined
                         : (parsedCarried.timelineId ?? prevCarriedMsg?.timelineId);
-
                     const carriedMoveMsg = createMessage(carriedChar, {
                         ...(isQuietEnter ? {} : { text: `[Carried into "${destLocName}" by ${targetMsg.character.name}]` }),
                         timelineId: carriedTimelineId,
@@ -8011,7 +7555,6 @@ export function processPendingToolActions(
                     });
                     currentLastMessageId = carriedMoveMsg.id;
                     updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], carriedMoveMsg];
-
                     changed = true;
                     if (!isQuietLeave && !isQuietEnter) {
                         options?.onToast?.(`🚑 ${targetMsg.character.name} carried ${carriedName} to ${destLocName}.`, 'info');
@@ -8025,13 +7568,11 @@ export function processPendingToolActions(
                     const rawTargetKey = action.payload.characterId;
                     const targetName = action.payload.characterName || rawTargetKey;
                     if (!rawTargetKey) break;
-
                     const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
                     const targetChar =
                         (updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
                         allCharacters.find(c => c.id === parsedTarget.characterId);
                     if (!targetChar) break;
-
                     const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
                     const targetTimelineId = parsedTarget.explicitBaseTimeline
                         ? undefined
@@ -8040,11 +7581,9 @@ export function processPendingToolActions(
                         getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
                         getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
                         'global';
-
                     if (!updatedData.interactionHistories[targetLocId]) {
                         updatedData.interactionHistories[targetLocId] = [];
                     }
-
                     let nextDuration: number;
                     let wakeReasonValue: wakeReason | undefined;
                     if (subAction === 'wake') {
@@ -8057,7 +7596,6 @@ export function processPendingToolActions(
                     } else {
                         nextDuration = Math.max(1, Number.parseInt(action.payload.turns || '1', 10) || 1);
                     }
-
                     const sedativeMsg = createMessage(targetChar, {
                         messageType: 'interaction',
                         unconsciousDuration: nextDuration,
@@ -8088,13 +7626,11 @@ export function processPendingToolActions(
                     const rawTargetKey = action.payload.characterId;
                     const promptsJson = action.payload.mindControlPrompts;
                     if (!rawTargetKey || !promptsJson) break;
-
                     const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
                     const targetChar =
                         (updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
                         allCharacters.find(c => c.id === parsedTarget.characterId);
                     if (!targetChar) break;
-
                     const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
                     const targetTimelineId = parsedTarget.explicitBaseTimeline
                         ? undefined
@@ -8103,14 +7639,11 @@ export function processPendingToolActions(
                         getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
                         getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
                         'global';
-
                     if (!updatedData.interactionHistories[targetLocId]) {
                         updatedData.interactionHistories[targetLocId] = [];
                     }
-
                     let updatedPrompts: Record<string, string[]> = {};
                     try { updatedPrompts = JSON.parse(promptsJson); } catch { break; }
-
                     const mcMsg = createMessage(targetChar, {
                         messageType: 'interaction',
                         timelineId: targetTimelineId,
@@ -8133,13 +7666,11 @@ export function processPendingToolActions(
                     const appearanceCharId = action.payload.appearanceCharacterId;
                     const clothingJson = action.payload.clothingStatuses;
                     if (!rawTargetKey || !clothingJson) break;
-
                     const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
                     const targetChar =
                         (updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
                         allCharacters.find(c => c.id === parsedTarget.characterId);
                     if (!targetChar) break;
-
                     const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
                     const targetTimelineId = parsedTarget.explicitBaseTimeline
                         ? undefined
@@ -8148,18 +7679,14 @@ export function processPendingToolActions(
                         getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
                         getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
                         'global';
-
                     if (!updatedData.interactionHistories[targetLocId]) {
                         updatedData.interactionHistories[targetLocId] = [];
                     }
-
                     let clothingStatuses: Record<string, boolean> = {};
                     try { clothingStatuses = JSON.parse(clothingJson); } catch { break; }
-
                     const appearanceChar = (appearanceCharId && appearanceCharId !== 'revert')
                         ? allCharacters.find(c => c.id === appearanceCharId)
                         : undefined;
-
                     const transMsg = createMessage(targetChar, {
                         messageType: 'interaction',
                         timelineId: targetTimelineId,
@@ -8174,7 +7701,6 @@ export function processPendingToolActions(
                         delete transMsg.characterAppearance;
                     }
                     transMsg.characterClothingWearingStatuses = clothingStatuses;
-
                     currentLastMessageId = transMsg.id;
                     updatedData.interactionHistories[targetLocId] = [
                         ...updatedData.interactionHistories[targetLocId],
@@ -8187,13 +7713,11 @@ export function processPendingToolActions(
                     const rawTargetKey = action.payload.characterId;
                     const clothingJson = action.payload.clothingStatuses;
                     if (!rawTargetKey || !clothingJson) break;
-
                     const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
                     const targetChar =
                         (updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
                         allCharacters.find(c => c.id === parsedTarget.characterId);
                     if (!targetChar) break;
-
                     const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
                     const targetTimelineId = parsedTarget.explicitBaseTimeline
                         ? undefined
@@ -8202,14 +7726,11 @@ export function processPendingToolActions(
                         getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
                         getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
                         'global';
-
                     if (!updatedData.interactionHistories[targetLocId]) {
                         updatedData.interactionHistories[targetLocId] = [];
                     }
-
                     let clothingStatuses: Record<string, boolean> = {};
                     try { clothingStatuses = JSON.parse(clothingJson); } catch { break; }
-
                     const clothMsg = createMessage(targetChar, {
                         messageType: 'interaction',
                         timelineId: targetTimelineId,
@@ -8219,7 +7740,6 @@ export function processPendingToolActions(
                         interactionData: updatedData,
                     });
                     clothMsg.characterClothingWearingStatuses = clothingStatuses;
-
                     currentLastMessageId = clothMsg.id;
                     updatedData.interactionHistories[targetLocId] = [
                         ...updatedData.interactionHistories[targetLocId],
@@ -8232,13 +7752,11 @@ export function processPendingToolActions(
                     const rawTargetKey = action.payload.characterId;
                     const suppressionsJson = action.payload.characterSuppressions;
                     if (!rawTargetKey || !suppressionsJson) break;
-
                     const parsedTarget = parseCharacterTimelineKey(rawTargetKey);
                     const targetChar =
                         (updatedData.participants || []).find(p => p.id === parsedTarget.characterId) ||
                         allCharacters.find(c => c.id === parsedTarget.characterId);
                     if (!targetChar) break;
-
                     const prevTargetMsg = findPrevMsg(updatedData, rawTargetKey);
                     const targetTimelineId = parsedTarget.explicitBaseTimeline
                         ? undefined
@@ -8247,14 +7765,11 @@ export function processPendingToolActions(
                         getCurrentLocation(updatedData, targetChar, targetTimelineId)?.id ||
                         getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id ||
                         'global';
-
                     if (!updatedData.interactionHistories[targetLocId]) {
                         updatedData.interactionHistories[targetLocId] = [];
                     }
-
                     let updatedSuppressions: Record<string, number | undefined> = {};
                     try { updatedSuppressions = JSON.parse(suppressionsJson); } catch { break; }
-
                     const suppressionMsg = createMessage(targetChar, {
                         messageType: 'interaction',
                         timelineId: targetTimelineId,
@@ -8264,7 +7779,6 @@ export function processPendingToolActions(
                         interactionData: updatedData,
                     });
                     suppressionMsg.characterSuppressions = updatedSuppressions as any;
-
                     currentLastMessageId = suppressionMsg.id;
                     updatedData.interactionHistories[targetLocId] = [
                         ...updatedData.interactionHistories[targetLocId],
@@ -8283,21 +7797,17 @@ export function processPendingToolActions(
                         .split(',')
                         .map(s => s.trim())
                         .filter(Boolean);
-
                     const pullingTransport = (updatedData.transports || []).find(t => t.id === transportId);
                     if (!pullingTransport || !destLocId) break;
-
                     const originLocId = getTransportCurrentLocationId(updatedData, pullingTransport.id) ||
                         getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id;
                     const distanceKm = (originLocId && originLocId !== destLocId && updatedData.locations)
                         ? computeMovementCost(originLocId, destLocId, updatedData.locations)
                         : 0;
-
                     const attachedList = getAttachedTransports(updatedData, pullingTransport);
                     const totalEnergyCost = computeTransportEnergyCost(updatedData, pullingTransport, distanceKm);
                     const pullingLiveEnergy = getLiveTransportEnergy(updatedData, pullingTransport, sequenceTime);
                     const nextPullingEnergy = Math.max(0, pullingLiveEnergy - totalEnergyCost);
-
                     for (const attached of attachedList) {
                         sequenceTime++;
                         const prevAttachedMsg = getLatestTransportMessage(updatedData, attached.id);
@@ -8317,7 +7827,6 @@ export function processPendingToolActions(
                         });
                         appendTransportMessageToData(updatedData, attached.id, attachedTransMsg);
                     }
-
                     sequenceTime++;
                     const prevPullingMsg = getLatestTransportMessage(updatedData, pullingTransport.id);
                     const pullingPhysLocks = getTransportPhysicalLockIds(updatedData, pullingTransport.id);
@@ -8334,11 +7843,9 @@ export function processPendingToolActions(
                         lastUpdatedTimestamp: sequenceTime,
                     });
                     appendTransportMessageToData(updatedData, pullingTransport.id, pullingTransMsg);
-
                     if (!updatedData.interactionHistories[destLocId]) {
                         updatedData.interactionHistories[destLocId] = [];
                     }
-
                     sequenceTime++;
                     const prevDriverMsg = findPrevMsg(updatedData, targetMsg.character.id, targetMsg.timelineId);
                     let driverActionStamina = prevDriverMsg?.remainingActionStamina;
@@ -8347,7 +7854,6 @@ export function processPendingToolActions(
                         const driverStaminaCost = distanceKm * Math.max(0, reductionMult);
                         driverActionStamina = Math.max(0, driverActionStamina - driverStaminaCost);
                     }
-
                     const driverMoveMsg = createMessage(targetMsg.character, {
                         ...(isQuietEnter ? {} : { text: `[Arrived at "${destLocName}" in "${pullingTransport.name}"]` }),
                         remainingActionStamina: driverActionStamina,
@@ -8359,14 +7865,12 @@ export function processPendingToolActions(
                     });
                     currentLastMessageId = driverMoveMsg.id;
                     updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], driverMoveMsg];
-
                     const passengerRegenMult = Math.max(0, pullingTransport.actionStaminaRegenerationRateMultiplier ?? 1);
                     for (const rawPassengerKey of passengerIdList) {
                         const parsedPassenger = parseCharacterTimelineKey(rawPassengerKey);
                         const passengerChar = (updatedData.participants || []).find(p => p.id === parsedPassenger.characterId) ||
                             allCharacters.find(c => c.id === parsedPassenger.characterId);
                         if (!passengerChar) continue;
-
                         sequenceTime++;
                         const prevPassengerMsg = findPrevMsg(updatedData, rawPassengerKey);
                         const passengerTimelineId = parsedPassenger.explicitBaseTimeline
@@ -8378,7 +7882,6 @@ export function processPendingToolActions(
                             const recovered = distanceKm * passengerRegenMult;
                             passengerActionStamina = Math.min(maxActionStamina, passengerActionStamina + recovered);
                         }
-
                         const passengerMoveMsg = createMessage(passengerChar, {
                             ...(isQuietEnter ? {} : { text: `[Arrived at "${destLocName}" as a passenger in "${pullingTransport.name}"]` }),
                             remainingActionStamina: passengerActionStamina,
@@ -8391,7 +7894,6 @@ export function processPendingToolActions(
                         currentLastMessageId = passengerMoveMsg.id;
                         updatedData.interactionHistories[destLocId] = [...updatedData.interactionHistories[destLocId], passengerMoveMsg];
                     }
-
                     changed = true;
                     if (!isQuietLeave && !isQuietEnter) {
                         options?.onToast?.(`🛞 ${targetMsg.character.name} traveled to ${destLocName} in ${pullingTransport.name}.`, 'info');
@@ -8472,7 +7974,6 @@ export function processPendingToolActions(
                         const invitedTimelineId = parsedInvite.explicitBaseTimeline
                             ? undefined
                             : (parsedInvite.timelineId ?? prevInvitedMsg?.timelineId);
-
                         const inviteMsg = createMessage(charToInvite, {
                             timelineId: invitedTimelineId,
                             timestamp: sequenceTime,
@@ -8507,7 +8008,6 @@ export function processPendingToolActions(
                         const kickedTimelineId = parsedKick.explicitBaseTimeline
                             ? undefined
                             : (parsedKick.timelineId ?? prevKickedMsg?.timelineId);
-
                         if (destLocId) {
                             if (!updatedData.interactionHistories[destLocId]) {
                                 updatedData.interactionHistories[destLocId] = [];
@@ -8572,7 +8072,6 @@ export function processPendingToolActions(
                     const appliedAt = action.payload.appliedAt ? Number(action.payload.appliedAt) : undefined;
                     const prevLocMsg = getLatestLocationMessage(updatedData, locId);
                     const targetIsLocked = action.type === 'lock_location';
-
                     if (
                         prevLocMsg &&
                         ((appliedAt !== undefined && prevLocMsg.firstCreatedTimestamp >= appliedAt) ||
@@ -8582,11 +8081,9 @@ export function processPendingToolActions(
                         changed = true;
                         break;
                     }
-
                     const physicallockIds = getLocationPhysicalLockIds(updatedData, locId);
                     const remotelockIds = getLocationRemoteLockIds(updatedData, locId);
                     const timelineId = targetMsg.timelineId ?? prevLocMsg?.timelineId;
-
                     const locMsg = buildUpdatedLocationMessage(prevLocMsg, {
                         isLocked: targetIsLocked,
                         physicallockIds,
@@ -8595,7 +8092,6 @@ export function processPendingToolActions(
                         firstCreatedTimestamp: sequenceTime,
                         lastUpdatedTimestamp: sequenceTime,
                     });
-
                     appendLocationMessageToData(updatedData, locId, locMsg);
                     updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
                     changed = true;
@@ -8610,7 +8106,6 @@ export function processPendingToolActions(
                     const appliedAt = action.payload.appliedAt ? Number(action.payload.appliedAt) : undefined;
                     const prevTransMsg = getLatestTransportMessage(updatedData, transportId);
                     const targetIsLocked = (action.type as string) === 'lock_transport';
-
                     if (
                         prevTransMsg &&
                         ((appliedAt !== undefined && prevTransMsg.firstCreatedTimestamp >= appliedAt) ||
@@ -8620,13 +8115,11 @@ export function processPendingToolActions(
                         changed = true;
                         break;
                     }
-
                     const tLocId = prevTransMsg?.locationId || getCurrentLocation(updatedData, targetMsg.character, targetMsg.timelineId)?.id || 'global';
                     const liveEnergy = getLiveTransportEnergy(updatedData, transportObj, sequenceTime);
                     const physicallockIds = getTransportPhysicalLockIds(updatedData, transportId);
                     const remotelockIds = getTransportRemoteLockIds(updatedData, transportId);
                     const timelineId = targetMsg.timelineId ?? prevTransMsg?.timelineId;
-
                     const transMsg = buildUpdatedTransportMessage(prevTransMsg, {
                         locationId: tLocId,
                         currentEnergy: liveEnergy,
@@ -8637,7 +8130,6 @@ export function processPendingToolActions(
                         firstCreatedTimestamp: sequenceTime,
                         lastUpdatedTimestamp: sequenceTime,
                     });
-
                     appendTransportMessageToData(updatedData, transportId, transMsg);
                     updatedData = { ...updatedData, lastUpdatedTimestamp: sequenceTime };
                     changed = true;
@@ -8665,7 +8157,6 @@ export function processPendingToolActions(
                     break;
             }
         }
-
         for (const [locId, msgs] of Object.entries(updatedData.interactionHistories)) {
             const targetMsgIdx = msgs.findIndex(m => m.id === targetMsg.id);
             if (targetMsgIdx !== -1) {
@@ -8682,7 +8173,6 @@ export function processPendingToolActions(
             }
         }
     }
-
     if (!changed) return data;
     return { ...updatedData, lastUpdatedTimestamp: sequenceTime };
 }
@@ -8721,18 +8211,14 @@ export async function processTimeTravelPendingActions(
     if (options?.signal?.aborted) {
         return { interactionData: data, branchedToNewSession: false, futureTimeTravelRequests: [] };
     }
-
     const history = getGlobalMessageHistory(data);
     const messagesWithTimeTravel = history.filter(m =>
         m.pendingToolActions?.some(a => a.type === 'past_time_travel' || a.type === 'future_time_travel')
     );
-
     if (messagesWithTimeTravel.length === 0) {
         return { interactionData: data, branchedToNewSession: false, futureTimeTravelRequests: [] };
     }
-
     const allCharacters = useEntitiesStore.getState().allCharacters;
-
     let workingData: InteractionData = {
         ...data,
         interactionHistories: { ...data.interactionHistories },
@@ -8740,18 +8226,15 @@ export async function processTimeTravelPendingActions(
         transportHistories: cloneTransportHistories(data.transportHistories),
         fileHistories: cloneFileHistories(data.fileHistories),
     };
-
     let branchedToNewSession = false;
     const futureTimeTravelRequests: FutureTimeTravelPendingDescriptor[] = [];
 
     for (const triggerMsg of messagesWithTimeTravel) {
         if (options?.signal?.aborted) break;
-
         const actions = triggerMsg.pendingToolActions || [];
         const remainingActions = actions.filter(
             a => a.type !== 'past_time_travel' && a.type !== 'future_time_travel'
         );
-
         for (const [locId, msgs] of Object.entries(workingData.interactionHistories)) {
             const idx = msgs.findIndex(m => m.id === triggerMsg.id);
             if (idx !== -1) {
@@ -8766,15 +8249,12 @@ export async function processTimeTravelPendingActions(
                 break;
             }
         }
-
         for (const action of actions) {
             if (options?.signal?.aborted) break;
-
             if (action.type === 'past_time_travel') {
                 const targetMessageId = action.payload.targetMessageId;
                 const targetInfo = getMessageById(workingData, targetMessageId);
                 if (!targetInfo) continue;
-
                 const isQuietLeave = action.payload.quietLeave === 'true';
                 const isQuietEnter = action.payload.quietEnter === 'true';
                 const transportId = action.payload.transportId;
@@ -8782,11 +8262,9 @@ export async function processTimeTravelPendingActions(
                     .split(',')
                     .map(s => s.trim())
                     .filter(Boolean);
-
                 const traveler = triggerMsg.character;
                 const preJumpTravelerTimelineId = normalizeTimelineId(triggerMsg.timelineId);
                 const nextTravelerTimelineId = (preJumpTravelerTimelineId ?? 0) + 1;
-
                 const passengerSnapshots = passengerIds
                     .map(rawPid => {
                         const parsed = parseCharacterTimelineKey(rawPid);
@@ -8806,24 +8284,18 @@ export async function processTimeTravelPendingActions(
                         };
                     })
                     .filter((x): x is NonNullable<typeof x> => x !== null);
-
                 await saveRawInteractionData(workingData);
                 registerParentInteractionData(workingData);
-
                 const branchedData = await branchMessage(workingData, targetMessageId);
-
                 const arrivalLocId = targetInfo.locationId || 'global';
                 const destLocObj = (branchedData.locations || []).find(l => l.id === arrivalLocId);
                 const destLocName = destLocObj?.name || arrivalLocId;
-
                 let sequenceTime = Math.max(Date.now(), targetInfo.message.firstCreatedTimestamp + 1);
-
                 const travelingIds = new Set<string>([traveler.id, ...passengerSnapshots.map(p => p.character.id)]);
                 const locMsgsInBranch = branchedData.interactionHistories[arrivalLocId] || [];
                 const hasNonTravelerMessages = locMsgsInBranch.some(
                     m => m.messageType !== 'narration' && !travelingIds.has(m.character.id)
                 );
-
                 if (transportId) {
                     const pullingTransport = (branchedData.transports || []).find(t => t.id === transportId);
                     if (pullingTransport) {
@@ -8843,7 +8315,6 @@ export async function processTimeTravelPendingActions(
                             });
                             appendTransportMessageToData(branchedData, attached.id, attachedMsg);
                         }
-
                         sequenceTime++;
                         const prevPulling = getLatestTransportMessage(workingData, pullingTransport.id);
                         const pullingMsg = buildUpdatedTransportMessage(prevPulling, {
@@ -8859,7 +8330,6 @@ export async function processTimeTravelPendingActions(
                         appendTransportMessageToData(branchedData, pullingTransport.id, pullingMsg);
                     }
                 }
-
                 sequenceTime++;
                 const arrivalMsg = createMessage(traveler, {
                     ...(isQuietEnter
@@ -8873,7 +8343,6 @@ export async function processTimeTravelPendingActions(
                     timestamp: sequenceTime,
                     interactionData: branchedData,
                 });
-
                 if (!branchedData.interactionHistories[arrivalLocId]) {
                     branchedData.interactionHistories[arrivalLocId] = [];
                 }
@@ -8881,7 +8350,6 @@ export async function processTimeTravelPendingActions(
                     ...branchedData.interactionHistories[arrivalLocId],
                     arrivalMsg,
                 ];
-
                 for (const passenger of passengerSnapshots) {
                     sequenceTime++;
                     const pArrivalMsg = createMessage(passenger.character, {
@@ -8901,13 +8369,11 @@ export async function processTimeTravelPendingActions(
                         pArrivalMsg,
                     ];
                 }
-
                 branchedData.numberOfMessages = Object.values(branchedData.interactionHistories).reduce(
                     (sum, msgs) => sum + msgs.length,
                     0,
                 );
                 branchedData.lastUpdatedTimestamp = sequenceTime;
-
                 await saveRawInteractionData(branchedData);
                 const entitiesState = useEntitiesStore.getState();
                 await entitiesState.saveEntity('interactionData', branchedData as unknown as Entity).catch(() => { });
@@ -8920,10 +8386,8 @@ export async function processTimeTravelPendingActions(
                 } catch (e) {
                     console.warn('Failed to refresh interaction data shells after past time travel:', e);
                 }
-
                 workingData = branchedData;
                 branchedToNewSession = true;
-
                 if (!isQuietLeave && !isQuietEnter) {
                     options?.onToast?.(`⏪ ${traveler.name} traveled back in time to "${destLocName}".`, 'info');
                 }
@@ -8937,11 +8401,9 @@ export async function processTimeTravelPendingActions(
                     .split(',')
                     .map(s => s.trim())
                     .filter(Boolean);
-
                 const traveler = triggerMsg.character;
                 const travelerTimelineId = normalizeTimelineId(triggerMsg.timelineId);
                 const currentLocId = getCurrentLocation(workingData, traveler, travelerTimelineId)?.id || 'global';
-
                 let sequenceTime = Date.now();
                 const departMsg = createMessage(traveler, {
                     messageType: 'interaction',
@@ -8952,7 +8414,6 @@ export async function processTimeTravelPendingActions(
                     timestamp: sequenceTime,
                     interactionData: workingData,
                 });
-
                 if (!workingData.interactionHistories[currentLocId]) {
                     workingData.interactionHistories[currentLocId] = [];
                 }
@@ -8960,7 +8421,6 @@ export async function processTimeTravelPendingActions(
                     ...workingData.interactionHistories[currentLocId],
                     departMsg,
                 ];
-
                 const passengerDescriptors: FutureTimeTravelPendingDescriptor['passengers'] = [];
                 for (const rawPid of passengerIds) {
                     const parsed = parseCharacterTimelineKey(rawPid);
@@ -8973,7 +8433,6 @@ export async function processTimeTravelPendingActions(
                     const pTimelineId = hasExplicitTimeline
                         ? (parsed.explicitBaseTimeline ? undefined : parsed.timelineId)
                         : normalizeTimelineId(pLatest?.timelineId);
-
                     sequenceTime++;
                     const pDepartMsg = createMessage(pChar, {
                         messageType: 'interaction',
@@ -8988,20 +8447,17 @@ export async function processTimeTravelPendingActions(
                         ...workingData.interactionHistories[currentLocId],
                         pDepartMsg,
                     ];
-
                     passengerDescriptors.push({
                         character: pChar,
                         timelineId: pTimelineId,
                         departureMessageId: pDepartMsg.id,
                     });
                 }
-
                 workingData.numberOfMessages = Object.values(workingData.interactionHistories).reduce(
                     (sum, msgs) => sum + msgs.length,
                     0,
                 );
                 workingData.lastUpdatedTimestamp = sequenceTime;
-
                 futureTimeTravelRequests.push({
                     traveler,
                     travelerTimelineId,
@@ -9043,16 +8499,13 @@ export function completeFutureTimeTravelArrival(
         transportHistories: cloneTransportHistories(data.transportHistories),
         fileHistories: cloneFileHistories(data.fileHistories),
     };
-
     const destLocId = descriptor.locationId || 'global';
     const destLocObj = (updatedData.locations || []).find(l => l.id === destLocId);
     const destLocName = destLocObj?.name || destLocId;
-
     const travelingKeys = new Set<string>([
         getCharacterTimelineKey(descriptor.traveler.id, descriptor.travelerTimelineId),
         ...descriptor.passengers.map(p => getCharacterTimelineKey(p.character.id, p.timelineId)),
     ]);
-
     const locHistory = updatedData.interactionHistories[destLocId] || [];
     const didNonTravelerSpeakInInterim = locHistory.some(
         m =>
@@ -9060,7 +8513,6 @@ export function completeFutureTimeTravelArrival(
             m.messageType !== 'narration' &&
             !travelingKeys.has(getCharacterTimelineKey(m.character.id, m.timelineId))
     );
-
     let sequenceTime = Date.now();
     const nextTravelerTimelineId = (descriptor.travelerTimelineId ?? 0) + 1;
 
@@ -9083,7 +8535,6 @@ export function completeFutureTimeTravelArrival(
                 });
                 appendTransportMessageToData(updatedData, attached.id, attachedMsg);
             }
-
             sequenceTime++;
             const prevPulling = getLatestTransportMessage(updatedData, pullingTransport.id);
             const pullingMsg = buildUpdatedTransportMessage(prevPulling, {
@@ -9114,7 +8565,6 @@ export function completeFutureTimeTravelArrival(
         timestamp: sequenceTime,
         interactionData: updatedData,
     });
-
     if (!updatedData.interactionHistories[destLocId]) {
         updatedData.interactionHistories[destLocId] = [];
     }
@@ -9149,10 +8599,8 @@ export function completeFutureTimeTravelArrival(
         0,
     );
     updatedData.lastUpdatedTimestamp = sequenceTime;
-
     if (!descriptor.quietLeave && !descriptor.quietEnter) {
         options?.onToast?.(`⏩ ${descriptor.traveler.name} arrived in the future at "${destLocName}".`, 'info');
     }
-
     return updatedData;
 }
