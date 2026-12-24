@@ -2512,6 +2512,7 @@ function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessag
     "Thinking about non-verbal communication, hidden meanings and many others.",
     "Thinking about to either escalate, deescalate or maintain things.",
     "Thinking to involve myself or others.",
+    "Thinking about my body and senses.",
     "Thinking about the observations.",
     "Thinking about how to strictly stay within the assigned role.",
     "Thinking about how much details, intensity and impact my response should be.",
