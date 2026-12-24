@@ -1,623 +1,754 @@
-// src/frontend_src/services/TextToSpeechModelStrategyEngine.ts
+// src/frontend_src/services/TextToSpeechModelEngine.ts
 
-import type { TextToSpeechModelStrategy, ModelUsageData, TextToSpeechModel, TokenSampler } from '../types';
-import { getTextToSpeechModelEngine } from './TextToSpeechModelEngine';
-import { saveRawModelUsageData } from '../storages/serverStorage';
+import { localAddress, localURL } from '../../configurations';
+import { getCharacterVoiceURL } from '../storages/serverStorage';
+import type { Character, TextToSpeechModel, TokenSampler, Voice, textType, TextMessage, ChatMessage } from '../types';
+import {
+    cloudEndpoints,
+    openAiCompatibleLocalBackends,
+} from '../dictionaries/textToSpeechModelInformation';
+import { requireCorsBypass } from '../dictionaries/languageModelInformation';
+import { getDecisionModelEngine } from './DecisionModelEngine';
 import { useChatStore } from '../hooks/useChatStore';
+import { useGenerationStore } from '../hooks/useGenerationStore';
+import { getPerspectiveMessageHistory } from '../utilities/timelineLogic';
+import { sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
+import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 
-// ─── Types ───────────────────────────────────────────────────────────
-
-export interface RunningTextToSpeechModelState {
-    isRunning: boolean;
-    port?: number;
-    status?: string;
-    isIdle?: boolean;
-}
-
-export interface TextToSpeechPricing {
-    inputCostPerMillion: number;
-    outputCostPerMillion: number;
-    costPerSecond: number;
-}
-
-// ─── Helpers ────────────────────────────────────────────────────────
-
-function buildPricing(model: TextToSpeechModel): TextToSpeechPricing {
-    return {
-        inputCostPerMillion: model.inputCostPerOneMillionTokens ?? 0,
-        outputCostPerMillion: model.outputCostPerOneMillionTokens ?? 0,
-        costPerSecond: model.costPerSecond ?? 0,
-    };
-}
-
-function isFreeTextToSpeechModel(model: TextToSpeechModel): boolean {
-    const pricing = buildPricing(model);
-    return pricing.inputCostPerMillion <= 0 &&
-           pricing.outputCostPerMillion <= 0 &&
-           pricing.costPerSecond <= 0;
-}
-
-function estimateAudioDurationSeconds(blob: Blob, text: string): number {
-    if (blob.type.includes('wav') && blob.size > 44) {
-        const pcmBytes = blob.size - 44;
-        return Math.max(0.5, pcmBytes / 48000);
-    }
-    return Math.max(0.5, text.length / 15);
-}
-
-function calculateTextToSpeechCost(
+type TextToSpeechPipeline = ((
     text: string,
-    durationSeconds: number,
-    pricing: TextToSpeechPricing,
-    voicePrompt?: string,
-): number {
-    const totalChars = text.length + (voicePrompt ? voicePrompt.length : 0);
-    const tokens = Math.ceil(totalChars / 4);
-    const inputCost = (tokens / 1_000_000) * pricing.inputCostPerMillion;
-    const timeCost = durationSeconds * pricing.costPerSecond;
-    return inputCost + timeCost;
+    options?: Record<string, unknown>
+) => Promise<{ audio: Float32Array; sampling_rate: number }>) & {
+    dispose?: () => Promise<void> | void;
+};
+
+const MAX_REF_CACHE_ENTRIES = 32;
+const convertedRefAudioCache = new Map<string, string>();
+const VOICE_DECISION_TIMEOUT_MS = 3500;
+const VOICE_REF_FETCH_TIMEOUT_MS = 8000;
+const TTS_SYNTHESIS_TIMEOUT_MS = 30000;
+
+async function isWebGpuAvailable(): Promise<boolean> {
+    if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
+    try {
+        const adapter = await navigator.gpu.requestAdapter();
+        return adapter !== null;
+    } catch {
+        return false;
+    }
 }
 
-function isAbortError(e: unknown): boolean {
-    const err = e as { name?: string };
-    return err?.name === 'AbortError';
-}
+function encodeWav(samples: Float32Array, sampleRate = 24000): Blob {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
 
-function isQuotaError(e: unknown): boolean {
-    const obj = e as Record<string, unknown>;
-    const status = obj?.status ?? obj?.statusCode;
-    const message = ((e as Error)?.message || '').toLowerCase();
+    const writeString = (offset: number, str: string) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    };
 
-    return status === 429 || status === 403 || status === 503 ||
-        message.includes('rate limit') || message.includes('usage limit') ||
-        message.includes('quota') || message.includes('credit') ||
-        message.includes('exceeded') || message.includes('insufficient') ||
-        message.includes('billing') || message.includes('allowance') ||
-        message.includes('subscribe') || message.includes('too many requests') ||
-        message.includes('429') || message.includes('api error');
-}
+    writeString(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeString(8, 'WAVE');
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
 
-function isConnectionDeadError(e: unknown): boolean {
-    const message = ((e as Error)?.message || '').toLowerCase();
-    return message.includes('failed to fetch') ||
-        message.includes('networkerror') ||
-        message.includes('econnrefused') ||
-        message.includes('enotfound') ||
-        message.includes('etimedout') ||
-        message.includes('socket hang up') ||
-        message.includes('502') ||
-        message.includes('504') ||
-        message.includes('not loaded on any port');
-}
-
-function isResetDue(data: ModelUsageData): boolean {
-    if (data.resetDuration <= 0) return false;
-    return Date.now() - data.lastResetTimestamp >= data.resetDuration;
-}
-
-function applyResetIfDue(data: ModelUsageData): void {
-    if (!isResetDue(data)) return;
-
-    data.totalTextToSpeechModelBudgetSpent = 0;
-    data.textToSpeechModelLastQuotaHitTimeStamps = {};
-    data.textToSpeechModelLastErrorHitTimeStamps = {};
-    data.lastResetTimestamp = Date.now();
-}
-
-// ─── Sliding Window Rate Limiter ─────────────────────────────────────
-
-const RATE_LIMIT_COOLDOWN_MS = 30_000;
-const SLIDING_WINDOW_MS = 60_000;
-const MAX_REQUESTS_PER_WINDOW = 30;
-
-interface RateLimitState {
-    requestTimestamps: number[];
-    lastRateLimitTimestamp: number;
-}
-
-// ─── Engine ──────────────────────────────────────────────────────────
-
-const QUALITY_CONFIDENCE_THRESHOLD = 20;
-
-export class TextToSpeechModelStrategyEngine {
-    private strategy: TextToSpeechModelStrategy;
-    private modelUsageData: ModelUsageData;
-    private runningTextToSpeechModels: Record<string, RunningTextToSpeechModelState>;
-    private loadLocalModel: ((id: string) => Promise<number | null>) | null;
-    private allTextToSpeechModelsById: Map<string, TextToSpeechModel>;
-    private engine = getTextToSpeechModelEngine();
-    private _selectedTextToSpeechModelId: string | null = null;
-
-    private rateLimitStates: Map<string, RateLimitState> = new Map();
-    private inFlightLoads: Map<string, Promise<boolean>> = new Map();
-    private usageSaveTimer: ReturnType<typeof setTimeout> | null = null;
-    private readonly USAGE_SAVE_DEBOUNCE_MS = 2000;
-
-    constructor(
-        strategy: TextToSpeechModelStrategy,
-        modelUsageData: ModelUsageData,
-        runningTextToSpeechModels: Record<string, RunningTextToSpeechModelState>,
-        allTextToSpeechModels: TextToSpeechModel[],
-        loadLocalModel?: (id: string) => Promise<number | null>,
-    ) {
-        this.strategy = strategy;
-        this.modelUsageData = modelUsageData;
-        this.runningTextToSpeechModels = runningTextToSpeechModels;
-        this.allTextToSpeechModelsById = new Map(allTextToSpeechModels.map(m => [m.id, m]));
-        this.loadLocalModel = loadLocalModel ?? null;
-
-        if (!this.modelUsageData.textToSpeechModelBrokenCount) this.modelUsageData.textToSpeechModelBrokenCount = {};
-        if (!this.modelUsageData.textToSpeechModelRegenerationCount) this.modelUsageData.textToSpeechModelRegenerationCount = {};
-        if (!this.modelUsageData.textToSpeechModelBudgetSpent) this.modelUsageData.textToSpeechModelBudgetSpent = {};
-
-        applyResetIfDue(this.modelUsageData);
+    let offset = 44;
+    for (let i = 0; i < samples.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
     }
 
-    setStrategy(strategy: TextToSpeechModelStrategy): void { this.strategy = strategy; }
+    return new Blob([buffer], { type: 'audio/wav' });
+}
 
-    setModelUsageData(modelUsageData: ModelUsageData): void {
-        this.modelUsageData = modelUsageData;
-        if (!this.modelUsageData.textToSpeechModelBrokenCount) this.modelUsageData.textToSpeechModelBrokenCount = {};
-        if (!this.modelUsageData.textToSpeechModelRegenerationCount) this.modelUsageData.textToSpeechModelRegenerationCount = {};
-        if (!this.modelUsageData.textToSpeechModelBudgetSpent) this.modelUsageData.textToSpeechModelBudgetSpent = {};
-        applyResetIfDue(this.modelUsageData);
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const slice = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode(...slice);
     }
+    return btoa(binary);
+}
 
-    setRunningTextToSpeechModels(runningModels: Record<string, RunningTextToSpeechModelState>): void {
-        this.runningTextToSpeechModels = runningModels;
-        this.engine.setRunningModels(runningModels);
+function base64ToBlob(base64: string, mimeType: string): Blob {
+    const clean = base64.replace(/^data:[^;]+;base64,/, '');
+    const byteString = atob(clean);
+    const bytes = new Uint8Array(byteString.length);
+    for (let i = 0; i < byteString.length; i++) {
+        bytes[i] = byteString.charCodeAt(i);
     }
+    return new Blob([bytes], { type: mimeType });
+}
 
-    setAllTextToSpeechModels(allModels: TextToSpeechModel[]): void {
-        this.allTextToSpeechModelsById = new Map(allModels.map(m => [m.id, m]));
-    }
+/**
+ * Ensures speaker reference audio sent to llama-server `/tts` is clean raw base64
+ * in a supported format (WAV or MP3), transcoding OGG/FLAC/WebM in-browser once and caching.
+ */
+async function ensureLlamaCompatibleRefBase64(audioBase64: string): Promise<string> {
+    const clean = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    if (!clean) return '';
 
-    setLoadLocalModel(loadLocalModel: (id: string) => Promise<number | null>): void {
-        this.loadLocalModel = loadLocalModel;
-    }
+    const cacheKey = `${clean.length}:${clean.slice(0, 48)}:${clean.slice(-32)}`;
+    const cached = convertedRefAudioCache.get(cacheKey);
+    if (cached !== undefined) return cached;
 
-    getModelUsageData(): ModelUsageData { return this.modelUsageData; }
-    getLastSelectedTextToSpeechModelId(): string | null { return this._selectedTextToSpeechModelId; }
+    try {
+        const prefixBytesStr = atob(clean.slice(0, 24));
+        const isWav =
+            prefixBytesStr.length >= 12 &&
+            prefixBytesStr.startsWith('RIFF') &&
+            prefixBytesStr.slice(8, 12) === 'WAVE';
+        const isMp3 =
+            (prefixBytesStr.length >= 3 && prefixBytesStr.startsWith('ID3')) ||
+            (prefixBytesStr.length >= 2 &&
+                prefixBytesStr.charCodeAt(0) === 0xff &&
+                (prefixBytesStr.charCodeAt(1) & 0xe0) === 0xe0);
 
-    private syncAndScheduleUsageSave(): void {
-        useChatStore.getState().setModelUsageData({ ...this.modelUsageData });
-        if (this.usageSaveTimer !== null) clearTimeout(this.usageSaveTimer);
-        this.usageSaveTimer = setTimeout(() => {
-            this.usageSaveTimer = null;
-            saveRawModelUsageData(this.modelUsageData).catch(e =>
-                console.warn('[TextToSpeechModelStrategyEngine] Failed to save usage data:', e)
-            );
-        }, this.USAGE_SAVE_DEBOUNCE_MS);
-    }
-
-    async persistUsageData(): Promise<void> {
-        if (this.usageSaveTimer !== null) {
-            clearTimeout(this.usageSaveTimer);
-            this.usageSaveTimer = null;
+        if (isWav || isMp3) {
+            return clean;
         }
-        await saveRawModelUsageData(this.modelUsageData);
-    }
 
-    // ── Rate Limit Logic ─────────────────────────────────────────────
-
-    private getRateLimitState(modelId: string): RateLimitState {
-        let state = this.rateLimitStates.get(modelId);
-        if (!state) {
-            state = { requestTimestamps: [], lastRateLimitTimestamp: 0 };
-            this.rateLimitStates.set(modelId, state);
+        // Non-WAV/MP3 (e.g., OGG, FLAC, WebM): transcode to mono 24kHz WAV via Web Audio API
+        const byteString = atob(clean);
+        const rawBytes = new Uint8Array(byteString.length);
+        for (let i = 0; i < byteString.length; i++) {
+            rawBytes[i] = byteString.charCodeAt(i);
         }
-        return state;
-    }
 
-    private recordRequestTimestamp(modelId: string): void {
-        const state = this.getRateLimitState(modelId);
-        const now = Date.now();
-        state.requestTimestamps.push(now);
-        const cutoff = now - SLIDING_WINDOW_MS;
-        while (state.requestTimestamps.length > 0 && state.requestTimestamps[0] < cutoff) {
-            state.requestTimestamps.shift();
+        const audioCtx = new AudioContext({ sampleRate: 24000 });
+        try {
+            const decoded = await audioCtx.decodeAudioData(rawBytes.buffer);
+            let mono = decoded.getChannelData(0);
+            if (decoded.numberOfChannels > 1) {
+                const mixed = new Float32Array(mono.length);
+                for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+                    const chData = decoded.getChannelData(ch);
+                    for (let i = 0; i < mixed.length; i++) {
+                        mixed[i] += chData[i] / decoded.numberOfChannels;
+                    }
+                }
+                mono = mixed;
+            }
+            const wavBlob = encodeWav(mono, decoded.sampleRate || 24000);
+            const wavBuffer = new Uint8Array(await wavBlob.arrayBuffer());
+            const convertedB64 = uint8ArrayToBase64(wavBuffer);
+
+            if (convertedRefAudioCache.size >= MAX_REF_CACHE_ENTRIES) {
+                const oldestKey = convertedRefAudioCache.keys().next().value;
+                if (oldestKey !== undefined) convertedRefAudioCache.delete(oldestKey);
+            }
+            convertedRefAudioCache.set(cacheKey, convertedB64);
+            return convertedB64;
+        } finally {
+            audioCtx.close().catch(() => {});
         }
+    } catch {
+        return clean;
     }
+}
 
-    private recordRateLimitHit(modelId: string): void {
-        const state = this.getRateLimitState(modelId);
-        state.lastRateLimitTimestamp = Date.now();
+function extractCleanSamplerParameters(tokenSampler?: TokenSampler): Record<string, unknown> {
+    if (!tokenSampler?.parameters) return {};
+    const params = tokenSampler.parameters;
+    const cleaned: Record<string, unknown> = {};
+
+    for (const [key, value] of Object.entries(params)) {
+        if (key.startsWith('_')) continue;
+        if (params[`_enabled_${key}`] === false) continue;
+        if (value === undefined || value === null || value === '') continue;
+        cleaned[key] = value;
     }
+    return cleaned;
+}
 
-    private isModelOnCooldown(modelId: string): boolean {
-        const state = this.getRateLimitState(modelId);
-        if (state.lastRateLimitTimestamp === 0) return false;
-        return Date.now() - state.lastRateLimitTimestamp < RATE_LIMIT_COOLDOWN_MS;
+/**
+ * Fetches a single voice reference clip for `character` by `voiceId` (or defaults to `character.voices[0].id`).
+ */
+export async function fetchVoiceReference(
+    character: Character,
+    voiceId?: string,
+    signal?: AbortSignal,
+): Promise<string | null> {
+    if (signal?.aborted) return null;
+    const targetVoiceId = voiceId?.trim() || character.voices?.[0]?.id?.trim();
+    if (!targetVoiceId) return null;
+
+    const voiceUrl = getCharacterVoiceURL(character.id, targetVoiceId);
+    if (!voiceUrl) return null;
+
+    const timeoutCtrl = new AbortController();
+    const onExternalAbort = () => timeoutCtrl.abort();
+    signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timerId = setTimeout(() => timeoutCtrl.abort(), VOICE_REF_FETCH_TIMEOUT_MS);
+
+    try {
+        const response = await fetch(voiceUrl, { signal: timeoutCtrl.signal });
+        if (!response.ok) return null;
+
+        const blob = await response.blob();
+        if (timeoutCtrl.signal.aborted) return null;
+        return await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+        });
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timerId);
+        signal?.removeEventListener('abort', onExternalAbort);
     }
+}
 
-    private isModelThrottled(modelId: string): boolean {
-        const state = this.getRateLimitState(modelId);
-        const now = Date.now();
-        const cutoff = now - SLIDING_WINDOW_MS;
-        const recentCount = state.requestTimestamps.filter(t => t >= cutoff).length;
-        return recentCount >= MAX_REQUESTS_PER_WINDOW;
+/**
+ * Pre-fetches all configured `Voice` reference audio clips for `character` in parallel.
+ * Returns a Map where key = `${character.id}:${voice.id}` and value = base64 data URL.
+ */
+export async function fetchAllCharacterVoiceReferences(
+    character: Character,
+    signal?: AbortSignal,
+): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    const voices = (character.voices ?? []).filter(v => Boolean(v?.id?.trim()));
+    if (voices.length === 0 || signal?.aborted) return map;
+
+    await Promise.all(
+        voices.map(async (voice) => {
+            const b64 = await fetchVoiceReference(character, voice.id, signal);
+            if (b64) {
+                map.set(`${character.id}:${voice.id}`, b64);
+            }
+        })
+    );
+
+    return map;
+}
+
+function formatVoiceCriterionDescription(voice: Voice, index: number): string {
+    const parts: string[] = [];
+    if (voice.expression) {
+        parts.push(`Expression: ${voice.expression}`);
     }
+    if (voice.language) {
+        parts.push(`Language: ${voice.language}`);
+    }
+    if (voice.text?.trim()) {
+        parts.push(`Reference Transcript: "${voice.text.trim()}"`);
+    }
+    if (parts.length === 0) {
+        parts.push(`Voice Clip #${index + 1} (${voice.id})`);
+    }
+    return parts.join(' | ');
+}
 
-    // ── Model Resolution ──────────────────────────────────────────────
+/**
+ * Selects the best `Voice` entry from `character.voices` for a given `sentence`.
+ * Uses `DecisionModelEngine.askChoice` when multiple voices exist and a Decision Model is ready,
+ * or falls back to expression matching / first voice clip.
+ */
+export async function selectVoiceForSynthesis(
+    character: Character,
+    sentence: string,
+    segmentTextType: textType = 'normal',
+    currentExpression?: string | null,
+    signal?: AbortSignal,
+): Promise<Voice | undefined> {
+    const voices = (character.voices ?? []).filter(v => Boolean(v?.id?.trim()));
+    if (voices.length === 0) return undefined;
+    if (voices.length === 1) return voices[0];
 
-    private getSelectedTextToSpeechModels(): TextToSpeechModel[] {
-        const models: TextToSpeechModel[] = [];
-        for (const id of this.strategy.textToSpeechModelIds) {
-            const model = this.allTextToSpeechModelsById.get(id);
-            if (model) models.push(model);
+    const effectiveExpression = (
+        currentExpression ??
+        useGenerationStore.getState().currentCharacterExpression ??
+        ''
+    ).trim().toLowerCase();
+
+    const dmEngine = getDecisionModelEngine();
+    if (dmEngine.isReady() && !signal?.aborted) {
+        const chatState = useChatStore.getState();
+        const interactionData = chatState.interactionData;
+        const streamingText = useGenerationStore.getState().streamingText || '';
+
+        let recentHistoryText = '';
+        if (interactionData) {
+            const localMsgs = getPerspectiveMessageHistory(
+                interactionData,
+                character,
+                characterExternalTextMessageTypes,
+            ) as TextMessage[];
+            const recentMsgs = localMsgs.slice(-3);
+            recentHistoryText = recentMsgs
+                .map(m => {
+                    const clean = sanitizeToolSyntax(
+                        sanitizeThinkingSyntax(m.text),
+                        (m as ChatMessage).toolExecutionResults,
+                        true,
+                    ).trim();
+                    return clean ? `[${m.character.name}]: ${clean}` : '';
+                })
+                .filter(Boolean)
+                .join('\n');
         }
-        return models;
-    }
 
-    private getEligibleCandidates(failedIds: Set<string>): TextToSpeechModel[] {
-        const selected = this.getSelectedTextToSpeechModels();
-        const budgetExceeded = this.modelUsageData.totalTextToSpeechModelBudgetSpent >= this.strategy.maximumBudget;
+        const stateParts = [
+            `Character: ${character.name}`,
+            character.voicePrompt ? `Character Voice Prompt: ${character.voicePrompt}` : '',
+            effectiveExpression ? `Current Detected Emotion/Expression: ${effectiveExpression}` : '',
+            recentHistoryText ? `Recent Conversation:\n${recentHistoryText}` : '',
+            streamingText.trim() ? `Current Full Reply:\n${streamingText.trim()}` : '',
+            `Target Sentence to Synthesize (${segmentTextType}): "${sentence}"`,
+        ].filter(Boolean);
 
-        return selected.filter(model => {
-            if (failedIds.has(model.id)) return false;
-            if (budgetExceeded && !isFreeTextToSpeechModel(model)) return false;
-            if (this.isModelOnCooldown(model.id)) return false;
-            if (this.isModelThrottled(model.id)) return false;
-            return true;
-        });
-    }
+        const stateText = stateParts.join('\n\n');
+        const instructions =
+            `Select the most appropriate voice reference clip for ${character.name} to speak the Target Sentence ` +
+            `based on emotional expression, vocal delivery, language, and reference transcript similarity.`;
 
-    getTextToSpeechModelQualityScore(modelId: string): number {
-        const used = this.modelUsageData.textToSpeechModelUsedCount?.[modelId] ?? 0;
-        const regens = this.modelUsageData.textToSpeechModelRegenerationCount?.[modelId] ?? 0;
+        const maxChoices = Math.max(2, dmEngine.getMaxChoiceOptions(8));
 
-        if (used === 0) return 0;
+        const runChoiceBatch = async (batch: Voice[]): Promise<Voice | undefined> => {
+            if (batch.length === 0) return undefined;
+            if (batch.length === 1) return batch[0];
 
-        const effectiveRegens = Math.min(regens, used);
-        const acceptanceRate = (used - effectiveRegens) / used;
-        const confidence = Math.min(1, used / QUALITY_CONFIDENCE_THRESHOLD);
+            const criteria: Record<string, string> = {};
+            batch.forEach((v, idx) => {
+                criteria[v.id] = formatVoiceCriterionDescription(v, idx);
+            });
 
-        return acceptanceRate * confidence;
-    }
+            const timeoutCtrl = new AbortController();
+            const onAbort = () => timeoutCtrl.abort();
+            signal?.addEventListener('abort', onAbort, { once: true });
+            const timerId = setTimeout(() => timeoutCtrl.abort(), VOICE_DECISION_TIMEOUT_MS);
 
-    private computeCompositeQuality(model: TextToSpeechModel): number {
-        const modelId = model.id;
-        const latency = this.modelUsageData.textToSpeechModelAverageLatencyMs?.[modelId] ?? Number.POSITIVE_INFINITY;
-        const totalDuration = this.modelUsageData.textToSpeechModelTotalSessionDuration?.[modelId] ?? 0;
-        const usedCount = this.modelUsageData.textToSpeechModelUsedCount?.[modelId] ?? 0;
-        const quotaHits = this.modelUsageData.textToSpeechModelQuotaHitCount?.[modelId] ?? 0;
-        const errorHits = this.modelUsageData.textToSpeechModelErrorHitCount?.[modelId] ?? 0;
-        const brokenHits = this.modelUsageData.textToSpeechModelBrokenCount?.[modelId] ?? 0;
+            try {
+                const ans = await dmEngine.askChoice(stateText, instructions, criteria, {
+                    signal: timeoutCtrl.signal,
+                    metadata: { numberOfMessages: 3 },
+                });
+                if (ans?.choice) {
+                    const matched = batch.find(v => v.id === ans.choice);
+                    if (matched) return matched;
+                }
+            } catch {
+                // Fall through to deterministic fallback on timeout or abort
+            } finally {
+                clearTimeout(timerId);
+                signal?.removeEventListener('abort', onAbort);
+            }
+            return undefined;
+        };
 
-        const speedFactor = Number.isFinite(latency) && latency > 0 ? 1 / latency : 1;
-        const avgSessionSeconds = usedCount > 0 ? Math.max(0.1, (totalDuration / usedCount) / 1000) : 1;
-
-        const totalFailures = quotaHits + errorHits + brokenHits;
-        const reliabilityFactor = usedCount > 0 ? Math.max(0.05, (usedCount - totalFailures) / usedCount) : 1;
-
-        return speedFactor * avgSessionSeconds * reliabilityFactor;
-    }
-
-    private rankCandidates(candidates: TextToSpeechModel[]): TextToSpeechModel[] {
-        const sorted = [...candidates];
-        sorted.sort((a, b) => {
-            const qualityA = this.strategy.textToSpeechModelQualityTiers?.[a.id] ?? 0;
-            const qualityB = this.strategy.textToSpeechModelQualityTiers?.[b.id] ?? 0;
-            if (qualityA !== qualityB) return qualityB - qualityA;
-
-            const costA = this.strategy.textToSpeechModelCostTiers?.[a.id] ?? 0;
-            const costB = this.strategy.textToSpeechModelCostTiers?.[b.id] ?? 0;
-            if (costA !== costB) return costA - costB;
-
-            const latencyA = this.strategy.textToSpeechModelLatencyMsTiers?.[a.id] ?? 0;
-            const latencyB = this.strategy.textToSpeechModelLatencyMsTiers?.[b.id] ?? 0;
-            if (latencyA !== latencyB) return latencyB - latencyA;
-
-            const aggA = this.getTextToSpeechModelQualityScore(a.id);
-            const aggB = this.getTextToSpeechModelQualityScore(b.id);
-            if (Math.abs(aggA - aggB) > 0.001) return aggB - aggA;
-
-            const compA = this.computeCompositeQuality(a);
-            const compB = this.computeCompositeQuality(b);
-            if (Math.abs(compA - compB) > 0.0001) return compB - compA;
-
-            return Math.random() - 0.5;
-        });
-        return sorted;
-    }
-
-    private selectFreeTextToSpeechModel(failedIds: Set<string>): TextToSpeechModel | null {
-        const selected = this.getSelectedTextToSpeechModels();
-        const freeModels = selected.filter(m => {
-            if (!isFreeTextToSpeechModel(m)) return false;
-            if (failedIds.has(m.id)) return false;
-            if (this.isModelOnCooldown(m.id)) return false;
-            if (this.isModelThrottled(m.id)) return false;
-            return true;
-        });
-        if (freeModels.length === 0) return null;
-
-        const ranked = [...freeModels].sort((a, b) => {
-            const scoreA = this.computeCompositeQuality(a);
-            const scoreB = this.computeCompositeQuality(b);
-            if (Math.abs(scoreA - scoreB) > 0.0001) return scoreB - scoreA;
-            return Math.random() - 0.5;
-        });
-
-        return ranked[0] ?? null;
-    }
-
-    async selectTextToSpeechModelForRequest(): Promise<{ model: TextToSpeechModel; modelId: string } | null> {
-        const failedIds = new Set<string>();
-        const candidates = this.getEligibleCandidates(failedIds);
-
-        let target: TextToSpeechModel | null = null;
-        if (candidates.length > 0) {
-            target = this.rankCandidates(candidates)[0] ?? null;
+        if (voices.length <= maxChoices) {
+            const chosen = await runChoiceBatch(voices);
+            if (chosen) return chosen;
         } else {
-            target = this.selectFreeTextToSpeechModel(failedIds);
+            // Tournament bracket when character has more voices than backend maxChoiceOptions
+            let currentRound = [...voices];
+            while (currentRound.length > maxChoices && !signal?.aborted) {
+                const chunks: Voice[][] = [];
+                for (let i = 0; i < currentRound.length; i += maxChoices) {
+                    chunks.push(currentRound.slice(i, i + maxChoices));
+                }
+                const winners = await Promise.all(chunks.map(chunk => runChoiceBatch(chunk)));
+                const validWinners = winners.filter((w): w is Voice => w !== undefined);
+                if (validWinners.length === 0) break;
+                currentRound = validWinners;
+            }
+            if (currentRound.length > 0 && !signal?.aborted) {
+                const finalWinner = await runChoiceBatch(currentRound);
+                if (finalWinner) return finalWinner;
+            }
         }
-
-        if (!target) return null;
-
-        const loaded = await this.ensureTextToSpeechModelLoaded(target);
-        if (!loaded) return null;
-
-        this.engine.setContext(target, this.runningTextToSpeechModels[target.id]?.port);
-        this._selectedTextToSpeechModelId = target.id;
-        return { model: target, modelId: target.id };
     }
 
-    // ── Synthesis Routing & Execution ────────────────────────────────
+    // Deterministic Fallback: match active expression, then 'neutral', then first voice
+    if (effectiveExpression) {
+        const exprMatch = voices.find(v => v.expression?.toLowerCase() === effectiveExpression);
+        if (exprMatch) return exprMatch;
+    }
+    const neutralMatch = voices.find(v => v.expression?.toLowerCase() === 'neutral');
+    return neutralMatch ?? voices[0];
+}
+
+export class TextToSpeechModelEngine {
+    private model: TextToSpeechModel | null = null;
+    private runtimePort: number | undefined = undefined;
+    private runningTextToSpeechModels: Record<string, { isRunning: boolean; port?: number }> = {};
+
+    // In-browser Transformers.js pipeline state
+    private pipeline: TextToSpeechPipeline | null = null;
+    private pipelineLoading: Promise<void> | null = null;
+    private activeAbortControllers = new Set<AbortController>();
+
+    public abortAllInFlight(): void {
+        for (const ctrl of this.activeAbortControllers) {
+            try { ctrl.abort(); } catch {}
+        }
+        this.activeAbortControllers.clear();
+    }
+
+    public disposePipeline(): void {
+        this.abortAllInFlight();
+        if (this.pipeline) {
+            try {
+                void Promise.resolve((this.pipeline as any).dispose?.()).catch(() => {});
+            } catch {
+                /* ignore disposal errors */
+            }
+            this.pipeline = null;
+        }
+        this.pipelineLoading = null;
+    }
+
+    setContext(model: TextToSpeechModel | null, port?: number): void {
+        const changed =
+            this.model?.id !== model?.id ||
+            this.model?.backend !== model?.backend ||
+            this.model?.model !== model?.model;
+
+        this.model = model;
+        const running = model?.id ? this.runningTextToSpeechModels[model.id] : undefined;
+        this.runtimePort =
+            port ??
+            running?.port ??
+            ((model?.parameters as Record<string, unknown> | undefined)?._runtimePort as number | undefined);
+
+        if (changed) {
+            this.disposePipeline();
+        }
+    }
+
+    getContext(): TextToSpeechModel | null {
+        return this.model;
+    }
+
+    getSelectedModelId(): string | null {
+        return this.model?.id ?? null;
+    }
+
+    setRunningModels(runningModels: Record<string, { isRunning: boolean; port?: number }>): void {
+        this.runningTextToSpeechModels = runningModels;
+        if (this.model?.id) {
+            const running = this.runningTextToSpeechModels[this.model.id];
+            this.runtimePort =
+                running?.port ??
+                ((this.model.parameters as Record<string, unknown> | undefined)?._runtimePort as number | undefined);
+        }
+    }
+
+    // ─── CORS Bypass Helper ───────────────────────────────────────────
+
+    private applyCorsBypassIfNeeded(
+        backendName: string | undefined,
+        url: string,
+        headers: Record<string, string>,
+        body: string,
+    ): { url: string; headers: Record<string, string>; body: string } {
+        if (
+            !backendName ||
+            !requireCorsBypass.has(backendName) ||
+            url.startsWith(localURL) ||
+            url.startsWith(localAddress)
+        ) {
+            return { url, headers, body };
+        }
+
+        return {
+            url: `${localURL}/api/cloud/proxy`,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                targetUrl: url,
+                headers,
+                body,
+            }),
+        };
+    }
+
+    private async ensureInBrowserPipeline(): Promise<TextToSpeechPipeline> {
+        if (this.pipeline) return this.pipeline;
+        if (this.pipelineLoading) {
+            await this.pipelineLoading;
+            if (!this.pipeline) throw new Error('In-browser Text-to-Speech pipeline failed to load.');
+            return this.pipeline;
+        }
+
+        const modelIdentifier = this.model?.model;
+        if (!modelIdentifier) {
+            throw new Error('Model path or HuggingFace repo identifier is required for Transformers Text-to-Speech.');
+        }
+
+        this.pipelineLoading = (async () => {
+            const { pipeline } = await import('@huggingface/transformers');
+            const useWebGpu = await isWebGpuAvailable();
+
+            if (useWebGpu) {
+                try {
+                    this.pipeline = (await pipeline('text-to-speech', modelIdentifier, {
+                        dtype: 'fp32',
+                        device: 'webgpu',
+                    })) as unknown as TextToSpeechPipeline;
+                    return;
+                } catch (e) {
+                    console.warn('[TextToSpeechModelEngine] WebGPU failed, falling back to CPU:', e);
+                    this.disposePipeline();
+                }
+            }
+
+            this.pipeline = (await pipeline('text-to-speech', modelIdentifier, {
+                dtype: 'fp32',
+                device: 'cpu',
+            })) as unknown as TextToSpeechPipeline;
+        })();
+
+        try {
+            await this.pipelineLoading;
+        } finally {
+            this.pipelineLoading = null;
+        }
+
+        if (!this.pipeline) throw new Error('In-browser Text-to-Speech pipeline failed to load.');
+        return this.pipeline;
+    }
 
     async synthesize(
         text: string,
-        tokenSampler?: TokenSampler,
-        audioBase64 = '',
-        transcript = '',
+        tokenSampler: TokenSampler | undefined,
+        audioBase64: string,
+        transcript: string,
         language?: string,
         voicePrompt?: string,
         signal?: AbortSignal,
     ): Promise<Blob | null> {
         if (!text?.trim() || signal?.aborted) return null;
+        if (!this.model) {
+            throw new Error('No Text-to-Speech model configured or selected.');
+        }
 
-        applyResetIfDue(this.modelUsageData);
-        const failedIds = new Set<string>();
+        const backend = this.model.backend || 'Llama.cpp';
+        const apiKey = this.model.apiKey;
+        const cleanSamplerParams = extractCleanSamplerParameters(tokenSampler);
 
-        while (!signal?.aborted) {
-            const candidates = this.getEligibleCandidates(failedIds);
-            const ranked = this.rankCandidates(candidates);
+        const reqAbortCtrl = new AbortController();
+        const onExternalAbort = () => reqAbortCtrl.abort();
+        if (signal) {
+            if (signal.aborted) return null;
+            signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+        const timeoutId = setTimeout(() => reqAbortCtrl.abort(), TTS_SYNTHESIS_TIMEOUT_MS);
+        this.activeAbortControllers.add(reqAbortCtrl);
 
-            if (ranked.length === 0) {
-                const freeModel = this.selectFreeTextToSpeechModel(failedIds);
-                if (!freeModel) break;
-                ranked.push(freeModel);
+        try {
+            // ─── 1. In-Browser Transformers.js (Zero Server Setup) ───
+            if (backend === 'Transformers' && !apiKey && !this.runtimePort) {
+                const pipe = await this.ensureInBrowserPipeline();
+                if (reqAbortCtrl.signal.aborted) return null;
+                const options: Record<string, unknown> = {
+                    ...cleanSamplerParams,
+                    ...(voicePrompt
+                        ? {
+                              instruct: voicePrompt,
+                              instructions: voicePrompt,
+                              voice_prompt: voicePrompt,
+                          }
+                        : {}),
+                };
+                const out = await pipe(text, options);
+                if (reqAbortCtrl.signal.aborted) return null;
+                return encodeWav(out.audio, out.sampling_rate || 24000);
             }
 
-            const selectedModel = ranked[0];
-
-            const loaded = await this.ensureTextToSpeechModelLoaded(selectedModel);
-            if (signal?.aborted) return null;
-
-            if (!loaded) {
-                failedIds.add(selectedModel.id);
-                this.recordError(selectedModel.id);
-                console.warn(`[TextToSpeechModelStrategyEngine] Model ${selectedModel.name} could not be loaded, skipping.`);
-                continue;
-            }
-
-            this.engine.setContext(selectedModel, this.runningTextToSpeechModels[selectedModel.id]?.port);
-            this._selectedTextToSpeechModelId = selectedModel.id;
-            this.recordRequestTimestamp(selectedModel.id);
-
-            const sessionStart = Date.now();
-            const pricing = buildPricing(selectedModel);
-
-            try {
-                const blob = await this.engine.synthesize(
+            // ─── 2. Inworld TTS API (Basic Auth + JSON Base64 Audio) ───
+            if (backend === 'Inworld' && apiKey) {
+                const url = cloudEndpoints['Inworld'] || 'https://api.inworld.ai/tts/v1/voice';
+                const headers: Record<string, string> = {
+                    'Content-Type': 'application/json',
+                    Authorization: `Basic ${apiKey}`,
+                };
+                const rawBody = JSON.stringify({
                     text,
-                    tokenSampler,
-                    audioBase64,
-                    transcript,
-                    language,
-                    voicePrompt,
-                    signal,
-                );
-                if (signal?.aborted) return null;
+                    modelId: this.model.model,
+                    voiceId: (cleanSamplerParams.voice as string) || 'Sarah',
+                    ...(voicePrompt
+                        ? {
+                              voicePrompt,
+                              instructions: voicePrompt,
+                          }
+                        : {}),
+                    audioConfig: { audioEncoding: 'MP3' },
+                });
 
-                const sessionDuration = Date.now() - sessionStart;
+                const resolvedReq = this.applyCorsBypassIfNeeded(backend, url, headers, rawBody);
+                const response = await fetch(resolvedReq.url, {
+                    method: 'POST',
+                    headers: resolvedReq.headers,
+                    body: resolvedReq.body,
+                    signal: reqAbortCtrl.signal,
+                });
 
-                if (!blob || blob.size === 0) {
-                    this.recordBroken(selectedModel.id);
-                    this.recordSessionDuration(selectedModel.id, sessionDuration);
-                    this.syncAndScheduleUsageSave();
-                    failedIds.add(selectedModel.id);
-                    console.warn(`[TextToSpeechModelStrategyEngine] Model ${selectedModel.name} returned empty audio blob, rotating.`);
-                    continue;
+                if (!response.ok) {
+                    const err = await response.text();
+                    throw new Error(`Inworld TTS API Error ${response.status}: ${err}`);
                 }
 
-                const audioDurationSec = estimateAudioDurationSeconds(blob, text);
-                const cost = calculateTextToSpeechCost(text, audioDurationSec, pricing, voicePrompt);
+                const json = (await response.json()) as { audioContent?: string };
+                if (reqAbortCtrl.signal.aborted) return null;
+                if (!json.audioContent) {
+                    throw new Error('Inworld TTS response missing audioContent.');
+                }
+                return base64ToBlob(json.audioContent, 'audio/mpeg');
+            }
 
-                this.recordSuccess(selectedModel.id, cost);
-                this.recordLatency(selectedModel.id, sessionDuration);
-                this.recordSessionDuration(selectedModel.id, sessionDuration);
-                this.syncAndScheduleUsageSave();
-
-                return blob;
-            } catch (e) {
-                if (signal?.aborted || isAbortError(e)) return null;
-
-                const sessionDuration = Date.now() - sessionStart;
-                this.recordSessionDuration(selectedModel.id, sessionDuration);
-
-                if (isConnectionDeadError(e) && !selectedModel.apiKey && selectedModel.backend !== 'Other') {
-                    this.clearDeadLocalModelPort(selectedModel.id);
+            // ─── 3. Llama.cpp Persistent Server Daemon (`POST /tts`) ───
+            if (backend === 'Llama.cpp' && !apiKey) {
+                if (!this.runtimePort) {
+                    throw new Error(
+                        `Llama.cpp Text-to-Speech model "${this.model.name}" is not loaded on any port.`
+                    );
                 }
 
-                if (isQuotaError(e)) {
-                    failedIds.add(selectedModel.id);
-                    this.recordRateLimitHit(selectedModel.id);
-                    this.recordQuotaError(selectedModel.id);
-                    this.syncAndScheduleUsageSave();
-                    console.warn(`[TextToSpeechModelStrategyEngine] Model ${selectedModel.name} hit quota/rate limit, rotating.`);
-                    continue;
+                const url = `${localAddress}:${this.runtimePort}/tts`;
+                const bodyObj: Record<string, unknown> = {
+                    input: text,
+                    response_format: 'wav',
+                    ...cleanSamplerParams,
+                };
+
+                if (tokenSampler?.maximumNumberOfTokens && tokenSampler.maximumNumberOfTokens > 0) {
+                    bodyObj.n_predict = tokenSampler.maximumNumberOfTokens;
                 }
 
-                this.recordError(selectedModel.id);
-                this.syncAndScheduleUsageSave();
-                failedIds.add(selectedModel.id);
-                console.warn(`[TextToSpeechModelStrategyEngine] Synthesis error with model ${selectedModel.name}, rotating:`, e);
+                const effectiveLang = language || this.model.language;
+                if (effectiveLang) {
+                    bodyObj.lang = effectiveLang;
+                }
+
+                if (voicePrompt) {
+                    bodyObj.instruct = voicePrompt;
+                    bodyObj.instructions = voicePrompt;
+                    bodyObj.voice_prompt = voicePrompt;
+                }
+
+                if (audioBase64) {
+                    // llama-server forbids combining a predefined `voice` with `speaker_ref_b64`
+                    delete bodyObj.voice;
+                    bodyObj.speaker_ref_b64 = await ensureLlamaCompatibleRefBase64(audioBase64);
+                    if (reqAbortCtrl.signal.aborted) return null;
+                    if (transcript) {
+                        bodyObj.speaker_ref_text = transcript;
+                    }
+                }
+
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(bodyObj),
+                    signal: reqAbortCtrl.signal,
+                });
+
+                if (!response.ok) {
+                    const err = await response.text();
+                    throw new Error(`Llama.cpp TTS Error ${response.status}: ${err}`);
+                }
+
+                return await response.blob();
+            }
+
+            // ─── 4. OpenAI-Compatible Standard (Cloud or Loaded Local Daemons) ───
+            const isCloudEndpoint = Boolean(apiKey) && Boolean(cloudEndpoints[backend]);
+            const isOpenAiFormat =
+                isCloudEndpoint ||
+                backend === 'Other' ||
+                openAiCompatibleLocalBackends.has(backend) ||
+                Boolean(this.runtimePort);
+
+            if (isOpenAiFormat) {
+                let url = '';
+                if (backend === 'Other') {
+                    url = this.model.model || '';
+                    if (!url) throw new Error("Custom URL is required in 'Model' for 'Other' backend.");
+                } else if (isCloudEndpoint) {
+                    url = cloudEndpoints[backend];
+                } else {
+                    if (!this.runtimePort) {
+                        throw new Error(
+                            `Local Text-to-Speech model "${this.model.name}" (${backend}) is not loaded on any port.`
+                        );
+                    }
+                    url = `${localAddress}:${this.runtimePort}/v1/audio/speech`;
+                }
+
+                const effectiveLang = language || this.model.language;
+                const bodyObj: Record<string, unknown> = {
+                    ...(this.model.model && backend !== 'Other' ? { model: this.model.model } : {}),
+                    input: text,
+                    voice: (cleanSamplerParams.voice as string) || (backend === 'sherpa-onnx' ? '0' : 'alloy'),
+                    response_format: 'wav',
+                    ...(effectiveLang ? { language: effectiveLang } : {}),
+                    ...cleanSamplerParams,
+                };
+
+                if (voicePrompt) {
+                    bodyObj.instructions = voicePrompt;
+                    bodyObj.instruct = voicePrompt;
+                    bodyObj.voice_prompt = voicePrompt;
+                    if (!bodyObj.task_type) {
+                        bodyObj.task_type = 'VoiceDesign';
+                    }
+                }
+
+                const headers: Record<string, string> = {
+                    'Content-Type': 'application/json',
+                    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+                };
+                const rawBody = JSON.stringify(bodyObj);
+                const resolvedReq = this.applyCorsBypassIfNeeded(backend, url, headers, rawBody);
+
+                const response = await fetch(resolvedReq.url, {
+                    method: 'POST',
+                    headers: resolvedReq.headers,
+                    body: resolvedReq.body,
+                    signal: reqAbortCtrl.signal,
+                });
+
+                if (!response.ok) {
+                    const err = await response.text();
+                    throw new Error(`TTS API Error ${response.status}: ${err}`);
+                }
+
+                return await response.blob();
+            }
+
+            throw new Error(`Unsupported or unloaded Text-to-Speech backend: ${backend}`);
+        } finally {
+            clearTimeout(timeoutId);
+            this.activeAbortControllers.delete(reqAbortCtrl);
+            if (signal) {
+                signal.removeEventListener('abort', onExternalAbort);
             }
         }
-
-        if (!signal?.aborted) {
-            console.warn('[TextToSpeechModelStrategyEngine] All text-to-speech models exhausted. Returning null.');
-        }
-        return null;
-    }
-
-    // ── Usage Metrics Recording ──────────────────────────────────────
-
-    private recordSuccess(modelId: string, cost: number): void {
-        this.modelUsageData.totalTextToSpeechModelBudgetSpent += cost;
-        if (!this.modelUsageData.textToSpeechModelBudgetSpent) this.modelUsageData.textToSpeechModelBudgetSpent = {};
-        this.modelUsageData.textToSpeechModelBudgetSpent[modelId] = (this.modelUsageData.textToSpeechModelBudgetSpent[modelId] ?? 0) + cost;
-
-        if (!this.modelUsageData.textToSpeechModelLastUsedTimestamps) this.modelUsageData.textToSpeechModelLastUsedTimestamps = {};
-        this.modelUsageData.textToSpeechModelLastUsedTimestamps[modelId] = Date.now();
-
-        if (!this.modelUsageData.textToSpeechModelUsedCount) this.modelUsageData.textToSpeechModelUsedCount = {};
-        this.modelUsageData.textToSpeechModelUsedCount[modelId] = (this.modelUsageData.textToSpeechModelUsedCount[modelId] ?? 0) + 1;
-
-        this.modelUsageData.lastUpdatedTimestamp = Date.now();
-    }
-
-    private recordQuotaError(modelId: string): void {
-        if (!this.modelUsageData.textToSpeechModelLastQuotaHitTimeStamps) this.modelUsageData.textToSpeechModelLastQuotaHitTimeStamps = {};
-        this.modelUsageData.textToSpeechModelLastQuotaHitTimeStamps[modelId] = Date.now();
-
-        if (!this.modelUsageData.textToSpeechModelQuotaHitCount) this.modelUsageData.textToSpeechModelQuotaHitCount = {};
-        this.modelUsageData.textToSpeechModelQuotaHitCount[modelId] = (this.modelUsageData.textToSpeechModelQuotaHitCount[modelId] ?? 0) + 1;
-
-        this.modelUsageData.lastUpdatedTimestamp = Date.now();
-        this.syncAndScheduleUsageSave();
-    }
-
-    private recordError(modelId: string): void {
-        if (!this.modelUsageData.textToSpeechModelLastErrorHitTimeStamps) this.modelUsageData.textToSpeechModelLastErrorHitTimeStamps = {};
-        this.modelUsageData.textToSpeechModelLastErrorHitTimeStamps[modelId] = Date.now();
-
-        if (!this.modelUsageData.textToSpeechModelErrorHitCount) this.modelUsageData.textToSpeechModelErrorHitCount = {};
-        this.modelUsageData.textToSpeechModelErrorHitCount[modelId] = (this.modelUsageData.textToSpeechModelErrorHitCount[modelId] ?? 0) + 1;
-
-        this.modelUsageData.lastUpdatedTimestamp = Date.now();
-        this.syncAndScheduleUsageSave();
-    }
-
-    private recordBroken(modelId: string): void {
-        if (!this.modelUsageData.textToSpeechModelBrokenCount) this.modelUsageData.textToSpeechModelBrokenCount = {};
-        this.modelUsageData.textToSpeechModelBrokenCount[modelId] = (this.modelUsageData.textToSpeechModelBrokenCount[modelId] ?? 0) + 1;
-        this.modelUsageData.lastUpdatedTimestamp = Date.now();
-    }
-
-    private recordLatency(modelId: string, observedMs: number): void {
-        if (!this.modelUsageData.textToSpeechModelAverageLatencyMs) {
-            this.modelUsageData.textToSpeechModelAverageLatencyMs = {};
-        }
-        const alpha = this.modelUsageData.averageLatencyMsExponentialMovingAverageSmoothing ?? 0.3;
-        const previous = this.modelUsageData.textToSpeechModelAverageLatencyMs[modelId];
-        if (previous === undefined) {
-            this.modelUsageData.textToSpeechModelAverageLatencyMs[modelId] = observedMs;
-        } else {
-            this.modelUsageData.textToSpeechModelAverageLatencyMs[modelId] = (alpha * observedMs) + ((1 - alpha) * previous);
-        }
-    }
-
-    private recordSessionDuration(modelId: string, durationMs: number): void {
-        if (!this.modelUsageData.textToSpeechModelTotalSessionDuration) {
-            this.modelUsageData.textToSpeechModelTotalSessionDuration = {};
-        }
-        this.modelUsageData.textToSpeechModelTotalSessionDuration[modelId] =
-            (this.modelUsageData.textToSpeechModelTotalSessionDuration[modelId] ?? 0) + durationMs;
-    }
-
-    private clearDeadLocalModelPort(modelId: string): void {
-        if (!this.runningTextToSpeechModels[modelId]) return;
-        const next = { ...this.runningTextToSpeechModels };
-        delete next[modelId];
-        this.runningTextToSpeechModels = next;
-        this.engine.setRunningModels(next);
-        useChatStore.getState().updateRunningTextToSpeechModels(next);
-    }
-
-    private isTextToSpeechModelReady(model: TextToSpeechModel): boolean {
-        const isCloudOrClient =
-            (!!model.apiKey && !!model.backend) ||
-            (model.backend === 'Transformers' && !model.apiKey) ||
-            model.backend === 'Other';
-        if (isCloudOrClient) return true;
-        const running = this.runningTextToSpeechModels[model.id];
-        return !!(running?.port || (model.parameters as Record<string, unknown>)?._runtimePort);
-    }
-
-    private async ensureTextToSpeechModelLoaded(model: TextToSpeechModel): Promise<boolean> {
-        if (this.isTextToSpeechModelReady(model)) return true;
-
-        const existingLoad = this.inFlightLoads.get(model.id);
-        if (existingLoad) return existingLoad;
-
-        if (!this.loadLocalModel) return false;
-
-        const loadPromise = (async () => {
-            try {
-                const port = await this.loadLocalModel!(model.id);
-                if (port !== null && port !== undefined) {
-                    const nextRunning = {
-                        ...this.runningTextToSpeechModels,
-                        [model.id]: { isRunning: true, isIdle: true, port },
-                    };
-                    this.runningTextToSpeechModels = nextRunning;
-                    this.engine.setRunningModels(nextRunning);
-                    useChatStore.getState().updateRunningTextToSpeechModels(nextRunning);
-                    return true;
-                }
-            } catch (e) {
-                console.warn(`[TextToSpeechModelStrategyEngine] Failed to auto-load model ${model.name}:`, e);
-            } finally {
-                this.inFlightLoads.delete(model.id);
-            }
-            return false;
-        })();
-
-        this.inFlightLoads.set(model.id, loadPromise);
-        return loadPromise;
     }
 }
 
 // ─── Singleton Accessor ──────────────────────────────────────────────
 
-let instance: TextToSpeechModelStrategyEngine | null = null;
+let instance: TextToSpeechModelEngine | null = null;
 
-export function getTextToSpeechModelStrategyEngine(): TextToSpeechModelStrategyEngine {
-    if (!instance) {
-        throw new Error('TextToSpeechModelStrategyEngine not initialized. Call initializeTextToSpeechModelStrategyEngine() first.');
-    }
+export function getTextToSpeechModelEngine(): TextToSpeechModelEngine {
+    if (!instance) instance = new TextToSpeechModelEngine();
     return instance;
 }
 
-export function initializeTextToSpeechModelStrategyEngine(
-    strategy: TextToSpeechModelStrategy,
-    modelUsageData: ModelUsageData,
-    runningTextToSpeechModels: Record<string, RunningTextToSpeechModelState>,
-    allTextToSpeechModels: TextToSpeechModel[],
-    loadLocalModel?: (id: string) => Promise<number | null>,
-): TextToSpeechModelStrategyEngine {
-    instance = new TextToSpeechModelStrategyEngine(
-        strategy,
-        modelUsageData,
-        runningTextToSpeechModels,
-        allTextToSpeechModels,
-        loadLocalModel,
-    );
-    return instance;
-}
-
-export function resetTextToSpeechModelStrategyEngine(): void {
+export function resetTextToSpeechModelEngine(): void {
+    instance?.disposePipeline();
     instance = null;
 }
