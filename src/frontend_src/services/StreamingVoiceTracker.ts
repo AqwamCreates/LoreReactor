@@ -11,7 +11,7 @@ import { getTextToSpeechModelStrategyEngine } from './TextToSpeechModelStrategyE
 import { extractNarratableText, type NarratableSegment } from '../utilities/voiceTextExtractor';
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
-import type { Character, TokenSampler, Voice, textType } from '../types';
+import type { Character, TextToSpeechModel, TokenSampler, Voice, textType } from '../types';
 
 export type VoiceLineSelector = (
     targetCharacter: Character,
@@ -25,6 +25,35 @@ interface PendingJob {
     passId: number;
     sentence: string;
     textType: textType;
+}
+
+const activeNarratingTrackers = new Set<StreamingVoiceTracker>();
+
+function markTrackerNarrating(tracker: StreamingVoiceTracker, narrating: boolean): void {
+    if (narrating) {
+        activeNarratingTrackers.add(tracker);
+    } else {
+        activeNarratingTrackers.delete(tracker);
+    }
+    const nextIsNarrating = activeNarratingTrackers.size > 0;
+    if (useGenerationStore.getState().isNarrating !== nextIsNarrating) {
+        useGenerationStore.setState({ isNarrating: nextIsNarrating });
+    }
+}
+
+function isSingleTtsModelRunnable(
+    model: TextToSpeechModel | null | undefined,
+    runningMap: Record<string, { isRunning?: boolean; port?: number }> | undefined,
+): boolean {
+    if (!model) return false;
+    if (model.apiKey && model.backend) return true;
+    if (model.backend === 'Transformers' && !model.apiKey) return Boolean(model.model?.trim());
+    if (model.backend === 'Other') return Boolean(model.model?.trim());
+    const running = runningMap?.[model.id];
+    const runtimePort =
+        running?.port ??
+        ((model.parameters as Record<string, unknown> | undefined)?._runtimePort as number | undefined);
+    return Boolean(runtimePort);
 }
 
 export class StreamingVoiceTracker {
@@ -74,10 +103,13 @@ export class StreamingVoiceTracker {
         this.voiceLineSelector = voiceLineSelector;
         this.player = new StreamingVoicePlayer();
 
-        const state = useChatStore.getState();
-        this.hasVoiceConfigured = Boolean(
-            state.selectedTextToSpeechModel || state.activeTextToSpeechModelStrategy
+        const state = useChatStore.getState() as any;
+        const hasStrategy = Boolean(state.activeTextToSpeechModelStrategy?.textToSpeechModelIds?.length);
+        const hasReadyModel = isSingleTtsModelRunnable(
+            state.selectedTextToSpeechModel,
+            state.runningTextToSpeechModels,
         );
+        this.hasVoiceConfigured = hasStrategy || hasReadyModel;
     }
 
     /**
@@ -90,7 +122,7 @@ export class StreamingVoiceTracker {
             // Never split GPU/network bandwidth before the very first sentence starts playing!
             return 1;
         }
-        const selected = useChatStore.getState().selectedTextToSpeechModel;
+        const selected = (useChatStore.getState() as any).selectedTextToSpeechModel as TextToSpeechModel | null;
         const isLocalSingleGpu =
             !selected?.apiKey &&
             (selected?.backend === 'Llama.cpp' || selected?.backend === 'sherpa-onnx' || selected?.backend === 'Transformers');
@@ -103,11 +135,13 @@ export class StreamingVoiceTracker {
             return Promise.resolve(false);
         }
 
+        const initSignal = this.abortController.signal;
+
         this.startPromise = (async () => {
             try {
                 // Best-effort pre-fetch of all voice reference clips for the main speaking character
                 if (this.character?.voices?.length) {
-                    const mainRefs = await fetchAllCharacterVoiceReferences(this.character);
+                    const mainRefs = await fetchAllCharacterVoiceReferences(this.character, initSignal);
                     for (const [key, b64] of mainRefs.entries()) {
                         this.voiceReferences.set(key, b64);
                     }
@@ -125,7 +159,7 @@ export class StreamingVoiceTracker {
                         if (this.isKilled || !id) return;
                         const char = this.allCharacters.find(c => c.id === id);
                         if (char?.voices?.length) {
-                            const charRefs = await fetchAllCharacterVoiceReferences(char);
+                            const charRefs = await fetchAllCharacterVoiceReferences(char, initSignal);
                             if (!this.isKilled) {
                                 for (const [key, b64] of charRefs.entries()) {
                                     this.voiceReferences.set(key, b64);
@@ -144,14 +178,14 @@ export class StreamingVoiceTracker {
                 }
 
                 this.isActive = true;
-                useGenerationStore.setState({ isNarrating: true });
                 this.processPendingQueue();
                 return true;
             } catch (e) {
                 console.error('[StreamingVoiceTracker] Voice start failed:', e);
                 this.isActive = false;
                 this.hasVoiceConfigured = false;
-                useGenerationStore.setState({ isNarrating: false });
+                this.player.stop();
+                markTrackerNarrating(this, false);
                 return false;
             }
         })();
@@ -168,11 +202,10 @@ export class StreamingVoiceTracker {
         this.sentenceAccumulator = '';
         this.pendingSegmentType = 'normal';
         this.isFirstChunkSent = false;
-        this.nextSequenceId = 0;
-        this.nextPlaySequenceId = 0;
-        this.sentenceTextsBySequenceId.clear();
         this.completedAudioBuffers.clear();
         this.pendingSentences = [];
+        // Advance play sequence cursor monotonically so new pass chunks never collide with prior scheduled chunks
+        this.nextPlaySequenceId = this.nextSequenceId;
     }
 
     seed(text: string): void {
@@ -274,14 +307,17 @@ export class StreamingVoiceTracker {
     }
 
     private queueSentence(sentence: string, textType: textType): void {
-        if (this.isKilled || !this.hasVoiceConfigured || !sentence) return;
+        const trimmed = sentence.trim();
+        if (this.isKilled || !this.hasVoiceConfigured || !trimmed) return;
+
+        markTrackerNarrating(this, true);
 
         const currentSequenceId = this.nextSequenceId++;
-        this.sentenceTextsBySequenceId.set(currentSequenceId, sentence);
+        this.sentenceTextsBySequenceId.set(currentSequenceId, trimmed);
         this.pendingSentences.push({
             sequenceId: currentSequenceId,
             passId: this.passGeneration,
-            sentence,
+            sentence: trimmed,
             textType,
         });
 
@@ -308,27 +344,33 @@ export class StreamingVoiceTracker {
     }
 
     private resolveSynthesisEngine() {
-        const state = useChatStore.getState();
+        const state = useChatStore.getState() as any;
         if (state.activeTextToSpeechModelStrategy) {
             try {
                 return getTextToSpeechModelStrategyEngine();
             } catch {
-                if (state.selectedTextToSpeechModel) {
+                if (isSingleTtsModelRunnable(state.selectedTextToSpeechModel, state.runningTextToSpeechModels)) {
                     return getTextToSpeechModelEngine();
                 }
                 return null;
             }
         }
-        return state.selectedTextToSpeechModel ? getTextToSpeechModelEngine() : null;
+        return isSingleTtsModelRunnable(state.selectedTextToSpeechModel, state.runningTextToSpeechModels)
+            ? getTextToSpeechModelEngine()
+            : null;
     }
 
-    private async getOrFetchVoiceBase64(character: Character, voiceId: string): Promise<string> {
+    private async getOrFetchVoiceBase64(
+        character: Character,
+        voiceId: string,
+        signal?: AbortSignal,
+    ): Promise<string> {
         const cacheKey = `${character.id}:${voiceId}`;
         const cached = this.voiceReferences.get(cacheKey);
         if (cached !== undefined) return cached;
 
-        const fetched = await fetchVoiceReference(character, voiceId);
-        if (fetched && !this.isKilled) {
+        const fetched = await fetchVoiceReference(character, voiceId, signal);
+        if (fetched && !this.isKilled && !signal?.aborted) {
             this.voiceReferences.set(cacheKey, fetched);
             return fetched;
         }
@@ -363,8 +405,6 @@ export class StreamingVoiceTracker {
                 return;
             }
 
-            // Use ChatSessionCoordinator's full-context Decision Model voice selector if provided,
-            // otherwise fall back to selectVoiceForSynthesis
             const selectedVoice = this.voiceLineSelector
                 ? await this.voiceLineSelector(targetChar, sentence, textType, passSignal)
                 : await selectVoiceForSynthesis(targetChar, sentence, textType, currentExpression, passSignal);
@@ -372,7 +412,7 @@ export class StreamingVoiceTracker {
             if (this.isKilled || passId !== this.passGeneration || passSignal.aborted) return;
 
             const base64 = selectedVoice
-                ? await this.getOrFetchVoiceBase64(targetChar, selectedVoice.id)
+                ? await this.getOrFetchVoiceBase64(targetChar, selectedVoice.id, passSignal)
                 : '';
 
             if (this.isKilled || passId !== this.passGeneration || passSignal.aborted) return;
@@ -383,7 +423,7 @@ export class StreamingVoiceTracker {
             const tokenSampler: TokenSampler | undefined =
                 profile?.characterTextToSpeechModelTokenSampler ?? targetChar.textToSpeechModelTokenSampler;
 
-            const blob = await (engine as any).synthesize(
+            const blob = await engine.synthesize(
                 sentence,
                 tokenSampler,
                 base64,
@@ -395,7 +435,7 @@ export class StreamingVoiceTracker {
 
             if (this.isKilled || passId !== this.passGeneration || passSignal.aborted) return;
 
-            if (blob) {
+            if (blob && blob.size > 0) {
                 const arrayBuffer = await blob.arrayBuffer();
                 if (!this.isKilled && passId === this.passGeneration && !passSignal.aborted) {
                     this.completedAudioBuffers.set(sequenceId, arrayBuffer);
@@ -480,7 +520,7 @@ export class StreamingVoiceTracker {
             // Walk word by word from searchFromIdx to find the exact spoken word position in raw markdown text
             let cursor = searchFromIdx;
             for (let wIdx = 0; wIdx < spokenWordCount; wIdx++) {
-                const token = words[wIdx].replace(/^[("“‘*_\[]+|[.,!?;:"'”’)*_\]]+$/g, '');
+                const token = words[wIdx].replace(/^[("“‘*_[]+|[.,!?;:"'”’)*_\]]+$/g, '');
                 if (!token) continue;
                 const pos = fullRawText.indexOf(token, cursor);
                 if (pos !== -1) {
@@ -505,90 +545,73 @@ export class StreamingVoiceTracker {
         return `${truncated}${suffix}`;
     }
 
+    private async drainRemainingAndPlay(): Promise<void> {
+        if (this.startPromise) {
+            await this.startPromise;
+        }
+
+        if (this.isKilled || !this.hasVoiceConfigured || !this.isActive) {
+            this.pendingSentences = [];
+            this.buffer = '';
+            this.sentenceAccumulator = '';
+            this.isActive = false;
+            this.isFirstChunkSent = false;
+            return;
+        }
+
+        let remaining = this.sentenceAccumulator;
+        if (this.buffer.length > 0) {
+            remaining = (remaining ? `${remaining} ` : '') + this.buffer;
+        }
+
+        if (remaining.trim().length > 0) {
+            this.queueSentence(remaining, this.pendingSegmentType);
+        }
+        this.sentenceAccumulator = '';
+        this.buffer = '';
+
+        if (this.nextSequenceId === 0) {
+            this.isActive = false;
+            this.isFirstChunkSent = false;
+            return;
+        }
+
+        this.processPendingQueue();
+
+        while (this.pendingSentences.length > 0 || this.activeRequests > 0) {
+            if (this.isKilled) break;
+            if (this.inFlightPromises.length > 0) {
+                await Promise.allSettled([...this.inFlightPromises]);
+            } else {
+                await new Promise(resolve => setTimeout(resolve, 40));
+            }
+        }
+
+        if (this.isKilled) return;
+
+        this.processPlaybackQueue();
+        await this.player.waitUntilFinished();
+        this.isActive = false;
+        this.isFirstChunkSent = false;
+    }
+
     async flushAndStop(): Promise<void> {
         this.isFlushing = true;
         try {
-            if (this.startPromise) {
-                await this.startPromise;
-            }
-
-            if (this.isKilled || !this.hasVoiceConfigured || !this.isActive) {
-                this.pendingSentences = [];
-                this.buffer = '';
-                this.sentenceAccumulator = '';
-                this.isActive = false;
-                this.isFirstChunkSent = false;
-                return;
-            }
-
-            let remaining = this.sentenceAccumulator;
-            if (this.buffer.length > 0) {
-                remaining = (remaining ? `${remaining} ` : '') + this.buffer;
-            }
-
-            if (remaining.length > 0) {
-                this.queueSentence(remaining, this.pendingSegmentType);
-                this.sentenceAccumulator = '';
-                this.buffer = '';
-            }
-
-            this.processPendingQueue();
-
-            while (this.pendingSentences.length > 0 || this.activeRequests > 0) {
-                if (this.isKilled) break;
-                if (this.inFlightPromises.length > 0) {
-                    await Promise.allSettled([...this.inFlightPromises]);
-                } else {
-                    await new Promise(resolve => setTimeout(resolve, 50));
-                }
-            }
-
-            if (!this.isKilled) {
-                this.processPlaybackQueue();
-            }
-            this.isActive = false;
-            this.isFirstChunkSent = false;
+            await this.drainRemainingAndPlay();
         } finally {
-            useGenerationStore.setState({ isNarrating: false });
+            this.player.stop();
+            markTrackerNarrating(this, false);
         }
     }
 
     async waitForPlaybackCompletion(): Promise<void> {
+        this.isFlushing = true;
         try {
-            if (this.startPromise) {
-                await this.startPromise;
-            }
-
-            if (this.isKilled || !this.hasVoiceConfigured || !this.isActive) return;
-
-            let remaining = this.sentenceAccumulator;
-            if (this.buffer.length > 0) {
-                remaining = (remaining ? `${remaining} ` : '') + this.buffer;
-            }
-
-            if (remaining.length > 0) {
-                this.queueSentence(remaining, this.pendingSegmentType);
-                this.sentenceAccumulator = '';
-                this.buffer = '';
-            }
-
-            this.processPendingQueue();
-
-            while (this.pendingSentences.length > 0 || this.activeRequests > 0) {
-                if (this.isKilled) break;
-                if (this.inFlightPromises.length > 0) {
-                    await Promise.allSettled([...this.inFlightPromises]);
-                } else {
-                    await new Promise(resolve => setTimeout(resolve, 50));
-                }
-            }
-
-            if (this.isKilled) return;
-
-            this.processPlaybackQueue();
-            await this.player.waitUntilFinished();
+            await this.drainRemainingAndPlay();
         } finally {
-            useGenerationStore.setState({ isNarrating: false });
+            this.player.stop();
+            markTrackerNarrating(this, false);
         }
     }
 
@@ -608,6 +631,6 @@ export class StreamingVoiceTracker {
         this.buffer = '';
         this.sentenceAccumulator = '';
         this.processedSegments = [];
-        useGenerationStore.setState({ isNarrating: false });
+        markTrackerNarrating(this, false);
     }
 }

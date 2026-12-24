@@ -25,6 +25,8 @@ type TextToSpeechPipeline = ((
 const MAX_REF_CACHE_ENTRIES = 32;
 const convertedRefAudioCache = new Map<string, string>();
 const VOICE_DECISION_TIMEOUT_MS = 3500;
+const VOICE_REF_FETCH_TIMEOUT_MS = 8000;
+const TTS_SYNTHESIS_TIMEOUT_MS = 30000;
 
 async function isWebGpuAvailable(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
@@ -171,18 +173,29 @@ function extractCleanSamplerParameters(tokenSampler?: TokenSampler): Record<stri
 /**
  * Fetches a single voice reference clip for `character` by `voiceId` (or defaults to `character.voices[0].id`).
  */
-export async function fetchVoiceReference(character: Character, voiceId?: string): Promise<string | null> {
+export async function fetchVoiceReference(
+    character: Character,
+    voiceId?: string,
+    signal?: AbortSignal,
+): Promise<string | null> {
+    if (signal?.aborted) return null;
     const targetVoiceId = voiceId?.trim() || character.voices?.[0]?.id?.trim();
     if (!targetVoiceId) return null;
 
     const voiceUrl = getCharacterVoiceURL(character.id, targetVoiceId);
     if (!voiceUrl) return null;
 
+    const timeoutCtrl = new AbortController();
+    const onExternalAbort = () => timeoutCtrl.abort();
+    signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timerId = setTimeout(() => timeoutCtrl.abort(), VOICE_REF_FETCH_TIMEOUT_MS);
+
     try {
-        const response = await fetch(voiceUrl);
+        const response = await fetch(voiceUrl, { signal: timeoutCtrl.signal });
         if (!response.ok) return null;
 
         const blob = await response.blob();
+        if (timeoutCtrl.signal.aborted) return null;
         return await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
             reader.onloadend = () => resolve(reader.result as string);
@@ -191,6 +204,9 @@ export async function fetchVoiceReference(character: Character, voiceId?: string
         });
     } catch {
         return null;
+    } finally {
+        clearTimeout(timerId);
+        signal?.removeEventListener('abort', onExternalAbort);
     }
 }
 
@@ -198,14 +214,17 @@ export async function fetchVoiceReference(character: Character, voiceId?: string
  * Pre-fetches all configured `Voice` reference audio clips for `character` in parallel.
  * Returns a Map where key = `${character.id}:${voice.id}` and value = base64 data URL.
  */
-export async function fetchAllCharacterVoiceReferences(character: Character): Promise<Map<string, string>> {
+export async function fetchAllCharacterVoiceReferences(
+    character: Character,
+    signal?: AbortSignal,
+): Promise<Map<string, string>> {
     const map = new Map<string, string>();
     const voices = (character.voices ?? []).filter(v => Boolean(v?.id?.trim()));
-    if (voices.length === 0) return map;
+    if (voices.length === 0 || signal?.aborted) return map;
 
     await Promise.all(
         voices.map(async (voice) => {
-            const b64 = await fetchVoiceReference(character, voice.id);
+            const b64 = await fetchVoiceReference(character, voice.id, signal);
             if (b64) {
                 map.set(`${character.id}:${voice.id}`, b64);
             }
@@ -525,6 +544,7 @@ export class TextToSpeechModelEngine {
             if (signal.aborted) return null;
             signal.addEventListener('abort', onExternalAbort, { once: true });
         }
+        const timeoutId = setTimeout(() => reqAbortCtrl.abort(), TTS_SYNTHESIS_TIMEOUT_MS);
         this.activeAbortControllers.add(reqAbortCtrl);
 
         try {
@@ -643,9 +663,10 @@ export class TextToSpeechModelEngine {
                 return await response.blob();
             }
 
-            // ─── 4. OpenAI-Compatible Standard (Cloud or Local Daemons: sherpa-onnx, LocalAI, vLLM) ───
+            // ─── 4. OpenAI-Compatible Standard (Cloud or Loaded Local Daemons) ───
+            const isCloudEndpoint = Boolean(apiKey) && Boolean(cloudEndpoints[backend]);
             const isOpenAiFormat =
-                (Boolean(apiKey) && Boolean(cloudEndpoints[backend])) ||
+                isCloudEndpoint ||
                 backend === 'Other' ||
                 openAiCompatibleLocalBackends.has(backend) ||
                 Boolean(this.runtimePort);
@@ -655,11 +676,15 @@ export class TextToSpeechModelEngine {
                 if (backend === 'Other') {
                     url = this.model.model || '';
                     if (!url) throw new Error("Custom URL is required in 'Model' for 'Other' backend.");
-                } else if (cloudEndpoints[backend]) {
+                } else if (isCloudEndpoint) {
                     url = cloudEndpoints[backend];
                 } else {
-                    const port = this.runtimePort || 8000;
-                    url = `${localAddress}:${port}/v1/audio/speech`;
+                    if (!this.runtimePort) {
+                        throw new Error(
+                            `Local Text-to-Speech model "${this.model.name}" (${backend}) is not loaded on any port.`
+                        );
+                    }
+                    url = `${localAddress}:${this.runtimePort}/v1/audio/speech`;
                 }
 
                 const effectiveLang = language || this.model.language;
@@ -705,6 +730,7 @@ export class TextToSpeechModelEngine {
 
             throw new Error(`Unsupported or unloaded Text-to-Speech backend: ${backend}`);
         } finally {
+            clearTimeout(timeoutId);
             this.activeAbortControllers.delete(reqAbortCtrl);
             if (signal) {
                 signal.removeEventListener('abort', onExternalAbort);

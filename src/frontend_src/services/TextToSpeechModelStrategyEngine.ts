@@ -372,13 +372,14 @@ export class TextToSpeechModelStrategyEngine {
         transcript = '',
         language?: string,
         voicePrompt?: string,
+        signal?: AbortSignal,
     ): Promise<Blob | null> {
-        if (!text?.trim()) return null;
+        if (!text?.trim() || signal?.aborted) return null;
 
         applyResetIfDue(this.modelUsageData);
         const failedIds = new Set<string>();
 
-        while (true) {
+        while (!signal?.aborted) {
             const candidates = this.getEligibleCandidates(failedIds);
             const ranked = this.rankCandidates(candidates);
 
@@ -391,6 +392,8 @@ export class TextToSpeechModelStrategyEngine {
             const selectedModel = ranked[0];
 
             const loaded = await this.ensureTextToSpeechModelLoaded(selectedModel);
+            if (signal?.aborted) return null;
+
             if (!loaded) {
                 failedIds.add(selectedModel.id);
                 this.recordError(selectedModel.id);
@@ -413,7 +416,10 @@ export class TextToSpeechModelStrategyEngine {
                     transcript,
                     language,
                     voicePrompt,
+                    signal,
                 );
+                if (signal?.aborted) return null;
+
                 const sessionDuration = Date.now() - sessionStart;
 
                 if (!blob || blob.size === 0) {
@@ -435,7 +441,7 @@ export class TextToSpeechModelStrategyEngine {
 
                 return blob;
             } catch (e) {
-                if (isAbortError(e)) throw e;
+                if (signal?.aborted || isAbortError(e)) return null;
 
                 const sessionDuration = Date.now() - sessionStart;
                 this.recordSessionDuration(selectedModel.id, sessionDuration);
@@ -460,7 +466,9 @@ export class TextToSpeechModelStrategyEngine {
             }
         }
 
-        console.warn('[TextToSpeechModelStrategyEngine] All text-to-speech models exhausted. Returning null.');
+        if (!signal?.aborted) {
+            console.warn('[TextToSpeechModelStrategyEngine] All text-to-speech models exhausted. Returning null.');
+        }
         return null;
     }
 

@@ -16,6 +16,7 @@ export interface VoicePlaybackProgress {
 
 // Single 512-sample @ 16kHz VAD frame duration in seconds (32ms)
 const AUDIO_FRAME_DURATION_SEC = 512 / 16000;
+const STALLED_CLOCK_TIMEOUT_MS = 500;
 
 export class StreamingVoicePlayer {
     private context: AudioContext | null = null;
@@ -45,7 +46,7 @@ export class StreamingVoicePlayer {
     }
 
     enqueue(wavBuffer: ArrayBuffer, sequenceId = 0) {
-        if (!this.context || !this.isPlaying) return;
+        if (!this.context || !this.isPlaying || wavBuffer.byteLength === 0) return;
         this.playbackQueue.push({ wavBuffer, sequenceId });
         void this.processQueue();
     }
@@ -152,28 +153,61 @@ export class StreamingVoicePlayer {
     }
 
     async waitUntilFinished(): Promise<void> {
-        if (!this.context || !this.isPlaying) return;
+        try {
+            if (!this.context || !this.isPlaying) return;
 
-        // Prevent infinite loop if browser autoplay policy left AudioContext suspended (currentTime stuck at 0)
-        if (this.context.state === 'suspended') {
-            try {
-                await this.context.resume();
-            } catch {
-                // ignore
+            // Wait for any in-flight decodeAudioData calls to finish scheduling first
+            while (this.isPlaying && this.context && (this.isProcessingQueue || this.playbackQueue.length > 0)) {
+                await new Promise(resolve => setTimeout(resolve, 25));
             }
-            if ((this.context.state as string) !== 'running') {
+
+            // Exit immediately if zero audio buffers were scheduled
+            if (!this.context || !this.isPlaying || this.scheduledChunks.length === 0) {
                 return;
             }
-        }
 
-        while (
-            this.isPlaying &&
-            this.context &&
-            (this.isProcessingQueue || this.playbackQueue.length > 0 || this.context.currentTime < this.nextStartTime)
-        ) {
-            if (this.context.state !== 'running') break;
-            const remainingMs = Math.max(50, (this.nextStartTime - this.context.currentTime) * 1000);
-            await new Promise(resolve => setTimeout(resolve, Math.min(remainingMs, 200)));
+            // Attempt to resume if autoplay policy left AudioContext suspended
+            if (this.context.state === 'suspended') {
+                try {
+                    await this.context.resume();
+                } catch {
+                    // ignore
+                }
+                if ((this.context.state as string) !== 'running') {
+                    return;
+                }
+            }
+
+            let lastObservedAudioTime = this.context.currentTime;
+            let lastClockAdvanceWallMs = Date.now();
+
+            while (
+                this.isPlaying &&
+                this.context &&
+                (this.isProcessingQueue || this.playbackQueue.length > 0 || this.context.currentTime < this.nextStartTime)
+            ) {
+                if ((this.context.state as string) !== 'running') break;
+
+                const currentAudioTime = this.context.currentTime;
+                const nowWallMs = Date.now();
+
+                if (currentAudioTime > lastObservedAudioTime) {
+                    lastObservedAudioTime = currentAudioTime;
+                    lastClockAdvanceWallMs = nowWallMs;
+                } else if (
+                    !this.isProcessingQueue &&
+                    this.playbackQueue.length === 0 &&
+                    nowWallMs - lastClockAdvanceWallMs > STALLED_CLOCK_TIMEOUT_MS
+                ) {
+                    console.warn('[StreamingVoicePlayer] AudioContext clock stalled; releasing playback wait.');
+                    break;
+                }
+
+                const remainingMs = Math.max(40, (this.nextStartTime - currentAudioTime) * 1000);
+                await new Promise(resolve => setTimeout(resolve, Math.min(remainingMs, 150)));
+            }
+        } finally {
+            this.stop();
         }
     }
 
