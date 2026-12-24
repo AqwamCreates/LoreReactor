@@ -119,7 +119,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-04-genshin',
-    title: 'Traveler (Aether / Lumine)',
+    title: 'Traveler',
     organization: 'Adventurers\' Guild',
     location: 'Teyvat (Mondstadt to Snezhnaya via Teleport Waypoints)',
     workArrangement: 'remote',
@@ -157,7 +157,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-05-zzz',
-    title: 'Proxy ("Phaethon" — Wise / Belle)',
+    title: 'Proxy',
     organization: 'Random Play Video Store & Inter-Knot Network',
     location: 'New Eridu — Sixth Street',
     workArrangement: 'remote',
@@ -173,9 +173,9 @@ export const DEMO_JOBS: JobItem[] = [
     postedAt: 'Inter-Knot Hot',
     applyUrl: 'https://zenless.hoyoverse.com/',
     description:
-      'Manage the retro Random Play VHS rental storefront on Sixth Street by day while covertly operating on the Inter-Knot network as the legendary Proxy duo "Phaethon" (Wise and Belle). Utilize Helios Academy neural-linked ocular implants, AI assistant Fairy, and HDD synchronization in real time with Bangboo Eous to calculate dynamic Carrot navigation data and guide Hollow Raiders safely out of shifting Hollows.\n\nCanon Entry Requirements: Functional Helios Academy ocular neural-link implants and HDD synchronization; mandatory Ether Aptitude screening and physiological adaptation monitoring; verified Inter-Knot reputation standing; and clean driving capability for the Random Play van. Official HIA licenses, government identity checks, and criminal clearances are strictly bypassed.\n\nPreferred Qualifications: Storefront inventory management, discretion and confidentiality with client factions, and real-time pathfinding troubleshooting.',
+      'Manage the retro Random Play VHS rental storefront on Sixth Street by day while covertly operating on the Inter-Knot network as a legendary unlicensed Proxy. Utilize Helios Academy neural-linked ocular implants, AI assistant Fairy, and HDD synchronization in real time with Bangboo Eous to calculate dynamic Carrot navigation data and guide Hollow Raiders safely out of shifting Hollows.\n\nCanon Entry Requirements: Functional Helios Academy ocular neural-link implants and HDD synchronization; mandatory Ether Aptitude screening and physiological adaptation monitoring; verified Inter-Knot reputation standing; and clean driving capability for the Random Play van. Official HIA licenses, government identity checks, and criminal clearances are strictly bypassed.\n\nPreferred Qualifications: Storefront inventory management, discretion and confidentiality with client factions, and real-time pathfinding troubleshooting.',
     organizationInfo:
-      'Random Play is a Sixth Street VHS rental shop in New Eridu run by former Helios Academy students Wise and Belle, serving as the legal storefront cover for the Inter-Knot\'s premier unlicensed Proxy operation.',
+      'Random Play is a Sixth Street VHS rental shop in New Eridu run by former Helios Academy students, serving as the legal storefront cover for the Inter-Knot\'s premier unlicensed Proxy operation.',
     source: 'Demo',
     status: 'scouted',
     backgroundChecks: createDefaultBackgroundChecks({
@@ -194,7 +194,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-06-star-rail',
-    title: 'Trailblazer (Caelus / Stelle)',
+    title: 'Trailblazer',
     organization: 'The Nameless (Astral Express Crew)',
     location: 'The Astral Express (Herta Space Station to Amphoreus)',
     workArrangement: 'hybrid',
@@ -231,7 +231,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-07-wuthering-waves',
-    title: 'Rover (Arbiter & Astral Modulator)',
+    title: 'Rover',
     organization: 'The Black Shores & Jinzhou Magistrate Office',
     location: 'Solaris-3 — Jinzhou, Black Shores Archipelago & Rinascita',
     workArrangement: 'hybrid',
@@ -247,9 +247,9 @@ export const DEMO_JOBS: JobItem[] = [
     postedAt: 'Lament Alert',
     applyUrl: 'https://wutheringwaves.kurogames.com/',
     description:
-      'Awaken in the Gorges of Spirits on Solaris-3 with self-erased memories, a right-hand Tacet Mark, a Pangu Terminal, and "Abby" capable of directly absorbing Tacet Discord Echoes. Partner with Yangyang, Chixia, Baizhi, Jinzhou Magistrate Jinhsi, Sentinel Jué, and The Black Shores (Shorekeeper, Aalto, Encore, and Camellya) to investigate Waveworn Phenomena and thwart the Fractsidus.\n\nCanon Entry Requirements: Identity authentication via Magistrate Jinhsi\'s tokens and Tethys System root recognition as the Black Shores\' founding Arbiter; mandatory Huaxu Academy physical health examination and Resonance waveform scan conducted by Baizhi; and comprehensive Sonoro Sphere psychological Overclocking risk evaluation. Prior academic, employment, and civil records are waived.\n\nPreferred Qualifications: Analytical root-cause analysis of Lament anomalies, swordsmanship, and cross-functional collaboration with Rinascita families.',
+      'Awaken in the Gorges of Spirits on Solaris-3 with self-erased memories, a right-hand Tacet Mark, a Pangu Terminal, and "Abby" capable of directly absorbing Tacet Discord Echoes. Partner with Yangyang, Chixia, Baizhi, Jinzhou Magistrate Jinhsi, Sentinel Jué, and The Black Shores (Shorekeeper, Aalto, Encore, and Camellya) to investigate Waveworn Phenomena and thwart the Fractsidus.\n\nCanon Entry Requirements: Identity authentication via Magistrate Jinhsi\'s tokens and Tethys System root recognition as the Black Shores\' founding Arbiter and Astral Modulator; mandatory Huaxu Academy physical health examination and Resonance waveform scan conducted by Baizhi; and comprehensive Sonoro Sphere psychological Overclocking risk evaluation. Prior academic, employment, and civil records are waived.\n\nPreferred Qualifications: Analytical root-cause analysis of Lament anomalies, swordsmanship, and cross-functional collaboration with Rinascita families.',
     organizationInfo:
-      'Shrouded in data fog across a secluded archipelago and guided by the Tethys System and The Shorekeeper, The Black Shores is an international organization originally founded by Rover to monitor the Lament and unite Resonators across Solaris-3.',
+      'Shrouded in data fog across a secluded archipelago and guided by the Tethys System and The Shorekeeper, The Black Shores is an international organization originally founded by the Arbiter to monitor the Lament and unite Resonators across Solaris-3.',
     source: 'Demo',
     status: 'scouted',
     backgroundChecks: createDefaultBackgroundChecks({
@@ -268,7 +268,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-08-neverness-to-everness',
-    title: 'Appraiser ("Zero")',
+    title: 'Appraiser',
     organization: 'Eibon Antique Shop',
     location: 'Hethereau Metropolis (Supernatural Urban Sector)',
     workArrangement: 'onsite',
@@ -284,7 +284,7 @@ export const DEMO_JOBS: JobItem[] = [
     postedAt: 'Bureau Assignment',
     applyUrl: 'https://nte.perfectworld.com/en/main.html',
     description:
-      'Report to shopkeeper Hotori at Eibon Antique Shop—part antique storefront, part bottom-ranked anomaly hunter agency in Hethereau—alongside Taygedo, Lacrimosa, Nanally, Mint, Sakiri, and Daffodill. Sense the hidden "Nexus" inside Class 1–10 Anomalies, perform antique appraisals so Hotori stops buying fakes, and street-race tuned sports cars vertically up skyscrapers.\n\nCanon Entry Requirements: Special assignment referral from the Bureau (The Circle); Bureau Esper registration and Wartheimer Index health screening (confirming Zero\'s undetectable "0" Wartheimer Index alongside active Esper powers); anomaly containment fieldwork; and urban high-speed driving proficiency. Official Anomaly Hunter Licensing is explicitly NOT held upon entry.\n\nPreferred Qualifications: Commercial business acumen for City Tycoon storefront expansion, negotiation with urban syndicates, and scrappy resourcefulness.',
+      'Report to shopkeeper Hotori at Eibon Antique Shop—part antique storefront, part bottom-ranked anomaly hunter agency in Hethereau—alongside Taygedo, Lacrimosa, Nanally, Mint, Sakiri, and Daffodill. Sense the hidden "Nexus" inside Class 1–10 Anomalies, perform antique appraisals so Hotori stops buying fakes, and street-race tuned sports cars vertically up skyscrapers.\n\nCanon Entry Requirements: Special assignment referral from the Bureau (The Circle); Bureau Esper registration and Wartheimer Index health screening (confirming an undetectable "0" Wartheimer Index alongside active Esper powers); anomaly containment fieldwork; and urban high-speed driving proficiency. Official Anomaly Hunter Licensing is explicitly NOT held upon entry.\n\nPreferred Qualifications: Commercial business acumen for City Tycoon storefront expansion, negotiation with urban syndicates, and scrappy resourcefulness.',
     organizationInfo:
       'Run by the perpetually broke shopkeeper Hotori in Hethereau, Eibon Antique Shop handles antique appraisals and off-the-books Anomaly containment commissions across the city.',
     source: 'Demo',
@@ -454,7 +454,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-13-silver-palace',
-    title: 'Detective (Hugin / Munin)',
+    title: 'Detective',
     organization: 'S.T.A.T.S. Detective Agency',
     location: 'Silvernia Metropolis (Victorian-Industrial Silverium Sector)',
     workArrangement: 'onsite',
@@ -491,7 +491,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-14-punishing-gray-raven',
-    title: 'Commandant ("Chief")',
+    title: 'Commandant',
     organization: 'Babylonia Task Force — Gray Raven Squad',
     location: 'Orbital Station Babylonia & Earth Surface Reclamation Zones',
     workArrangement: 'onsite',
@@ -507,7 +507,7 @@ export const DEMO_JOBS: JobItem[] = [
     postedAt: 'Surface Reclamation',
     applyUrl: 'https://pgr.kurogame.net/',
     description:
-      'Graduate as Chief of your class from F.O.S. Military Command College aboard orbital station Babylonia and deploy directly to the virus-ravaged Earth surface in powered exoskeleton armor as Commandant of elite Construct squad Gray Raven (Lucia, Liv, and Lee). Link your consciousness via the M.I.N.D. Beacon to stabilize Construct M.I.N.D. Deviation mid-combat and repel Corrupted hordes and the Red Tide.\n\nCanon Entry Requirements: Graduation with Chief honors from F.O.S. Military Command College and Task Force officer licensing; mandatory biological human verification, near-zero Tantalum-193 screening, and continuous Anti-Punishing Serum medical checkups; extreme M.I.N.D. Beacon synchronization affinity and psychological corruption-resistance evaluation; tactical firearms marksmanship; and classified Babylonia security clearance.\n\nPreferred Qualifications: Written mission field reports for Celica, servant leadership, and real-time tactical callouts.',
+      'Graduate at the top of your class from F.O.S. Military Command College aboard orbital station Babylonia and deploy directly to the virus-ravaged Earth surface in powered exoskeleton armor as Commandant of elite Construct squad Gray Raven (Lucia, Liv, and Lee). Link your consciousness via the M.I.N.D. Beacon to stabilize Construct M.I.N.D. Deviation mid-combat and repel Corrupted hordes and the Red Tide.\n\nCanon Entry Requirements: Graduation with honors from F.O.S. Military Command College and Task Force officer licensing; mandatory biological human verification, near-zero Tantalum-193 screening, and continuous Anti-Punishing Serum medical checkups; extreme M.I.N.D. Beacon synchronization affinity and psychological corruption-resistance evaluation; tactical firearms marksmanship; and classified Babylonia security clearance.\n\nPreferred Qualifications: Written mission field reports for Celica, servant leadership, and real-time tactical callouts.',
     organizationInfo:
       'Orbiting aboard the colony ship Babylonia under the World Government, the Babylonia Task Force pairs unaugmented human Commandants with cybernetic Constructs to reclaim Earth from the Punishing Virus and the Red Tide.',
     source: 'Demo',
@@ -529,7 +529,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-15-limbus-company',
-    title: 'Executive Manager ("Dante")',
+    title: 'Executive Manager',
     organization: 'Limbus Company — Bus Department (LCB)',
     location: 'The City — Districts 1–26 (Aboard Bus "Mephistopheles")',
     workArrangement: 'onsite',
@@ -545,7 +545,7 @@ export const DEMO_JOBS: JobItem[] = [
     postedAt: 'Golden Bough Contract',
     applyUrl: 'https://limbuscompany.com/',
     description:
-      'Replace your biological head with a ticking Golden Bough prosthetic clock during a Backstreets ambush, awakening with total amnesia as Sinner #10 and Executive Manager of Limbus Company\'s Bus Department (LCB) under Vergilius and Charon. Command twelve volatile Sinners across fallen Lobotomy Corporation branches to recover Golden Boughs, extract Mirror World Identities and E.G.O, and rewind the clock to resurrect slaughtered Sinners.\n\nCanon Entry Requirements: Pre-amnesia identity verified privately by Faust and Limbus HQ; mandatory surgical installation of the Golden Bough prosthetic clock and soul-link compatibility; and extreme psychological resilience against shared resurrection trauma and Distortion. LCB runs zero criminal, degree, employment, or Fixer Association licensing checks—and denies the Executive Manager high-level company security clearance.\n\nPreferred Qualifications: People management and conflict resolution among unstable Sinners, written Dante\'s Notes documentation, and navigating ambiguity.',
+      'Replace your biological head with a ticking Golden Bough prosthetic clock during a Backstreets ambush, awakening with total amnesia as Sinner #10 and Executive Manager of Limbus Company\'s Bus Department (LCB) under Vergilius and Charon. Command twelve volatile Sinners across fallen Lobotomy Corporation branches to recover Golden Boughs, extract Mirror World Identities and E.G.O, and rewind the clock to resurrect slaughtered Sinners.\n\nCanon Entry Requirements: Pre-amnesia identity verified privately by Faust and Limbus HQ; mandatory surgical installation of the Golden Bough prosthetic clock and soul-link compatibility; and extreme psychological resilience against shared resurrection trauma and Distortion. LCB runs zero criminal, degree, employment, or Fixer Association licensing checks—and denies the Executive Manager high-level company security clearance.\n\nPreferred Qualifications: People management and conflict resolution among unstable Sinners, written Executive Manager observation logs, and navigating ambiguity.',
     organizationInfo:
       'Formed after the fall of Lobotomy Corporation, Limbus Company dispatches its Enkephalin-fueled bus Mephistopheles across the 26 Districts of The City to secure Golden Boughs and Abnormalities.',
     source: 'Demo',
@@ -566,7 +566,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-16-fate-grand-order',
-    title: 'Master ("Candidate No. 48" — Ritsuka Fujimaru)',
+    title: 'Master',
     organization: 'Chaldea Security Organization (Novum Chaldea)',
     location: 'Antarctica — Chaldea Base & Storm Border (Singularities & Lostbelts)',
     workArrangement: 'hybrid',
@@ -604,7 +604,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-17-path-to-nowhere',
-    title: 'Chief ("Shepherd-13")',
+    title: 'Chief',
     organization: 'Minos Bureau of Crisis Control (MBCC — 9th Agency)',
     location: 'DisCity Outskirts — Underground MBCC Facility, Eastside & Syndicate',
     workArrangement: 'onsite',
@@ -620,7 +620,7 @@ export const DEMO_JOBS: JobItem[] = [
     postedAt: 'Black Ring Alert',
     applyUrl: 'https://ptn.aisnogames.com/',
     description:
-      'Awaken prematurely with total amnesia when fugitive Suspect R breaches your consciousness-repair coffin pod during an underground prison riot, and take command as the 13th Chief of the Minos Bureau of Crisis Control (MBCC) alongside Adjutant Nightingale, Hecate, and Hella. Track down, interrogate, and bind Mania-mutated Sinners using your Shackles and contain Black Rings across Syndicate and Eastside.\n\nCanon Entry Requirements: Biometric DNA authentication granting root command over MBCC detention blocks under Paradeisos\'s Shepherd-13 appointment and 9th Agency backing; mandatory MBCC Medical Office Mania-contamination and Black Ring physiological checkups; and continuous SAN mental stability and spiritual interrogation psychological evaluations. All prior civilian, academic, and employment records were erased.\n\nPreferred Qualifications: High-stakes crisis control, written interrogation case dossiers, stakeholder management with FAC and Paradeisos, and ethical judgment.',
+      'Awaken prematurely with total amnesia when fugitive Suspect R breaches your consciousness-repair coffin pod during an underground prison riot, and take command as the 13th Chief of the Minos Bureau of Crisis Control (MBCC) alongside Adjutant Nightingale, Hecate, and Hella. Track down, interrogate, and bind Mania-mutated Sinners using your Shackles and contain Black Rings across Syndicate and Eastside.\n\nCanon Entry Requirements: Biometric DNA authentication granting root command over MBCC detention blocks under Paradeisos appointment and 9th Agency backing; mandatory MBCC Medical Office Mania-contamination and Black Ring physiological checkups; and continuous SAN mental stability and spiritual interrogation psychological evaluations. All prior civilian, academic, and employment records were erased.\n\nPreferred Qualifications: High-stakes crisis control, written interrogation case dossiers, stakeholder management with FAC and Paradeisos, and ethical judgment.',
     organizationInfo:
       'Operating beneath the jurisdiction of DisCity\'s 9th Agency and shadowy Paradeisos executives, the Minos Bureau of Crisis Control detains, rehabilitates, and deploys Mania-infected Sinners to prevent Black Ring catastrophes.',
     source: 'Demo',
@@ -641,7 +641,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-18-granblue-fantasy',
-    title: 'Captain / "Singularity" (Gran / Djeeta)',
+    title: 'Captain',
     organization: 'Grandcypher Skyfarer Crew',
     location: 'The Sky Realm (Phantagrande, Nalhegrande & Zegagrande Skydoms)',
     workArrangement: 'hybrid',
@@ -678,7 +678,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-19-fire-emblem-three-houses',
-    title: 'Officers Academy Professor ("Byleth")',
+    title: 'Officers Academy Professor',
     organization: 'Church of Seiros — Garreg Mach Monastery Officers Academy',
     location: 'Fódlan — Garreg Mach Monastery',
     workArrangement: 'onsite',
@@ -694,7 +694,7 @@ export const DEMO_JOBS: JobItem[] = [
     postedAt: 'Imperial Year 1180',
     applyUrl: 'https://fireemblem.nintendo.com/three-houses/',
     description:
-      'Recruited on the spot as an Officers Academy Professor by Archbishop Rhea—over Seteth\'s objections—after rescuing house leaders Edelgard, Dimitri, and Claude from bandits and awakening Sothis\'s Divine Pulse. Mentor the Black Eagles, Blue Lions, or Golden Deer across swordsmanship, authority, magic, and flying curricula; administer monthly Class Certification exams; and wield the Sword of the Creator.\n\nCanon Entry Requirements: Ten years of proven mercenary battlefield employment as the "Ashen Demon" in Jeralt\'s Mercenaries and identity verification as Jeralt Eisner\'s child; personal endorsement from Archbishop Rhea; pedagogy and administering monastery Class Certification exams; mandatory Crestology bloodline and medical examination under Professor Hanneman; and Holy Tomb security clearance—hired with zero formal schooling or teaching licenses.\n\nPreferred Qualifications: Lesson planning and instructional design, active listening over tea-time counseling, and strategic thinking.',
+      'Recruited on the spot as an Officers Academy Professor by Archbishop Rhea—over Seteth\'s objections—after rescuing house leaders Edelgard, Dimitri, and Claude from bandits and awakening Sothis\'s Divine Pulse. Mentor the Black Eagles, Blue Lions, or Golden Deer across swordsmanship, authority, magic, and flying curricula; administer monthly Class Certification exams; and wield the Sword of the Creator.\n\nCanon Entry Requirements: Ten years of proven mercenary battlefield employment in Jeralt\'s Mercenaries and identity verification as Jeralt Eisner\'s child; personal endorsement from Archbishop Rhea; pedagogy and administering monastery Class Certification exams; mandatory Crestology bloodline and medical examination under Professor Hanneman; and Holy Tomb security clearance—hired with zero formal schooling or teaching licenses.\n\nPreferred Qualifications: Lesson planning and instructional design, active listening over tea-time counseling, and strategic thinking.',
     organizationInfo:
       'Situated at the geographic heart of Fódlan under the Church of Seiros, Garreg Mach Monastery\'s Officers Academy educates the heirs and nobles of the Adrestian Empire, Holy Kingdom of Faerghus, and Leicester Alliance.',
     source: 'Demo',
@@ -715,7 +715,7 @@ export const DEMO_JOBS: JobItem[] = [
   },
   {
     id: 'demo-job-20-persona-3-portable',
-    title: 'S.E.E.S. Field Leader (Makoto Yuki / Kotone Shiomi)',
+    title: 'S.E.E.S. Field Leader',
     organization: 'Specialized Extracurricular Execution Squad (S.E.E.S. — Kirijo Group)',
     location: 'Tatsumi Port Island — Iwatodai Dorm, Gekkoukan High & Tartarus',
     workArrangement: 'onsite',
