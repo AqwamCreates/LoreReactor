@@ -21,7 +21,6 @@ import {
     getLocationImageUrl,
     saveRawInteractionData,
 } from '../../storages/serverStorage';
-import { addMessageToInteractionData } from '../../utilities/interactionDataLogic';
 import {
     getCharacterTimelineInstances,
 } from '../../utilities/messageLogic';
@@ -72,16 +71,12 @@ import {
     computeJobMatch,
     computeMarketSkillOverlap,
     createDefaultBackgroundChecks,
-    createJobApiMessage,
     cycleTristateInteger,
-    deriveInstantScoutParams,
     extractCompetenciesFromText,
     extractReadableTextFromResumeFile,
     extractReadableTextFromStoredResume,
     findCandidateResumeFiles,
     formatCompensationAndWorkBadge,
-    formatScoutedJobsApiResultSummary,
-    getJobFingerprint,
     inferBackgroundChecksFromText,
     loadPersistedJobCampaign,
     normalizeJobLocation,
@@ -91,7 +86,6 @@ import {
     resolveJobApiSourceMetadata,
     sanitizeExternalJobUrl,
     savePersistedJobCampaignToHistories,
-    searchJobsFromApis,
 } from '../../utilities/jobBrowserLogic';
 import { FileDropArea, type AcceptedFileCategory } from '../FileDropArea';
 
@@ -207,9 +201,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const interactionData = useChatStore(s => s.interactionData);
     const setInteractionData = useChatStore(s => s.setInteractionData);
     const localProtagonist = useChatStore(s => s.localProtagonist);
-    const selectedApiKeyContainer = useChatStore(
-        s => s.selectedApplicationProgrammingInterfaceKeyContainer,
-    );
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
     const cloneChat = useChatStore(s => s.cloneChat);
@@ -516,14 +507,15 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             }
 
             if (!lastFileIndex) return;
-
             if (isViewingPastSnapshot) setFocusedMessageId(null);
+
             const activeCampaign = campaign ?? (await loadPersistedJobCampaign(workingData));
             const nextCampaign: PersistedJobCampaignData = {
                 ...activeCampaign,
                 activeResumeFileIndex: lastFileIndex,
                 updatedAt: Date.now(),
             };
+
             const finalData = savePersistedJobCampaignToHistories(workingData, nextCampaign);
             setIsCreatingNewResume(false);
             setCampaign(nextCampaign);
@@ -531,7 +523,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             setResumeDraft(lastReadableText);
             setInteractionData(finalData);
             await saveRawInteractionData(finalData);
-
             addToast(
                 replacedExistingSlot && incomingFiles.length === 1
                     ? `Replaced Resume #${lastFileIndex} with "${lastFileName}"!`
@@ -580,9 +571,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         const latestData = useChatStore.getState().interactionData ?? interactionData;
         if (!latestData) return;
         const activeCampaign = campaign ?? (await loadPersistedJobCampaign(latestData));
-        const existingPaths = new Set(getActiveFiles(latestData).map(f => f.path.toLowerCase()));
 
+        const existingPaths = new Set(getActiveFiles(latestData).map(f => f.path.toLowerCase()));
         const isReplacingExisting = !isCreatingNewResume && Boolean(activeResumeFile);
+
         const targetPath = isReplacingExisting
             ? activeResumeFile!.path
             : buildUniqueResumePath(newResumeFileName || 'Resume.md', existingPaths);
@@ -594,11 +586,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             isReplacingExisting ? activeResumeFile!.fileIndex : undefined,
             Date.now(),
         );
+
         const nextCampaign: PersistedJobCampaignData = {
             ...activeCampaign,
             activeResumeFileIndex: fileIndex,
             updatedAt: Date.now(),
         };
+
         const finalData = savePersistedJobCampaignToHistories(updatedData, nextCampaign);
         setIsCreatingNewResume(false);
         setCampaign(nextCampaign);
@@ -640,6 +634,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             match: computeJobMatch(job),
             originalIdx,
         }));
+
         indexedList.sort((a, b) => {
             if (a.match.isAnalyzed !== b.match.isAnalyzed) return a.match.isAnalyzed ? -1 : 1;
             if (a.match.isAnalyzed && b.match.isAnalyzed) {
@@ -652,6 +647,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             }
             return a.originalIdx - b.originalIdx;
         });
+
         return indexedList.map(item => item.match);
     }, [campaign?.jobs]);
 
@@ -877,6 +873,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
     const isNarration = displayedMessage?.messageType === 'narration';
     const isActivelyStreamingLatest = !isViewingPastSnapshot && isLoading;
+
     const isLatestTurnFromRecruiter = Boolean(
         displayedMessage &&
             (displayedMessage.messageType === 'chat' || displayedMessage.messageType === 'whisper') &&
@@ -964,6 +961,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const clickY = clientY - rect.top;
             const elemWidth = rect.width;
             const elemHeight = rect.height;
+
             const imgRatio = img.naturalWidth / img.naturalHeight;
             const elemRatio = elemWidth / elemHeight;
 
@@ -1036,51 +1034,20 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             apiQuery?: string,
             jobSource?: JobItem['source'],
         ) => {
-            const latestData = useChatStore.getState().interactionData ?? interactionData;
-            if (!latestData) return;
-
-            const protag =
-                protagonistChar ||
-                latestData.participants.find(p => latestData.protagonistIds?.includes(p.id)) ||
-                latestData.participants[0];
-
-            if (!protag) {
-                addToast('Add a protagonist character to interact with your Recruiter.', 'error');
-                return;
-            }
-
-            if (apiBriefingText && apiBriefingText.trim()) {
-                const protagTimelineId = getMaxCharacterTimelineId(latestData, protag.id);
-                const locId = getCurrentLocationId(latestData, protag, protagTimelineId) || 'global';
-                const { organization, api } = resolveJobApiSourceMetadata(jobSource);
-                const apiMsg = createJobApiMessage({
-                    character: protag,
-                    timelineId: protagTimelineId,
-                    organization,
-                    api,
-                    query: apiQuery || '',
-                    text: apiBriefingText.trim(),
-                });
-                const updatedWithApi = addMessageToInteractionData(latestData, apiMsg, locId);
-                setInteractionData(updatedWithApi);
-                await saveRawInteractionData(updatedWithApi);
-            }
-
+            const { organization, api } = resolveJobApiSourceMetadata(jobSource);
             setIsSpeechBubbleHidden(false);
-
-            if (activeRecruiter) {
-                await chatSessionCoordinator.sendDirectedAction(
-                    spokenPromptText,
-                    activeRecruiter.character,
-                    protag,
-                    undefined,
-                    activeRecruiter.timelineId,
-                );
-            } else {
-                await chatSessionCoordinator.sendMessage(spokenPromptText);
-            }
+            await chatSessionCoordinator.dispatchApiBriefingAndPrompt({
+                spokenPromptText,
+                apiBriefingText,
+                apiQuery,
+                organization,
+                api,
+                targetCharacter: activeRecruiter?.character ?? null,
+                targetTimelineId: activeRecruiter?.timelineId,
+                protagonistOverride: protagonistChar,
+            });
         },
-        [interactionData, protagonistChar, activeRecruiter, setInteractionData, addToast],
+        [protagonistChar, activeRecruiter],
     );
 
     const handleAnalyzeSingleJob = useCallback(
@@ -1483,9 +1450,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
     // ── Instant Live API Scouting & Manual Custom Job Creation ─────────
     const handleInstantScout = useCallback(async () => {
-        const originData = useChatStore.getState().interactionData ?? interactionData;
-        if (!campaign || !originData) return;
-        const originSessionId = originData.id;
+        if (!campaign || !interactionData) return;
 
         scoutAbortRef.current?.abort();
         const controller = new AbortController();
@@ -1493,137 +1458,49 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         setIsScouting(true);
 
         try {
-            const latestCampaignPre = await loadPersistedJobCampaign(originData);
-            const freshResumeText = isCreatingNewResume
-                ? resumeDraft
-                : (await readEquippedResumeText(originData, latestCampaignPre.activeResumeFileIndex)) ||
-                  resumeContent;
-
-            if (controller.signal.aborted) return;
-
-            const derived = await deriveInstantScoutParams({
+            const outcome = await chatSessionCoordinator.scoutJobsForSession({
                 filterQuery: jobFilterQuery,
-                resumeText: freshResumeText,
-                interactionData: originData,
-                protagonistCharacter: protagonistChar,
+                ...(isCreatingNewResume ? { resumeTextOverride: resumeDraft } : {}),
+                protagonistOverride: protagonistChar,
                 recruiterCharacter: activeRecruiter?.character ?? null,
                 recruiterTimelineId: activeRecruiter?.timelineId,
-                campaign: latestCampaignPre,
                 signal: controller.signal,
             });
 
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted || !outcome) return;
 
-            const { jobs: fetchedJobs, usedProviders, warnings, providerQueries } = await searchJobsFromApis({
-                query: derived.query,
-                location: derived.location,
-                countryCode: derived.countryCode,
-                workArrangementFilter: derived.workArrangementFilter,
-                tenureFilter: derived.tenureFilter,
-                scheduleFilter: derived.scheduleFilter,
-                seniorityFilter: derived.seniorityFilter,
-                experienceYearsFilter: null,
-                experienceMonthsFilter: null,
-                provider: 'auto',
-                apiKeyContainer: selectedApiKeyContainer,
-                signal: controller.signal,
-            });
-
-            if (controller.signal.aborted) return;
+            const {
+                campaign: updatedCampaign,
+                fetchedJobs,
+                newJobs,
+                usedProviders,
+                warnings,
+                derivedQuery,
+                derivedLocation,
+            } = outcome;
 
             if (warnings.length > 0) {
                 addToast(warnings.join(' • '), fetchedJobs.length > 0 ? 'info' : 'error');
             }
 
-            const latestData = useChatStore.getState().interactionData ?? originData;
-            if (latestData.id !== originSessionId) return;
-            const latestCampaign = await loadPersistedJobCampaign(latestData);
-
-            const existingIds = new Set(latestCampaign.jobs.map(j => j.id));
-            const existingFingerprints = new Set(latestCampaign.jobs.map(j => getJobFingerprint(j)));
-            const dedupedNew = fetchedJobs.filter(
-                j => !existingIds.has(j.id) && !existingFingerprints.has(getJobFingerprint(j)),
-            );
-
-            const fallbackQueryStr = new URLSearchParams({
-                query: derived.query,
-                ...(derived.location ? { location: derived.location } : {}),
-                ...(derived.countryCode ? { country: derived.countryCode } : {}),
-            }).toString();
-
-            let workingData: InteractionData = latestData;
-
-            if (dedupedNew.length > 0) {
-                const protag =
-                    protagonistChar ||
-                    workingData.participants.find(p => workingData.protagonistIds?.includes(p.id)) ||
-                    workingData.participants[0];
-
-                if (protag) {
-                    const protagTimelineId = getMaxCharacterTimelineId(workingData, protag.id);
-                    const locId = getCurrentLocationId(workingData, protag, protagTimelineId) || 'global';
-                    let seqTimestamp = Date.now();
-
-                    const newJSearchJobs = dedupedNew.filter(j => j.source === 'JSearch');
-                    if (newJSearchJobs.length > 0) {
-                        const jsearchApiMsg = createJobApiMessage({
-                            character: protag,
-                            timelineId: protagTimelineId,
-                            organization: 'OpenWeb Ninja',
-                            api: 'JSearch',
-                            query: providerQueries.JSearch || fallbackQueryStr,
-                            text: formatScoutedJobsApiResultSummary('JSearch', newJSearchJobs),
-                            timestamp: seqTimestamp++,
-                        });
-                        workingData = addMessageToInteractionData(workingData, jsearchApiMsg, locId);
-                    }
-
-                    const newGoogleJobs = dedupedNew.filter(j => j.source === 'Google Jobs');
-                    if (newGoogleJobs.length > 0) {
-                        const serpApiMsg = createJobApiMessage({
-                            character: protag,
-                            timelineId: protagTimelineId,
-                            organization: 'SerpApi',
-                            api: 'Google Jobs',
-                            query: providerQueries['Google Jobs'] || fallbackQueryStr,
-                            text: formatScoutedJobsApiResultSummary('Google Jobs', newGoogleJobs),
-                            timestamp: seqTimestamp++,
-                        });
-                        workingData = addMessageToInteractionData(workingData, serpApiMsg, locId);
-                    }
-                }
+            if (updatedCampaign) {
+                setCampaign(updatedCampaign);
+                if (isViewingPastSnapshot) setFocusedMessageId(null);
             }
-
-            const nextCampaign: PersistedJobCampaignData = {
-                ...latestCampaign,
-                campaignTitle: derived.query.trim() || latestCampaign.campaignTitle,
-                lastSearchQuery: derived.query,
-                lastSearchLocation: derived.location,
-                lastSearchCountry: derived.countryCode,
-                lastSearchProvider: 'auto',
-                workArrangementFilter: derived.workArrangementFilter,
-                tenureFilter: derived.tenureFilter,
-                scheduleFilter: derived.scheduleFilter,
-                seniorityFilter: derived.seniorityFilter,
-                jobs: dedupedNew.length > 0 ? [...dedupedNew, ...latestCampaign.jobs] : latestCampaign.jobs,
-                updatedAt: Date.now(),
-            };
-
-            persistCampaign(nextCampaign, workingData, originSessionId);
 
             if (fetchedJobs.length === 0) {
                 if (warnings.length === 0) {
                     addToast(
-                        `No job listings matched "${derived.query}"${derived.location ? ` in ${derived.location}` : ''} via ${usedProviders.join(' & ') || 'Job APIs'}.`,
+                        `No job listings matched "${derivedQuery}"${derivedLocation ? ` in ${derivedLocation}` : ''} via ${usedProviders.join(' & ') || 'Job APIs'}.`,
                         'info',
                     );
                 }
                 return;
             }
 
-            if (dedupedNew.length === 0) {
+            if (newJobs.length === 0) {
                 addToast(
-                    `All ${fetchedJobs.length} matching "${derived.query}" jobs from ${usedProviders.join(' & ')} are already on your board.`,
+                    `All ${fetchedJobs.length} matching "${derivedQuery}" jobs from ${usedProviders.join(' & ')} are already on your board.`,
                     'info',
                 );
                 setActiveTab('scouted');
@@ -1632,7 +1509,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
             setActiveTab('scouted');
             addToast(
-                `Scouted ${dedupedNew.length} new "${derived.query}" jobs${derived.location ? ` (${derived.location})` : ''} via ${usedProviders.join(' & ')}!`,
+                `Scouted ${newJobs.length} new "${derivedQuery}" jobs${derivedLocation ? ` (${derivedLocation})` : ''} via ${usedProviders.join(' & ')}!`,
                 'success',
             );
         } catch (err) {
@@ -1649,12 +1526,11 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         campaign,
         isCreatingNewResume,
         resumeDraft,
-        resumeContent,
         jobFilterQuery,
         protagonistChar,
         activeRecruiter,
-        selectedApiKeyContainer,
-        persistCampaign,
+        isViewingPastSnapshot,
+        setFocusedMessageId,
         addToast,
     ]);
 
@@ -1671,6 +1547,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         );
         const parsedYears = Math.max(0, Number.parseInt(customExperienceYears, 10) || 0);
         const parsedMonths = Math.max(0, Math.min(11, Number.parseInt(customExperienceMonths, 10) || 0));
+
         const cleanCompAmount = customCompensationAmount.trim() || undefined;
         const cleanCompCurrency = customCompensationCurrency.trim() || undefined;
         const cleanWorkMetric = normalizeWorkMetric(customWorkMetric) || customWorkMetric.trim() || undefined;
@@ -2469,6 +2346,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </span>
                                         {renderCategorizedCompetencyBlocks(selectedJobMatch.matchedCompetencies, 'matched')}
                                     </div>
+
                                     <div className="jb-briefing-card">
                                         <span className="jb-section-title">
                                             🟡 Missing / Stretch Requirements ({selectedJobMatch.allMissingLabels.length})
@@ -2581,6 +2459,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 </div>
                                 <button type="button" className="close-button" onClick={() => setActiveModal(null)}>×</button>
                             </div>
+
                             <div className="modal-body jb-modal-body">
                                 <div className="jb-custom-job-form" style={{ marginTop: 0, borderTop: 'none', paddingTop: 0 }}>
                                     <div className="editor-row">
@@ -2685,6 +2564,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         <label className="editor-label">Organization Info (Optional)</label>
                                         <textarea className="editor-textarea" rows={2} value={customOrganizationInfo} onChange={e => setCustomOrganizationInfo(e.target.value)} placeholder="Organization overview, lore, or background notes..." />
                                     </div>
+
                                     <div className="editor-row-full">
                                         <label className="editor-label">Background Checks</label>
                                         <div className="jb-bg-check-grid">
@@ -2713,6 +2593,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     </div>
                                 </div>
                             </div>
+
                             <div className="jb-modal-footer">
                                 <button type="button" className="jb-action-btn secondary" onClick={() => setActiveModal(null)}>
                                     Cancel
@@ -2905,6 +2786,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 </div>
                                 <button type="button" className="close-button" onClick={() => setActiveModal(null)}>×</button>
                             </div>
+
                             <div className="modal-body jb-modal-body">
                                 {analyzedJobsCount === 0 ? (
                                     <div className="jb-briefing-card">
@@ -3018,6 +2900,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     </>
                                 )}
                             </div>
+
                             <div className="jb-modal-footer">
                                 <button type="button" className="jb-action-btn secondary" disabled={isBatchAnalyzing} onClick={() => void handleAnalyzeAllJobs()}>
                                     {isBatchAnalyzing ? '⏳ Re-Analyzing...' : '⚡ Re-Analyze All Jobs'}
@@ -3042,6 +2925,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 </div>
                                 <button type="button" className="close-button" onClick={() => setActiveModal(null)}>×</button>
                             </div>
+
                             <div className="modal-body jb-modal-body">
                                 <span className="jb-section-title">1. Select Mock Interview Mode</span>
                                 <div className="jb-mock-modes-grid">
@@ -3117,6 +3001,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     </div>
                                 </div>
                             </div>
+
                             <div className="jb-modal-footer">
                                 <button
                                     type="button"
@@ -3145,7 +3030,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             <div className="modal-body jb-modal-body">
                                 <div className="jb-recruiter-list">
                                     {recruiters.map(r => (
-
                                         <button
                                             key={r.key}
                                             type="button"

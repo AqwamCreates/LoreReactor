@@ -5,6 +5,7 @@ import type {
     InteractionData, HistoryMessage, ChatMessage, Character, Profile, messageType,
     ActiveToolActions, BaseMessage, InteractionMessage, Inventory,
     NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage,
+    ApplicationProgrammingInterfaceMessage, ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterface,
     characterSuppressionType, wakeReason
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
@@ -82,11 +83,6 @@ export function resolveInitialCurrentTools(
     return resolved;
 }
 
-/**
- * Finds the latest message for `character` matching the `(character.id, timelineId)` dual-gate.
- * When `timelineId` is omitted, defaults to the character's highest `timelineId` in the session
- * (so protagonists always control their highest `timelineId` instance).
- */
 export function findLatestMessage(
     interactionData: InteractionData,
     character: Character,
@@ -131,12 +127,6 @@ export interface CharacterTimelineInstance {
     isProtagonistInstance: boolean;
 }
 
-/**
- * Scans the messages in `interactionData` to discover all active `(character, timelineId)` instances.
- * - Protagonists take the highest `timelineId` (`isProtagonistInstance: true`), while any lower `timelineId`
- *   for that protagonist (their past self) is handed over to the AI (`isProtagonistInstance: false`).
- * - Excludes any `(character, timelineId)` whose latest message has `isPresent === false` (mid-future_time_travel).
- */
 export function getCharacterTimelineInstances(
     interactionData: InteractionData
 ): CharacterTimelineInstance[] {
@@ -154,7 +144,6 @@ export function getCharacterTimelineInstances(
                 msgs.some(m => m.character.id === p.id && normalizeTimelineId(m.timelineId) === tId)
             );
             if (hasAnyMessage && !findLatestMessage(interactionData, p, undefined, tId)) {
-                // This (character, timelineId) instance has departed into the future (`isPresent: false`)
                 continue;
             }
 
@@ -315,7 +304,6 @@ export async function branchMessage(interactionData: InteractionData, messageId:
     const target = getMessageById(interactionData, messageId);
     if (!target) throw new Error("Message not found");
 
-    // Register parent in memory so time-travelers can immediately read their pre-branch future messages
     registerParentInteractionData(interactionData);
 
     const locationId = target.locationId;
@@ -470,7 +458,6 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
         { inclusive: true, timestampOverride: now },
     );
 
-    // Scenes are filed by message id, so they move to the new ids with their messages.
     const clonedScenes: InteractionData['scenes'] = {};
     for (const [endMessageId, scene] of Object.entries(interactionData.scenes || {})) {
         const newEndId = idMapping[endMessageId];
@@ -527,6 +514,9 @@ export function getMessageById(interactionData: InteractionData, messageId: stri
 export interface CreateMessageOptions {
     messageType?: messageType;
     text?: string;
+    query?: string;
+    applicationProgrammingInterfaceOrganization?: ApplicationProgrammingInterfaceOrganization;
+    applicationProgrammingInterface?: ApplicationProgrammingInterface;
     frontCameraImage?: string;
     targetCharacterIds?: string[];
     toolExecutionResults?: ToolExecutionResult[];
@@ -558,6 +548,12 @@ export interface CreateMessageOptions {
 
 function inferMessageType(options?: CreateMessageOptions): messageType {
     if (options?.messageType) return options.messageType;
+    if (
+        options?.applicationProgrammingInterfaceOrganization &&
+        options?.applicationProgrammingInterface
+    ) {
+        return 'applicationProgrammingInterface';
+    }
     if (options?.targetCharacterIds && options.targetCharacterIds.length > 0) return 'whisper';
     if (options?.text === undefined) return 'interaction';
     if (isToolMessageText(options.text)) return 'tool';
@@ -570,7 +566,6 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ? options.previousMessage
         : (interactionData ? findLatestMessage(interactionData, character, undefined, options?.timelineId)?.message : undefined);
 
-    // Strictly omit timelineId (keep undefined) unless > 0 so base-timeline messages never store timelineId: 0
     const rawTimelineId = options?.timelineId !== undefined ? options.timelineId : prev?.timelineId;
     const timelineId = normalizeTimelineId(rawTimelineId);
 
@@ -603,7 +598,6 @@ export function createMessage(character: Character, options?: CreateMessageOptio
             ? options.characterAppearance
             : prev?.characterAppearance;
 
-    // ─── MIND CONTROL INHERITANCE (Fall back to character setup only when no prior message exists) ───
     const mindControlPrompts =
         options !== undefined && 'mindControlPrompts' in options
             ? cloneMindControlPrompts(options.mindControlPrompts)
@@ -611,7 +605,6 @@ export function createMessage(character: Character, options?: CreateMessageOptio
                 ? cloneMindControlPrompts(prev.mindControlPrompts)
                 : cloneMindControlPrompts(character.mindControlPrompts));
 
-    // ─── STRICT SUPPRESSION INHERITANCE (Fall back to character setup only when no prior message exists) ───
     const characterSuppressions =
         options !== undefined && 'characterSuppressions' in options
             ? cloneCharacterSuppressions(options.characterSuppressions)
@@ -710,6 +703,18 @@ export function createMessage(character: Character, options?: CreateMessageOptio
             } as ToolMessage;
         case 'narration':
             return { ...baseMessage, messageType: 'narration', text } as NarrationMessage;
+        case 'applicationProgrammingInterface':
+            return {
+                ...baseMessage,
+                id: `api-${now}-${uuidv4().slice(0, 8)}`,
+                messageType: 'applicationProgrammingInterface',
+                applicationProgrammingInterfaceOrganization:
+                    options?.applicationProgrammingInterfaceOrganization ?? 'Open-Meteo',
+                applicationProgrammingInterface:
+                    options?.applicationProgrammingInterface ?? 'Weather Forecast',
+                query: options?.query ?? '',
+                ...(options?.text !== undefined ? { text: options.text } : {}),
+            } as ApplicationProgrammingInterfaceMessage;
         default:
             return {
                 ...baseMessage,

@@ -1,6 +1,7 @@
 // src/frontend_src/utilities/interactionDataLogic.ts
 
 import type {
+    ApplicationProgrammingInterfaceMessage,
     Character,
     InteractionData,
     HistoryMessage,
@@ -311,5 +312,51 @@ export function updatePartialMessageInInteractionData(
             [locationId]: updatedLocMessages,
         },
         lastUpdatedTimestamp: Date.now(),
+    };
+}
+
+export function resolveApplicationProgrammingInterfaceMessageInInteractionData(
+    interactionData: InteractionData,
+    messageId: string,
+    resolvedText: string,
+    sanitizedQuery?: string,
+): { updatedData: InteractionData; updatedMessage: ApplicationProgrammingInterfaceMessage | null } {
+    const target = getMessageById(interactionData, messageId);
+    if (!target || target.message.messageType !== 'applicationProgrammingInterface') {
+        return { updatedData: interactionData, updatedMessage: null };
+    }
+
+    const { message, locationId } = target;
+    const locMessages = interactionData.interactionHistories[locationId];
+    if (!locMessages) {
+        return { updatedData: interactionData, updatedMessage: null };
+    }
+
+    const index = locMessages.findIndex((m: HistoryMessage) => m.id === message.id);
+    if (index === -1) {
+        return { updatedData: interactionData, updatedMessage: null };
+    }
+
+    const now = Date.now();
+    const updatedMsg: ApplicationProgrammingInterfaceMessage = {
+        ...(message as ApplicationProgrammingInterfaceMessage),
+        text: resolvedText,
+        ...(sanitizedQuery !== undefined ? { query: sanitizedQuery } : {}),
+        lastUpdatedTimestamp: now,
+    };
+
+    const updatedLocMessages = [...locMessages];
+    updatedLocMessages[index] = updatedMsg;
+
+    return {
+        updatedData: {
+            ...interactionData,
+            interactionHistories: {
+                ...interactionData.interactionHistories,
+                [locationId]: updatedLocMessages,
+            },
+            lastUpdatedTimestamp: now,
+        },
+        updatedMessage: updatedMsg,
     };
 }

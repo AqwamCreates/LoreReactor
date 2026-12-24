@@ -15,6 +15,7 @@ import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine'
 import { getImageGenerationModelEngine } from '../services/ImageGenerationModelEngine';
 import { getVideoGenerationModelEngine } from '../services/VideoGenerationModelEngine';
 import { getDecisionModelEngine } from '../services/DecisionModelEngine';
+import { getApplicationProgrammingInterfaceEngine } from '../services/ApplicationProgrammingInterfaceEngine';
 import { getLanguageModelStrategyEngine } from '../services/LanguageModelStrategyEngine';
 import { getImageGenerationModelStrategyEngine } from '../services/ImageGenerationModelStrategyEngine';
 import { getVideoGenerationModelStrategyEngine } from '../services/VideoGenerationModelStrategyEngine';
@@ -63,6 +64,7 @@ export function useChatSession(options: UseChatSessionOptions) {
     const imgEngine = getImageGenerationModelEngine();
     const vidEngine = getVideoGenerationModelEngine();
     const dmEngine = getDecisionModelEngine();
+    const apiEngine = getApplicationProgrammingInterfaceEngine();
 
     // ─── 0. Runtime Tool Permission Request State & Promise Bridge ───
     const [pendingToolPermissionRequest, setPendingToolPermissionRequest] = useState<PendingToolPermissionRequest | null>(null);
@@ -112,8 +114,8 @@ export function useChatSession(options: UseChatSessionOptions) {
     // ─── 2. Multiplayer Events ───
     useEffect(() => {
         if (options.isMultiplayerClient) return;
-        const unsubscribe = MultiplayerEvents.on('peerMessageReceived', () => { 
-            chatSessionCoordinator.triggerHostResponse(); 
+        const unsubscribe = MultiplayerEvents.on('peerMessageReceived', () => {
+            chatSessionCoordinator.triggerHostResponse();
         });
         return unsubscribe;
     }, [options.isMultiplayerClient]);
@@ -127,6 +129,9 @@ export function useChatSession(options: UseChatSessionOptions) {
     const selectedImageGenerationModel = useChatStore(s => s.selectedImageGenerationModel);
     const selectedVideoGenerationModel = useChatStore(s => (s as any).selectedVideoGenerationModel ?? null);
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
+    const selectedApplicationProgrammingInterfaceKeyContainer = useChatStore(
+        s => s.selectedApplicationProgrammingInterfaceKeyContainer,
+    );
 
     const setModelUsageData = useChatStore(s => s.setModelUsageData);
     const updateRunningLanguageModels = useChatStore(s => s.updateRunningLanguageModels);
@@ -470,6 +475,9 @@ export function useChatSession(options: UseChatSessionOptions) {
     const selectedImageGenerationModelId = useChatStore(s => s.selectedImageGenerationModelId);
     const selectedVideoGenerationModelId = useChatStore(s => (s as any).selectedVideoGenerationModelId ?? null);
     const selectedDecisionModelId = useChatStore(s => (s as any).selectedDecisionModelId ?? null);
+    const selectedApplicationProgrammingInterfaceKeyContainerId = useChatStore(
+        s => s.selectedApplicationProgrammingInterfaceKeyContainerId,
+    );
 
     const selectedLanguageModelStrategyId = useChatStore(s => s.selectedLanguageModelStrategyId);
     const selectedTextToSpeechModelStrategyId = useChatStore(s => (s as any).selectedTextToSpeechModelStrategyId ?? null);
@@ -514,8 +522,13 @@ export function useChatSession(options: UseChatSessionOptions) {
         dmEngine.setContext(selectedDecisionModel);
     }, [selectedDecisionModel, runningDecisionModels, dmEngine]);
 
+    // Application Programming Interface Key Container Context Syncing
+    useEffect(() => {
+        apiEngine.setContext(selectedApplicationProgrammingInterfaceKeyContainer);
+    }, [selectedApplicationProgrammingInterfaceKeyContainer, apiEngine]);
+
     const loadingLocations = useGenerationStore(s => s.loadingLocations);
-    
+
     // Derive location-aware loading state
     const isLoading = useMemo(() => {
         if (!interactionData || !localProtagonist) return false;
@@ -558,6 +571,9 @@ export function useChatSession(options: UseChatSessionOptions) {
     const setSelectedGlobalImageGenerationModel = useChatStore(s => s.setSelectedImageGenerationModel);
     const setSelectedGlobalVideoGenerationModel = useChatStore(s => (s as any).setSelectedVideoGenerationModel);
     const setSelectedGlobalDecisionModel = useChatStore(s => (s as any).setSelectedDecisionModel);
+    const setSelectedApplicationProgrammingInterfaceKeyContainer = useChatStore(
+        s => s.setSelectedApplicationProgrammingInterfaceKeyContainer,
+    );
 
     const isAtBottomRef = useRef(true);
     const ui = useChatUI(interactionData, isAtBottomRef, allCharacters);
@@ -587,6 +603,7 @@ export function useChatSession(options: UseChatSessionOptions) {
         selectedImageGenerationModel,
         selectedVideoGenerationModel,
         selectedDecisionModel,
+        selectedApplicationProgrammingInterfaceKeyContainer,
 
         runningLanguageModels,
         runningTextToSpeechModels,
@@ -603,6 +620,7 @@ export function useChatSession(options: UseChatSessionOptions) {
         selectedImageGenerationModelId,
         selectedVideoGenerationModelId,
         selectedDecisionModelId,
+        selectedApplicationProgrammingInterfaceKeyContainerId,
 
         selectedLanguageModelStrategyId,
         selectedTextToSpeechModelStrategyId,
@@ -612,7 +630,7 @@ export function useChatSession(options: UseChatSessionOptions) {
         selectedDecisionModelStrategyId,
 
         isLoading, currentCharacterExpression, streamingCharacter,
-        
+
         setInteractionData, setSelectedCharacter,
         setActiveLanguageModelStrategy,
         setActiveTextToSpeechModelStrategy,
@@ -627,6 +645,7 @@ export function useChatSession(options: UseChatSessionOptions) {
         setSelectedGlobalImageGenerationModel,
         setSelectedGlobalVideoGenerationModel,
         setSelectedGlobalDecisionModel,
+        setSelectedApplicationProgrammingInterfaceKeyContainer,
 
         updateRunningLanguageModels,
         updateRunningTextToSpeechModels,
@@ -642,6 +661,15 @@ export function useChatSession(options: UseChatSessionOptions) {
 
         sendMessage: (text: string, files?: File[], frontCameraImageBase64?: string) => chatSessionCoordinator.sendMessage(text, files, frontCameraImageBase64),
         sendActionAndGetResponse: (text: string, targetChar: Character) => chatSessionCoordinator.sendDirectedAction(text, targetChar, localProtagonist!),
+        executeApplicationProgrammingInterface: (
+            params: Parameters<typeof chatSessionCoordinator.executeApplicationProgrammingInterface>[0],
+        ) => chatSessionCoordinator.executeApplicationProgrammingInterface(params),
+        dispatchApiBriefingAndPrompt: (
+            params: Parameters<typeof chatSessionCoordinator.dispatchApiBriefingAndPrompt>[0],
+        ) => chatSessionCoordinator.dispatchApiBriefingAndPrompt(params),
+        scoutJobsForSession: (
+            params?: Parameters<typeof chatSessionCoordinator.scoutJobsForSession>[0],
+        ) => chatSessionCoordinator.scoutJobsForSession(params),
         stopGeneration: () => chatSessionCoordinator.stopGeneration(),
         skipThinking: () => chatSessionCoordinator.skipThinking(),
         resumeGeneration: (id: string) => chatSessionCoordinator.resumeGeneration(id),
