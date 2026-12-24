@@ -653,7 +653,7 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
 	* Google's Gemini Flash Lite (High Reasoning): Surprisingly decent if I were to purposely pair it with Hydrogen / Flash as part of initial exploration or last mile polish.
 
- 	* Alibaba's Qwen 3.7 Max and Qwen 3.8 Max (Thinking): For early-stage coding tasks during the initial days of the development. Tend to be rigid and frustrate me a lot.
+ 	* Alibaba's Qwen 3.7 Max and Qwen 3.8 Max (Thinking): For early-stage coding tasks during the initial days of the development. Tend to be rigid and frustrate me a lot. Also, the more the context window is used, the more likely the output going to have broken codes.
  
   	* DeepSeek Flash: A model that I rarely use and is a nightmare to use due to introducing things that is unrelated to my requests quite often.
 
