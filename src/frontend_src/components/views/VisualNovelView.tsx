@@ -44,6 +44,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         displayNameCache,
         messageEndRef,
         editTextAreaRef,
+        onStopGeneration,
         onSaveEdit,
         onResumeGeneration,
         onRegenerateFromMessage,
@@ -61,6 +62,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const selectedDecisionModel = useChatStore(s => (s as any).selectedDecisionModel ?? null);
     const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
     const isLoading = useGenerationStore(s => s.isLoading);
+    const isTurnActive = useGenerationStore(s => s.isTurnActive);
+    const isBusy = isLoading || isTurnActive;
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
     const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
     const editingId = useUIStore(s => s.editingId);
@@ -75,7 +78,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
     const cloneChat = useChatStore(s => s.cloneChat);
-    const stopGeneration = useGenerationStore(s => s.stopGeneration);
 
     const localProtagonistId = useMemo(() => {
         if (!rawLocalProtagonistId) return null;
@@ -98,7 +100,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
     const onBranch = branchChat;
     const onClone = cloneChat;
     const onDelete = deleteMessage;
-    const onStopGeneration = stopGeneration;
 
     const [rawDraft, setRawDraft] = useState('');
     const [conversions, setConversions] = useState<CategoryConversion[]>([]);
@@ -633,7 +634,7 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                 </>
                             ) : (
                                 <>
-                                    {isLoading && !isAmbientSpeaker && viewIndex === null && (
+                                    {isBusy && !isAmbientSpeaker && viewIndex === null && (
                                         <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={onStopGeneration} title="Stop Generation">⏹</button>
                                     )}
                                     {displayedMessage && (
@@ -646,7 +647,16 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                             )}
 
                                             {!isAmbientSpeaker && (
-                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => onResumeGeneration(displayedMessage.id)} title="Continue Generation">▶</button>
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn"
+                                                    onClick={() => onResumeGeneration(displayedMessage.id)}
+                                                    disabled={isBusy}
+                                                    style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                                    title="Continue Generation"
+                                                >
+                                                    ▶
+                                                </button>
                                             )}
 
                                             {!isAmbientSpeaker && (
@@ -654,6 +664,8 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                                     type="button"
                                                     className="visual-novel-toolbar-btn"
                                                     onClick={() => handleRegenerateFromMessageWithRollback(displayedMessage.id, interactionData?.protagonistIds || [])}
+                                                    disabled={isBusy}
+                                                    style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
                                                     title="Regenerate"
                                                 >
                                                     ↻
@@ -664,15 +676,33 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                                 type="button"
                                                 className="visual-novel-toolbar-btn"
                                                 onClick={() => onStartEditing(displayedMessage.id, displayedMessage.text)}
-                                                disabled={isLoading}
-                                                title={isLoading ? 'Generation in progress...' : 'Edit Message'}
-                                                style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                                disabled={isBusy}
+                                                title={isBusy ? 'Generation in progress...' : 'Edit Message'}
+                                                style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
                                             >
                                                 ✎
                                             </button>
 
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => handleBranchWithRollback(displayedMessage.id)} title="Branch Timeline">🌿</button>
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onClone(displayedMessage.id)} title="Clone Chat">⑂</button>
+                                            <button
+                                                type="button"
+                                                className="visual-novel-toolbar-btn"
+                                                onClick={() => handleBranchWithRollback(displayedMessage.id)}
+                                                disabled={isBusy}
+                                                style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                                title="Branch Timeline"
+                                            >
+                                                🌿
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="visual-novel-toolbar-btn"
+                                                onClick={() => onClone(displayedMessage.id)}
+                                                disabled={isBusy}
+                                                style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                                title="Clone Chat"
+                                            >
+                                                ⑂
+                                            </button>
 
                                             {canDelete && (
                                                 <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={() => onDelete(displayedMessage.id)} title="Delete Message">🗑</button>
