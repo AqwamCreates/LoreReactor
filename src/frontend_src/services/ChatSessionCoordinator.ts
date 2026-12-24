@@ -220,6 +220,7 @@ class ChatSessionCoordinator {
     private currentLockEpoch = 0;
     private abortController: AbortController | null = null;
     private voiceTracker: StreamingVoiceTracker | null = null;
+    private backgroundVoiceTracker: StreamingVoiceTracker | null = null;
     private wasStopped = false;
     private isSkippingThinking = false;
     private pendingSkipText: string | null = null;
@@ -273,6 +274,7 @@ class ChatSessionCoordinator {
             },
             onDuckChange: (ducked, duckGainRatio) => {
                 this.voiceTracker?.setDucking(ducked, duckGainRatio);
+                this.backgroundVoiceTracker?.setDucking(ducked, duckGainRatio);
             },
             onHazardRoll: (params) => this.evaluateVoiceInterruptionHazard(params),
         });
@@ -854,6 +856,10 @@ class ChatSessionCoordinator {
             this.voiceTracker.stopImmediate();
             this.voiceTracker = null;
         }
+        if (this.backgroundVoiceTracker) {
+            this.backgroundVoiceTracker.stopImmediate();
+            this.backgroundVoiceTracker = null;
+        }
         this.abortAuxiliaryModelEngines();
 
         const state = useChatStore.getState();
@@ -889,6 +895,7 @@ class ChatSessionCoordinator {
             loadingLocations: Object.keys(currentLoading).length > 0 ? currentLoading : {},
             isTurnActive: false,
             isLoading: false,
+            isNarrating: false,
         });
 
         this.currentLockEpoch++;
@@ -2006,6 +2013,7 @@ class ChatSessionCoordinator {
         let lastShadowSampleText = '';
         let lastSpeculatedTriggerText = '';
         const shadowMarkovSamples: { prefix: string; predictions: string[] }[] = [];
+        let handedOffVoiceTrackerToContinue = false;
 
         try {
             if (profile?.enableCharacterExpression) {
@@ -2036,7 +2044,11 @@ class ChatSessionCoordinator {
                 character.id, activeData.id
             );
 
-            if (this.voiceTracker && narratorBehaviour !== 'continue') {
+            if (narratorBehaviour !== 'continue' && this.backgroundVoiceTracker) {
+                this.backgroundVoiceTracker.stopImmediate();
+                this.backgroundVoiceTracker = null;
+            }
+            if (this.voiceTracker) {
                 this.voiceTracker.stopImmediate();
                 this.voiceTracker = null;
             }
@@ -2432,8 +2444,26 @@ class ChatSessionCoordinator {
                 if (this.voiceTracker && !isSuperseded()) {
                     if (narratorBehaviour === 'wait' || narratorBehaviour === 'interrupt') {
                         await this.voiceTracker.waitForPlaybackCompletion().catch(() => {});
+                        this.voiceTracker.stopImmediate();
+                        this.voiceTracker = null;
                     } else {
-                        void this.voiceTracker.flushAndStop().catch(() => {});
+                        if (this.backgroundVoiceTracker && this.backgroundVoiceTracker !== this.voiceTracker) {
+                            this.backgroundVoiceTracker.stopImmediate();
+                        }
+                        const trackerToFlush = this.voiceTracker;
+                        this.backgroundVoiceTracker = trackerToFlush;
+                        this.voiceTracker = null;
+                        handedOffVoiceTrackerToContinue = true;
+                        void trackerToFlush
+                            .flushAndStop()
+                            .catch(() => {
+                                trackerToFlush.stopImmediate();
+                            })
+                            .finally(() => {
+                                if (this.backgroundVoiceTracker === trackerToFlush) {
+                                    this.backgroundVoiceTracker = null;
+                                }
+                            });
                     }
                 }
 
@@ -2500,6 +2530,10 @@ class ChatSessionCoordinator {
             }
         } finally {
             activeExternalAbortCleanup?.();
+            if (!handedOffVoiceTrackerToContinue && this.voiceTracker) {
+                this.voiceTracker.stopImmediate();
+                this.voiceTracker = null;
+            }
             if (this.currentLockEpoch === ownerEpoch) {
                 this.activeMessageId = null;
                 const currentLoading = { ...(useGenerationStore.getState().loadingLocations || {}) };
@@ -3257,6 +3291,10 @@ class ChatSessionCoordinator {
             this.voiceTracker.stopImmediate();
             this.voiceTracker = null;
         }
+        if (this.backgroundVoiceTracker) {
+            this.backgroundVoiceTracker.stopImmediate();
+            this.backgroundVoiceTracker = null;
+        }
         this.abortAuxiliaryModelEngines();
 
         const state = useChatStore.getState();
@@ -3318,6 +3356,7 @@ class ChatSessionCoordinator {
             loadingLocations: Object.keys(currentLoading).length > 0 ? currentLoading : {},
             isTurnActive: false,
             isLoading: false,
+            isNarrating: false,
             streamingText: '',
             streamingCharacter: null,
             streamingMessageId: null
@@ -4213,6 +4252,7 @@ class ChatSessionCoordinator {
         return {
             campaign: nextCampaign,
             fetchedJobs,
+
             newJobs: dedupedNew,
             usedProviders,
             warnings,
