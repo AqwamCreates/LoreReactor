@@ -20,6 +20,7 @@ export interface ViewModeProps {
     focusedMessageId: string | null;
     setFocusedMessageId: (id: string | null) => void;
     onAvatarClick: (e: React.MouseEvent, id: string, character: Character, timelineId?: number) => void;
+    onStopGeneration: () => void;
     onResumeGeneration: (id: string) => void;
     onRegenerateFromMessage: (id: string, protagonistIds: string[]) => void;
     onRegenerateFromEdit: () => void;

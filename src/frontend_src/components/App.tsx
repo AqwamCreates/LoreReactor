@@ -17,7 +17,7 @@ import {
 import { isLocationLocked } from '../utilities/securityLogic';
 import { assignInitialTransportsIfNeeded } from '../utilities/transportLogic';
 import { useDisplayNameCache } from '../utilities/immersionLogic';
-import { getCharacterStarterMessage, getEffectiveUseFrontCameraImage } from '../utilities/characterLogic';
+import { getCharacterStarterMessage } from '../utilities/characterLogic';
 import { sentimentAnalysisEngine } from '../services/SentimentAnalysisEngine';
 import { embeddingEngine } from '../services/EmbeddingEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
@@ -27,6 +27,7 @@ import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from 
 import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
+
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     InteractionData, RawInteractionData,
@@ -34,6 +35,7 @@ import type {
     Account, MultiplayerData, ChatMessage, WhisperMessage,
     HistoryMessage, cloudBackend, TextMessage, viewMode, entityType, tool
 } from '../types';
+
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -128,10 +130,12 @@ function formatRemainingPermissionTime(expirationTimestamp: number | undefined, 
     const remainingMs = Math.max(0, expirationTimestamp - now);
     const totalSeconds = Math.ceil(remainingMs / 1000);
     if (totalSeconds <= 0) return 'Expired';
+
     const days = Math.floor(totalSeconds / 86400);
     const hours = Math.floor((totalSeconds % 86400) / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
+
     const parts: string[] = [];
     if (days > 0) parts.push(`${days} ${days === 1 ? 'day' : 'days'}`);
     if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
@@ -147,12 +151,14 @@ function deriveCurrentProtagonistId(
 ): string | null {
     if (!interactionData?.protagonistIds?.length) return null;
     if (!multiplayerData || !currentAccountId) return interactionData.protagonistIds[0] ?? null;
+
     const activeCharId = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
     if (activeCharId) {
         const isProtagonist = interactionData.protagonistIds.includes(activeCharId);
         const isParticipant = interactionData.participants?.some((p: Character) => p.id === activeCharId);
         if (isProtagonist || isParticipant) return activeCharId;
     }
+
     return interactionData.protagonistIds[0] ?? null;
 }
 
@@ -270,7 +276,6 @@ function App() {
     const memories = useMemoryManager();
     const actions = useActionManager(addToast);
     const toolPermissions = useToolPermissionManager();
-
     const activeExtensions = useActiveExtensions(extensions.extensions);
 
     const allLanguageModels = languageModels.languageModels;
@@ -327,8 +332,10 @@ function App() {
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
+
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
+
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
@@ -421,6 +428,7 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
+
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -735,12 +743,14 @@ function App() {
             expirationTimestamp?: number;
         }> = [];
         const participantIds = new Set((interactionData.participants || []).map(p => p.id));
+
         for (const [charId, charTools] of Object.entries(toolPermissions.toolPermissions || {})) {
             if (!charTools || !participantIds.has(charId)) continue;
             const charObj =
                 interactionData.participants.find(p => p.id === charId) ||
                 characters.characters.find(c => c.id === charId);
             const charName = charObj?.name || charId;
+
             for (const [toolKey, info] of Object.entries(charTools)) {
                 const t = toolKey as tool;
                 if (!TAKEOVER_TOOLS.has(t) || !info || info.isBlacklisted) continue;
@@ -941,6 +951,7 @@ function App() {
     const [isCursorIdle, setIsCursorIdle] = useState(false);
     const touchIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cursorIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
     const manuallyStoppedAutoRef = useRef(false);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1066,11 +1077,15 @@ function App() {
     // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
+
         resetCursorIdleTimer(false);
+
         const touch = e.touches[0];
         if (!touch) return;
+
         const y = touch.clientY;
         const vh = window.innerHeight;
+
         // Wake Header/Dock on mobile if user taps top 80px or bottom 140px
         if (y <= 80 || y >= vh - 140) {
             setIsTouchAwake(true);
@@ -1136,6 +1151,7 @@ function App() {
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
+
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -1169,6 +1185,7 @@ function App() {
 
     const committedMessages = useMemo(() => {
         let base = safeMessages.filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper');
+
         if (localProtagonist) {
             base = base.filter((msg) => {
                 if (msg.messageType === 'whisper') {
@@ -1192,7 +1209,6 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -1269,7 +1285,6 @@ function App() {
     }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
 
     const ensureChatsLoaded = interactionDatas.load;
-
     useEffect(() => {
         if (!isInitializing && activeChatRestored) {
             ensureChatsLoaded();
@@ -1287,41 +1302,35 @@ function App() {
         requestAnimationFrame(() => { if (fileInputRef.current) fileInputRef.current.value = ''; });
     };
 
-    const handleInstantSendFiles = useCallback(async (files: File[]) => {
+    const handleInstantSendFiles = useCallback((files: File[]) => {
         if (!files.length) return;
         setFocusedMessageId(null);
-        let frontCam: string | undefined;
-        if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
-            const img = await frontCameraEngine.captureImage();
-            if (img) frontCam = img;
-        }
-        sendMessage('', files, frontCam);
+        void sendMessage('', files);
         requestAnimationFrame(() => {
             scrollToBottom(true);
         });
-    }, [currentCharacter, interactionData?.profile, sendMessage, scrollToBottom]);
+    }, [sendMessage, scrollToBottom]);
 
-    const handleSend = useCallback(async (overrideText?: string) => {
+    const handleSend = useCallback((overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
-        if (!textToSend && !pendingFiles.length) return;
+        const filesToSend = pendingFiles;
+        if (!textToSend && !filesToSend.length) return;
         setFocusedMessageId(null);
-        let frontCam: string | undefined;
-        if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
-            const img = await frontCameraEngine.captureImage();
-            if (img) frontCam = img;
-        }
-        sendMessage(textToSend, pendingFiles, frontCam);
+
         if (overrideText === undefined) {
             setInputText('');
             if (textareaRef.current) textareaRef.current.style.height = 'auto';
         }
-        setPendingFiles([]);
+        if (filesToSend.length > 0) {
+            setPendingFiles([]);
+        }
+        void sendMessage(textToSend, filesToSend);
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 scrollToBottom(true);
             });
         });
-    }, [inputText, pendingFiles, sendMessage, interactionData, currentCharacter, scrollToBottom]);
+    }, [inputText, pendingFiles, sendMessage, scrollToBottom]);
 
     const handleSendRef = useRef(handleSend);
     useEffect(() => {
@@ -1366,14 +1375,17 @@ function App() {
         const currentViewMode = useChatStore.getState().viewMode;
         const allowAuto = currentViewMode === 'video chat' || Boolean(profile?.enableAutoSpeechDetection);
         if (!allowAuto) return false;
+
         if (useChatStore.getState().activeSpeechToTextModelStrategy) {
             await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
         }
+
         const actThreshold = profile?.speechVolumeActivationThreshold ?? 15;
         const silThreshold = profile?.speechSilenceVolumeActivationThreshold ?? 8;
         const silenceMs = profile?.speechSilenceThresholdMs ?? 1500;
         const vadProbThreshold = profile?.voiceActivityProbabilityThreshold ?? 0.6;
         const vadDevice = profile?.voiceActivityDetectionDeviceType ?? 'auto';
+
         return getSpeechToTextModelEngine().startAutoListening(
             (partialText: string) => {
                 if (useChatStore.getState().viewMode !== 'video chat') {
@@ -1400,6 +1412,7 @@ function App() {
 
     useEffect(() => {
         if (isInitializing || !activeChatRestored) return;
+
         const profile = interactionData?.profile;
         const stt = getSpeechToTextModelEngine();
         const hasSttConfigured = Boolean(
@@ -1408,6 +1421,7 @@ function App() {
             speechToTextModels.selectedSpeechToTextModelId ||
             selectedSpeechToTextModelStrategyId
         );
+
         if (isAutoSpeechEnabled && (isVideoChatMode || profile) && hasSttConfigured) {
             if (stt.getIsAutoListening()) {
                 stt.updateAutoOptions({
@@ -1419,6 +1433,7 @@ function App() {
                 });
                 return;
             }
+
             const canReplaceManualRecording = isVideoChatMode && !stt.getIsAutoListening() && stt.getStatus() === 'recording';
             if (!manuallyStoppedAutoRef.current && (stt.getStatus() === 'idle' || canReplaceManualRecording)) {
                 startAutoSpeech().then((started) => {
@@ -1444,11 +1459,13 @@ function App() {
     const handleToggleMic = useCallback(async () => {
         if (isMicLoading || isTranscribing) return;
         const stt = getSpeechToTextModelEngine();
+
         if (isListening) {
             manuallyStoppedAutoRef.current = true;
             stt.cancelRecording();
             return;
         }
+
         if (isRecording) {
             const wasAuto = stt.getIsAutoListening();
             if (wasAuto) {
@@ -1460,11 +1477,14 @@ function App() {
             }
             return;
         }
+
         if (useChatStore.getState().activeSpeechToTextModelStrategy) {
             await getSpeechToTextModelStrategyEngine().selectSpeechToTextModelForRequest();
         }
+
         const profile = interactionData?.profile;
         const isAuto = useChatStore.getState().viewMode === 'video chat' || (profile?.enableAutoSpeechDetection ?? false);
+
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();
@@ -1501,6 +1521,7 @@ function App() {
         const handleKeyDown = async (e: KeyboardEvent) => {
             if (e.key !== 'F11' || e.repeat) return;
             e.preventDefault();
+
             if (isRunningInTauri) {
                 try {
                     const win = getCurrentWindow();
@@ -1519,6 +1540,7 @@ function App() {
                 } catch {}
             }
         };
+
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isRunningInTauri]);
@@ -1586,6 +1608,7 @@ function App() {
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Sent first message as ${char.name}`, 'success');
+
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage({ ...msg, doNotRespond: true });
         }
@@ -1600,6 +1623,7 @@ function App() {
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Sent message as ${char.name}`, 'success');
+
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage(msg);
         }
@@ -1614,6 +1638,7 @@ function App() {
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Injected message as ${char.name}`, 'success');
+
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage({ ...msg, doNotRespond: true });
         }
@@ -1629,6 +1654,7 @@ function App() {
         const updated = addMessageToInteractionData(interactionData, msg);
         setInteractionData(updated);
         addToast(`Injected first message as ${char.name}`, 'success');
+
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage({ ...msg, doNotRespond: true });
         }
@@ -1660,8 +1686,10 @@ function App() {
 
     const handleLoadWorlds = useCallback(async (activeWorlds: World[]) => {
         if (!interactionData) return;
+
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
+
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1804,11 +1832,13 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
+
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
+
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
         if (!isAdjacent) {
@@ -1819,13 +1849,9 @@ function App() {
             }
             return;
         }
+
         modals.locationList.onClose();
-        let frontCam: string | undefined;
-        if (getEffectiveUseFrontCameraImage(localProtagonist, interactionData?.profile)) {
-            const img = await frontCameraEngine.captureImage();
-            if (img) frontCam = img;
-        }
-        await sendMessage(`/move location_id="${location.id}"`, undefined, frontCam);
+        await sendMessage(`/move location_id="${location.id}"`);
     }, [interactionData, localProtagonist, addToast, modals.locationList, sendMessage]);
 
     const baseViewProps: ViewModeProps = {
@@ -1843,6 +1869,7 @@ function App() {
         focusedMessageId,
         setFocusedMessageId,
         onAvatarClick: actionMenu.handleAvatarClick,
+        onStopGeneration: stopGeneration,
         onResumeGeneration: resumeGeneration,
         onRegenerateFromMessage: regenerateFromMessage,
         onRegenerateFromEdit: messageActions.handleRegenerateFromEdit,
@@ -1861,6 +1888,7 @@ function App() {
 
     const isTopManualHidden = activeViewDef.supportsManualChromeHide && isTopUiHidden;
     const isBottomManualHidden = activeViewDef.supportsManualChromeHide && isBottomUiHidden;
+
     const isHeaderAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockHeaderVisible && !isHeaderHovered;
     const isDockAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockDockVisible && !isDockHovered;
     const isCursorAutoHidden = activeViewDef.autoHideChromeOnIdle && isCursorIdle && isHeaderAutoHidden && isDockAutoHidden;
@@ -1883,9 +1911,11 @@ function App() {
         const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId)
             || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
             || null;
+
         let activeChar = companionChar;
         let isUser = false;
         let activeMsgId: string | null = null;
+
         if (isLoading && session.streamingCharacter) {
             activeChar = session.streamingCharacter;
             isUser = false;
@@ -1900,11 +1930,13 @@ function App() {
                 }
             }
         }
+
         const avatarChar = (isLoading && session.streamingCharacter && session.streamingCharacter.id !== protagonistId)
             ? session.streamingCharacter
             : (!isUser && activeChar && activeChar.id !== protagonistId)
             ? activeChar
             : companionChar;
+
         let avatarUrl: string | null = null;
         if (avatarChar && avatarChar.id !== protagonistId) {
             const cache = viewAssets.portraitUrlCache;
@@ -1922,7 +1954,9 @@ function App() {
                 }
             }
         }
+
         const entitiesSnapshot = useEntitiesStore.getState();
+
         return {
             avatarUrl,
             charName: activeChar?.name || companionChar?.name || 'Companion',
@@ -2045,9 +2079,10 @@ function App() {
             SELECT_DECISION_MODEL_STRATEGY: { activateStrategy: handleActivateDecisionModelStrategy, clearModelId: setGlobalDecisionModelId },
         };
 
-        const handleChannelMessage = async (e: MessageEvent) => {
+        const handleChannelMessage = (e: MessageEvent) => {
             const msgType = e.data?.type as string | undefined;
             if (!msgType) return;
+
             if (msgType === 'REQUEST_STATE') {
                 channel.postMessage({
                     type: 'STATE_UPDATE',
@@ -2061,12 +2096,7 @@ function App() {
                 const convertedFiles = Array.isArray(e.data.files)
                     ? e.data.files.map(dataUrlPayloadToFile).filter((f: File | null): f is File => f !== null)
                     : [];
-                let frontCam: string | undefined;
-                if (currentCharacter && getEffectiveUseFrontCameraImage(currentCharacter, interactionData?.profile)) {
-                    const img = await frontCameraEngine.captureImage();
-                    if (img) frontCam = img;
-                }
-                sendMessage(e.data.text, convertedFiles, frontCam);
+                void sendMessage(e.data.text, convertedFiles);
             } else if (msgType === 'INTERJECT_ACTION' && e.data?.label) {
                 const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
                 const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId)
@@ -2167,6 +2197,7 @@ function App() {
     return (
         <EntitiesProvider>
             {isInitializing && <LoadingScreen steps={loadSteps} isFadeOut={isFadeOut} />}
+
             <div
                 className={containerClass}
                 style={
@@ -2213,6 +2244,7 @@ function App() {
                                             </>
                                         )}
                                     </div>
+
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -2231,6 +2263,7 @@ function App() {
                                             <span>🔍</span>
                                             <span className="view-mode-label">History</span>
                                         </button>
+
                                         <ViewModeDropdown
                                             currentMode={viewMode}
                                             onSelectMode={handleChangeViewMode}
@@ -2238,6 +2271,7 @@ function App() {
                                             onToggle={toggleViewMode}
                                             onClose={closeHeaderPanel}
                                         />
+
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -2248,6 +2282,7 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
+
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2256,6 +2291,7 @@ function App() {
                                         >
                                             <span>⚙️</span>
                                         </button>
+
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2264,6 +2300,7 @@ function App() {
                                         >
                                             <span>🧩</span>
                                         </button>
+
                                         <ChatStatisticsBar
                                             numberOfMessages={interactionData?.numberOfMessages ?? safeMessages.length}
                                             maximumNumberOfTokens={maxContextLength}
@@ -2278,6 +2315,7 @@ function App() {
                                         />
                                     </div>
                                 </div>
+
                                 <ChatHistoryPanel
                                     displayNameCache={displayNameCache}
                                     containerRef={chatHistoryRef}
@@ -2292,6 +2330,7 @@ function App() {
                                 />
                             </div>
                         </header>
+
                         <ChatViewArea
                             viewMode={viewMode}
                             baseProps={baseViewProps}
@@ -2299,6 +2338,7 @@ function App() {
                             displayNameCache={displayNameCache}
                             isMultiplayerChat={isMultiplayerChat}
                         />
+
                         {isBottomManualHidden && (
                             <button
                                 type="button"
@@ -2309,6 +2349,7 @@ function App() {
                                 ▲
                             </button>
                         )}
+
                         {activeControlEntries.length > 0 && (
                             <div className="editor-section tool-permission-takeover-bar">
                                 {activeControlEntries.map((entry) => (
@@ -2342,7 +2383,9 @@ function App() {
                                 ))}
                             </div>
                         )}
+
                         <ContextBar viewMode={viewMode} />
+
                         <ChatInput
                             viewMode={viewMode}
                             inputText={inputText} setInputText={setInputText}
@@ -2368,6 +2411,7 @@ function App() {
                     </>
                 )}
             </div>
+
             <AppModals
                 isMultiplayerClient={mp.isMultiplayerClient}
                 onToggleParticipant={mpBroadcast.handleToggleParticipantAndBroadcast}
@@ -2419,6 +2463,7 @@ function App() {
                 onInjectFirstMessage={handleInjectFirst}
                 onImportComplete={handleImportComplete}
             />
+
             <ActionMenu
                 actionMenuTarget={actionMenu.actionMenuTarget} interactionDataExists={!!interactionData}
                 menuSearchQuery={actionMenu.menuSearchQuery} setMenuSearchQuery={actionMenu.setMenuSearchQuery}

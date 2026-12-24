@@ -527,16 +527,18 @@ export function useChatSession(options: UseChatSessionOptions) {
         apiEngine.setContext(selectedApplicationProgrammingInterfaceKeyContainer);
     }, [selectedApplicationProgrammingInterfaceKeyContainer, apiEngine]);
 
+    const isTurnActive = useGenerationStore(s => s.isTurnActive);
     const loadingLocations = useGenerationStore(s => s.loadingLocations);
 
-    // Derive location-aware loading state
+    // Derive immediate foreground turn + location-aware loading state
     const isLoading = useMemo(() => {
+        if (isTurnActive) return true;
         if (!interactionData || !localProtagonist) return false;
         const locId = getCurrentLocationId(interactionData, localProtagonist) || 'global';
         return Boolean(loadingLocations[locId]);
-    }, [loadingLocations, interactionData, localProtagonist]);
+    }, [isTurnActive, loadingLocations, interactionData, localProtagonist]);
 
-    const isNarrating = useGenerationStore((s: any) => Boolean(s.isNarrating));
+    const isNarrating = useGenerationStore(s => s.isNarrating);
 
     const isSessionModalOpen = Boolean(
         modals?.interactionDataList?.isOpen ||
@@ -659,7 +661,7 @@ export function useChatSession(options: UseChatSessionOptions) {
         resolvePendingToolPermission,
         cancelPendingToolPermission,
 
-        sendMessage: (text: string, files?: File[], frontCameraImageBase64?: string) => chatSessionCoordinator.sendMessage(text, files, frontCameraImageBase64),
+        sendMessage: (text: string, files?: File[]) => chatSessionCoordinator.sendMessage(text, files),
         sendActionAndGetResponse: (text: string, targetChar: Character) => chatSessionCoordinator.sendDirectedAction(text, targetChar, localProtagonist!),
         executeApplicationProgrammingInterface: (
             params: Parameters<typeof chatSessionCoordinator.executeApplicationProgrammingInterface>[0],

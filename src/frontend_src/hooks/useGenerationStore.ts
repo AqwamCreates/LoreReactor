@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import type { Character } from '../types';
 
 interface GenerationState {
+    isTurnActive: boolean;
     isLoading: boolean;
     isNarrating: boolean;
     streamingText: string;
@@ -11,8 +12,7 @@ interface GenerationState {
     streamingMessageId: string | null;
     currentCharacterExpression: string;
     loadingLocations: Record<string, boolean>;
-    abortController: AbortController | null;
-    
+
     latency: number;
     timeToFirstToken: number;
     numberOfCacheInvalidations: number;
@@ -24,16 +24,16 @@ interface GenerationState {
     setStreamingText: (text: string) => void;
     setStreamingCharacter: (character: Character | null) => void;
     setStreamingMessageId: (msgId: string | null) => void;
+    setIsTurnActive: (isTurnActive: boolean) => void;
     setIsLoading: (isLoading: boolean) => void;
     setIsNarrating: (isNarrating: boolean) => void;
     resetStreaming: () => void;
-    setAbortController: (ctrl: AbortController | null) => void;
-    stopGeneration: () => void;
     setSelectedCharacterExpression: (expr: string) => void;
     setStats: (newStats: any) => void;
 }
 
-export const useGenerationStore = create<GenerationState>()((set, get) => ({
+export const useGenerationStore = create<GenerationState>()((set) => ({
+    isTurnActive: false,
     isLoading: false,
     isNarrating: false,
     streamingText: '',
@@ -41,7 +41,6 @@ export const useGenerationStore = create<GenerationState>()((set, get) => ({
     streamingMessageId: null,
     currentCharacterExpression: 'neutral',
     loadingLocations: {},
-    abortController: null,
     latency: 0,
     timeToFirstToken: 0,
     numberOfCacheInvalidations: 0,
@@ -53,21 +52,22 @@ export const useGenerationStore = create<GenerationState>()((set, get) => ({
     setStreamingText: (text) => set({ streamingText: text }),
     setStreamingCharacter: (character) => set({ streamingCharacter: character }),
     setStreamingMessageId: (streamingMessageId) => set({ streamingMessageId }),
+    setIsTurnActive: (isTurnActive) => set({ isTurnActive }),
     setIsLoading: (isLoading) => set({ isLoading }),
     setIsNarrating: (isNarrating) => set({ isNarrating }),
-    
-    resetStreaming: () => set({ 
-        streamingText: '', 
-        streamingCharacter: null, 
-        streamingMessageId: null, 
-        isLoading: false, 
+
+    resetStreaming: () => set({
+        streamingText: '',
+        streamingCharacter: null,
+        streamingMessageId: null,
+        isTurnActive: false,
+        isLoading: false,
         isNarrating: false,
-        loadingLocations: {} 
+        loadingLocations: {},
     }),
-    
-    setAbortController: (ctrl) => set({ abortController: ctrl }),
+
     setSelectedCharacterExpression: (expr) => set({ currentCharacterExpression: expr }),
-    
+
     setStats: (newStats) => {
         set((prev) => {
             const current = {
@@ -91,20 +91,6 @@ export const useGenerationStore = create<GenerationState>()((set, get) => ({
             if (!hasChanged) return prev;
 
             return { ...prev, ...patch };
-        });
-    },
-
-    stopGeneration: () => {
-        const { abortController } = get();
-        if (abortController) abortController.abort();
-        set({ 
-            streamingText: '', 
-            streamingCharacter: null, 
-            streamingMessageId: null, 
-            isLoading: false, 
-            isNarrating: false, 
-            abortController: null,
-            loadingLocations: {}
         });
     },
 }));
