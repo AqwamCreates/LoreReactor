@@ -44,7 +44,6 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
         displayNameCache,
         messageEndRef,
         editTextAreaRef,
-        onStopGeneration,
         onSaveEdit,
         onResumeGeneration,
         onRegenerateFromMessage,
@@ -632,96 +631,89 @@ export const VisualNovelView = React.memo(function VisualNovelView(props: ViewMo
                                     )}
                                     <span className="toolbar-lock" style={{ fontSize: '0.75rem', opacity: 0.7 }}>🔒 Locked</span>
                                 </>
-                            ) : (
+                            ) : displayedMessage ? (
                                 <>
-                                    {isBusy && !isAmbientSpeaker && viewIndex === null && (
-                                        <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={onStopGeneration} title="Stop Generation">⏹</button>
+                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & bottom UI">▼</button>
+                                    <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedText || '')} title="Copy Text">📋</button>
+
+                                    {onPlayVoice && !isAmbientSpeaker && (
+                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.text, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
                                     )}
-                                    {displayedMessage && (
+
+                                    {!isAmbientSpeaker && (
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => onResumeGeneration(displayedMessage.id)}
+                                            disabled={isBusy}
+                                            style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                            title="Continue Generation"
+                                        >
+                                            ▶
+                                        </button>
+                                    )}
+
+                                    {!isAmbientSpeaker && (
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => handleRegenerateFromMessageWithRollback(displayedMessage.id, interactionData?.protagonistIds || [])}
+                                            disabled={isBusy}
+                                            style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                            title="Regenerate"
+                                        >
+                                            ↻
+                                        </button>
+                                    )}
+
+                                    <button
+                                        type="button"
+                                        className="visual-novel-toolbar-btn"
+                                        onClick={() => onStartEditing(displayedMessage.id, displayedMessage.text)}
+                                        disabled={isBusy}
+                                        title={isBusy ? 'Generation in progress...' : 'Edit Message'}
+                                        style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                    >
+                                        ✎
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        className="visual-novel-toolbar-btn"
+                                        onClick={() => handleBranchWithRollback(displayedMessage.id)}
+                                        disabled={isBusy}
+                                        style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                        title="Branch Timeline"
+                                    >
+                                        🌿
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="visual-novel-toolbar-btn"
+                                        onClick={() => onClone(displayedMessage.id)}
+                                        disabled={isBusy}
+                                        style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                        title="Clone Chat"
+                                    >
+                                        ⑂
+                                    </button>
+
+                                    {canDelete && (
+                                        <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={() => onDelete(displayedMessage.id)} title="Delete Message">🗑</button>
+                                    )}
+
+                                    {isMassDeletingThis ? (
                                         <>
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box & bottom UI">▼</button>
-                                            <button type="button" className="visual-novel-toolbar-btn" onClick={() => onCopyText(displayedText || '')} title="Copy Text">📋</button>
-
-                                            {onPlayVoice && !isAmbientSpeaker && (
-                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => onPlayVoice(displayedMessage.text, displayedMessage.character as Character)} title="Narrate with character voice">🔊</button>
-                                            )}
-
-                                            {!isAmbientSpeaker && (
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => onResumeGeneration(displayedMessage.id)}
-                                                    disabled={isBusy}
-                                                    style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                                    title="Continue Generation"
-                                                >
-                                                    ▶
-                                                </button>
-                                            )}
-
-                                            {!isAmbientSpeaker && (
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => handleRegenerateFromMessageWithRollback(displayedMessage.id, interactionData?.protagonistIds || [])}
-                                                    disabled={isBusy}
-                                                    style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                                    title="Regenerate"
-                                                >
-                                                    ↻
-                                                </button>
-                                            )}
-
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => onStartEditing(displayedMessage.id, displayedMessage.text)}
-                                                disabled={isBusy}
-                                                title={isBusy ? 'Generation in progress...' : 'Edit Message'}
-                                                style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                            >
-                                                ✎
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => handleBranchWithRollback(displayedMessage.id)}
-                                                disabled={isBusy}
-                                                style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                                title="Branch Timeline"
-                                            >
-                                                🌿
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="visual-novel-toolbar-btn"
-                                                onClick={() => onClone(displayedMessage.id)}
-                                                disabled={isBusy}
-                                                style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                                title="Clone Chat"
-                                            >
-                                                ⑂
-                                            </button>
-
-                                            {canDelete && (
-                                                <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-danger" onClick={() => onDelete(displayedMessage.id)} title="Delete Message">🗑</button>
-                                            )}
-
-                                            {isMassDeletingThis ? (
-                                                <>
-                                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-confirm" onClick={onMassDeleteConfirm} title="Confirm Mass Delete">✓</button>
-                                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-cancel" onClick={onCancelMassDelete} title="Cancel Mass Delete">✕</button>
-                                                </>
-                                            ) : (
-                                                canDelete && (
-                                                    <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-warn" onClick={() => onSetMassDelete(displayedMessage.id)} title="Mass Delete From Here">🗑️↓</button>
-                                                )
-                                            )}
+                                            <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-confirm" onClick={onMassDeleteConfirm} title="Confirm Mass Delete">✓</button>
+                                            <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-cancel" onClick={onCancelMassDelete} title="Cancel Mass Delete">✕</button>
                                         </>
+                                    ) : (
+                                        canDelete && (
+                                            <button type="button" className="visual-novel-toolbar-btn visual-novel-toolbar-warn" onClick={() => onSetMassDelete(displayedMessage.id)} title="Mass Delete From Here">🗑️↓</button>
+                                        )
                                     )}
                                 </>
-                            )}
+                            ) : null}
                         </div>
 
                         <div className="visual-novel-dialogue-content">

@@ -92,6 +92,8 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, [interactionData, localProtagonistId]);
 
     const isLoading = useGenerationStore(s => s.isLoading);
+    const isTurnActive = useGenerationStore(s => s.isTurnActive);
+    const isBusy = isLoading || isTurnActive;
 
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
@@ -107,7 +109,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const deleteMessage = useChatStore(s => s.deleteMessage);
     const branchChat = useChatStore(s => s.branchChat);
     const cloneChat = useChatStore(s => s.cloneChat);
-    const stopGeneration = useGenerationStore(s => s.stopGeneration);
 
     // Subscribe to SceneEngine status updates
     const [isGeneratingScene, setIsGeneratingScene] = useState(sceneEngine.getIsGeneratingScene());
@@ -483,7 +484,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, [currentTurn, interactionData, compiledTurnMessages, onPlayVoice]);
 
     const handleRegenerateSceneMedia = useCallback(async () => {
-        if (!currentTurn || !interactionData || isGeneratingScene) return;
+        if (!currentTurn || !interactionData || isBusy || isGeneratingScene) return;
         const res = await sceneEngine.generateSceneForTurn(
             currentTurn,
             interactionData,
@@ -495,7 +496,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             setInteractionData(res.updatedInteractionData);
             saveRawInteractionData(res.updatedInteractionData).catch(console.warn);
         }
-    }, [currentTurn, interactionData, isGeneratingScene, setInteractionData]);
+    }, [currentTurn, interactionData, isBusy, isGeneratingScene, setInteractionData]);
 
     // Editing & Reformatting State
     const editingTurnMessage = useMemo(() => {
@@ -921,154 +922,149 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                         </button>
                                         <span className="toolbar-lock" style={{ fontSize: '0.75rem', opacity: 0.7 }}>🔒 Locked</span>
                                     </>
-                                ) : (
+                                ) : currentTurn && endMessage ? (
                                     <>
-                                        {isLoading && viewedTurnIndex === null && (
+                                        <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">▼</button>
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => copyToClipboard(combinedTurnClipboardText)}
+                                            title="Copy Turn Text"
+                                        >
+                                            📋
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={handlePlayTurnVoices}
+                                            title="Narrate turn dialogues with character voices (TTS)"
+                                        >
+                                            🔊
+                                        </button>
+
+                                        {hasAnySceneGenerationCapability() && (
+                                            <button
+                                                type="button"
+                                                className="visual-novel-toolbar-btn"
+                                                onClick={handleRegenerateSceneMedia}
+                                                disabled={isBusy || isGeneratingScene}
+                                                style={isBusy || isGeneratingScene ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                                title="Synthesize / Regenerate Scene Media for this Turn"
+                                            >
+                                                🎬
+                                            </button>
+                                        )}
+
+                                        {endMessage.messageType !== 'narration' && (
+                                            <button
+                                                type="button"
+                                                className="visual-novel-toolbar-btn"
+                                                onClick={() => onResumeGeneration(endMessage.id)}
+                                                disabled={isBusy}
+                                                style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                                title="Continue Generation"
+                                            >
+                                                ▶
+                                            </button>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => {
+                                                setFocusedMessageId(null);
+                                                onRegenerateFromMessage(
+                                                    currentTurn.startMessageId,
+                                                    interactionData?.protagonistIds || [],
+                                                );
+                                            }}
+                                            disabled={isBusy}
+                                            style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                            title="Regenerate Conversation Turn"
+                                        >
+                                            ↻
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => onStartEditing(endMessage.id, endMessage.text)}
+                                            disabled={isBusy}
+                                            title={isBusy ? 'Generation in progress...' : 'Edit Latest Message in Turn'}
+                                            style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                        >
+                                            ✎
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => {
+                                                setFocusedMessageId(null);
+                                                branchChat(endMessage.id);
+                                            }}
+                                            disabled={isBusy}
+                                            style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                            title="Branch Timeline from Turn"
+                                        >
+                                            🌿
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="visual-novel-toolbar-btn"
+                                            onClick={() => cloneChat(endMessage.id)}
+                                            disabled={isBusy}
+                                            style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+                                            title="Clone Chat up to Turn"
+                                        >
+                                            ⑂
+                                        </button>
+
+                                        {canDelete && (
                                             <button
                                                 type="button"
                                                 className="visual-novel-toolbar-btn visual-novel-toolbar-danger"
-                                                onClick={stopGeneration}
-                                                title="Stop Generation"
+                                                onClick={() => deleteMessage(endMessage.id)}
+                                                title="Delete Latest Message in Turn"
                                             >
-                                                ⏹
+                                                🗑
                                             </button>
                                         )}
-                                        {currentTurn && endMessage && (
+
+                                        {isMassDeletingTurn ? (
                                             <>
-                                                <button type="button" className="visual-novel-toolbar-btn" onClick={() => setIsDialogueHidden(true)} title="Hide dialogue box">▼</button>
                                                 <button
                                                     type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => copyToClipboard(combinedTurnClipboardText)}
-                                                    title="Copy Turn Text"
+                                                    className="visual-novel-toolbar-btn visual-novel-toolbar-confirm"
+                                                    onClick={onMassDeleteConfirm}
+                                                    title="Confirm Mass Delete"
                                                 >
-                                                    📋
-                                                </button>
-
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={handlePlayTurnVoices}
-                                                    title="Narrate turn dialogues with character voices (TTS)"
-                                                >
-                                                    🔊
-                                                </button>
-
-                                                {hasAnySceneGenerationCapability() && (
-                                                    <button
-                                                        type="button"
-                                                        className="visual-novel-toolbar-btn"
-                                                        onClick={handleRegenerateSceneMedia}
-                                                        disabled={isLoading || isGeneratingScene}
-                                                        title="Synthesize / Regenerate Scene Media for this Turn"
-                                                    >
-                                                        🎬
-                                                    </button>
-                                                )}
-
-                                                {endMessage.messageType !== 'narration' && (
-                                                    <button
-                                                        type="button"
-                                                        className="visual-novel-toolbar-btn"
-                                                        onClick={() => onResumeGeneration(endMessage.id)}
-                                                        title="Continue Generation"
-                                                    >
-                                                        ▶
-                                                    </button>
-                                                )}
-
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => {
-                                                        setFocusedMessageId(null);
-                                                        onRegenerateFromMessage(
-                                                            currentTurn.startMessageId,
-                                                            interactionData?.protagonistIds || [],
-                                                        );
-                                                    }}
-                                                    title="Regenerate Conversation Turn"
-                                                >
-                                                    ↻
-                                                </button>
-
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => onStartEditing(endMessage.id, endMessage.text)}
-                                                    disabled={isLoading}
-                                                    title={isLoading ? 'Generation in progress...' : 'Edit Latest Message in Turn'}
-                                                    style={isLoading ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                                >
-                                                    ✎
-                                                </button>
-
-                                                <button
-                                                    type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => {
-                                                        setFocusedMessageId(null);
-                                                        branchChat(endMessage.id);
-                                                    }}
-                                                    title="Branch Timeline from Turn"
-                                                >
-                                                    🌿
+                                                    ✓
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    className="visual-novel-toolbar-btn"
-                                                    onClick={() => cloneChat(endMessage.id)}
-                                                    title="Clone Chat up to Turn"
+                                                    className="visual-novel-toolbar-btn visual-novel-toolbar-cancel"
+                                                    onClick={onCancelMassDelete}
+                                                    title="Cancel Mass Delete"
                                                 >
-                                                    ⑂
+                                                    ✕
                                                 </button>
-
-                                                {canDelete && (
-                                                    <button
-                                                        type="button"
-                                                        className="visual-novel-toolbar-btn visual-novel-toolbar-danger"
-                                                        onClick={() => deleteMessage(endMessage.id)}
-                                                        title="Delete Latest Message in Turn"
-                                                    >
-                                                        🗑
-                                                    </button>
-                                                )}
-
-                                                {isMassDeletingTurn ? (
-                                                    <>
-                                                        <button
-                                                            type="button"
-                                                            className="visual-novel-toolbar-btn visual-novel-toolbar-confirm"
-                                                            onClick={onMassDeleteConfirm}
-                                                            title="Confirm Mass Delete"
-                                                        >
-                                                            ✓
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            className="visual-novel-toolbar-btn visual-novel-toolbar-cancel"
-                                                            onClick={onCancelMassDelete}
-                                                            title="Cancel Mass Delete"
-                                                        >
-                                                            ✕
-                                                        </button>
-                                                    </>
-                                                ) : (
-                                                    canDelete && (
-                                                        <button
-                                                            type="button"
-                                                            className="visual-novel-toolbar-btn visual-novel-toolbar-warn"
-                                                            onClick={() => onSetMassDelete(currentTurn.startMessageId)}
-                                                            title="Mass Delete From This Turn"
-                                                        >
-                                                            🗑️↓
-                                                        </button>
-                                                    )
-                                                )}
                                             </>
+                                        ) : (
+                                            canDelete && (
+                                                <button
+                                                    type="button"
+                                                    className="visual-novel-toolbar-btn visual-novel-toolbar-warn"
+                                                    onClick={() => onSetMassDelete(currentTurn.startMessageId)}
+                                                    title="Mass Delete From This Turn"
+                                                >
+                                                    🗑️↓
+                                                </button>
+                                            )
                                         )}
                                     </>
-                                )}
+                                ) : null}
                             </div>
 
                             <div className="visual-novel-dialogue-content">
@@ -1120,7 +1116,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                         className="interactive-turn-message-item"
                                                         style={{ margin: 0 }}
                                                         onDoubleClick={() => {
-                                                            if (!isLoading && !isStemTurn) onStartEditing(message.id, message.text);
+                                                            if (!isBusy && !isStemTurn) onStartEditing(message.id, message.text);
                                                         }}
                                                         title={isStemTurn ? undefined : "Double-click to edit this message"}
                                                     >
