@@ -2523,9 +2523,9 @@ function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessag
     ...(hasEnabledTools ? ["Thinking about to call tools or not."] : []),
     "Thinking about if body descriptions, sentences, phrases and words are getting repetitive or have patterns by listing them.",
     "Thinking about if text, descriptions, sentences, phrases and words outside of the internal thoughts are getting repetitive or have patterns by listing them.",
-    "Thinking if the answers inside the current internal thoughts are getting repetitive or have patterns by listing them.",
+    "Thinking about the answers inside the current internal thoughts are getting repetitive or have patterns by listing them.",
     "Thinking about opportunities to break out from repetition and patterns by listing them.",
-    "Thinking if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought by listing them.",
+    "Thinking about if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought by listing them.",
   ];
   const numberedItems = items
     .map((item, idx) => `{{segmentMarkerStart}}${idx + 1}{{segmentMarkerEnd}} ${item}`)
