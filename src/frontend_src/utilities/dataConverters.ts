@@ -21,6 +21,7 @@ import { UUID_REGEX } from './dataTypes';
 import type { GeneratedOutput } from './dataTypes';
 import { defaultCharacterTools, defaultProfileTools, defaultNarrateTexts, defaultInputStrategy, defaultEntityImageTypes } from '../dictionaries/defaults';
 import { emotions } from '../dictionaries/characterPresets';
+import { parseJsonLenient, repairInvalidIds, isPlainObject } from './importNormalization';
 
 function ensureId(obj: Record<string, unknown>): string {
     return (typeof obj.id === 'string' && obj.id.length > 0) ? obj.id : uuidv4();
@@ -864,8 +865,8 @@ function fillLocationDefaults(l: Record<string, unknown>): Location {
         globalWeight: (l.globalWeight as number) ?? 1,
         characterWeights: filterRecordKeysByUuid(l.characterWeights as Record<string, number> | undefined),
         ownerIdBindings: filterValidUuids(l.ownerIdBindings as string[] | undefined),
-        latitude: (l.latitude as number) ?? 0,
-        longitude: (l.longitude as number) ?? 0,
+        latitude: typeof l.latitude === 'number' ? l.latitude : undefined,
+        longitude: typeof l.longitude === 'number' ? l.longitude : undefined,
         locationIdDistances: filterRecordKeysByUuid(l.locationIdDistances as Record<string, number> | undefined),
         transportIdEnergyRegenerationRate: filterRecordKeysByUuid(l.transportIdEnergyRegenerationRate as Record<string, number> | undefined),
         transportIdEnergyRegenerationRateMultiplier: filterRecordKeysByUuid(l.transportIdEnergyRegenerationRateMultiplier as Record<string, number> | undefined),
@@ -1148,7 +1149,9 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
         entityImageTypes: Array.isArray(p.entityImageTypes)
             ? (p.entityImageTypes as string[]).filter((t): t is entityImageType => ['promptBlock', 'context', 'location', 'character', 'transport', 'event', 'screenshot'].includes(t))
             : [...defaultEntityImageTypes],
-        summarizers: [],
+        summarizers: Array.isArray(p.summarizers)
+            ? (p.summarizers as Record<string, unknown>[]).map(item => fillSummarizerDefaults(item))
+            : [],
         scenePositivePrompt: (p.scenePositivePrompt as string) || undefined,
         sceneNegativePrompt: (p.sceneNegativePrompt as string) || undefined,
         sceneImageWidth: (p.sceneImageWidth as number) ?? 1280,
@@ -1176,12 +1179,13 @@ function fillProfileDefaults(p: Record<string, unknown>): Profile {
 }
 
 export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSampler[]): GeneratedOutput | null {
-    let jsonStr = text;
-    const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*)```/);
-    if (codeBlockMatch) jsonStr = codeBlockMatch[1];
     try {
-        const parsed = JSON.parse(jsonStr);
+        const parsed: any = parseJsonLenient(text);
         if (!parsed || typeof parsed !== 'object') return null;
+
+        // Models invent IDs ("b2g3h4i5-..."). ensureId() keeps them, but filterValidUuids() then silently drops
+        // every reference to them, so swap them for real UUIDs (and rewrite the references) before anything else.
+        repairInvalidIds(parsed as Record<string, unknown>);
 
         const result: GeneratedOutput = {};
 
@@ -1424,4 +1428,29 @@ export function resolveWorldCrossReferences(
         promptBlocks,
         profile: world.profile,
     };
+}
+
+/**
+ * Hand-written / AI-generated JSON pasted into the importer carries no timestamps, so entities without
+ * them are run through the same default-filling used for generated output (memories, bindings, tools,
+ * stamina defaults, ...). Exported entities always carry timestamps and are left exactly as they are.
+ */
+export function fillAuthoredEntityDefaults(root: Record<string, unknown>): void {
+    const fillers: Record<string, (entity: Record<string, unknown>) => unknown> = {
+        characters: entity => fillCharacterDefaults(entity, []),
+        contexts: fillContextDefaults,
+        locations: fillLocationDefaults,
+        audioTracks: fillAudioTrackDefaults,
+        transports: fillTransportDefaults,
+        events: fillEventDefaults,
+        promptBlocks: fillPromptBlockDefaults,
+        profiles: fillProfileDefaults,
+    };
+    for (const [key, fill] of Object.entries(fillers)) {
+        const list = root[key];
+        if (!Array.isArray(list)) continue;
+        root[key] = list.map(item =>
+            isPlainObject(item) && typeof item.firstCreatedTimestamp !== 'number' ? fill(item) : item,
+        );
+    }
 }

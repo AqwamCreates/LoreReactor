@@ -311,22 +311,24 @@ ${characterToolsSchema}
     }
 
     if (hasWorld) {
-        const worldParts: string[] = [];
-        if (includeCharacter) worldParts.push('"characters": [/* same character schema */]');
-        if (includeContext) worldParts.push('"contexts": [/* same context schema */]');
-        if (includeLocation) worldParts.push('"locations": [/* same location schema */]');
-        if (includeAudioTrack) worldParts.push('"audioTracks": [/* same audioTrack schema */]');
-        if (includeTransport) worldParts.push('"transports": [/* same transport schema */]');
-        if (includeEvent) worldParts.push('"events": [/* same event schema */]');
-        if (includePromptBlock) worldParts.push('"promptBlocks": [/* same promptBlock schema */]');
-        if (includeProfile) worldParts.push('"profile": {/* same profile schema */}');
-        if (includeLanguageModelStrategy) worldParts.push('"languageModelStrategies": [/* same languageModelStrategy schema */]');
+        // Must stay valid JSON: the schema tab runs JSON.parse() on this whole string, so no /* comments */
+        // and no trailing commas, even when the world contains no other selected entity type.
+        const sameAs = (key: string) => `["array of objects using exactly the same schema as the top-level '${key}' items"]`;
+        const worldParts: string[] = [
+            '"name": "string (required)"',
+            '"description": "string (display only, NOT used as AI input)"',
+        ];
+        if (includeCharacter) worldParts.push(`"characters": ${sameAs('characters')}`);
+        if (includeContext) worldParts.push(`"contexts": ${sameAs('contexts')}`);
+        if (includeLocation) worldParts.push(`"locations": ${sameAs('locations')}`);
+        if (includeAudioTrack) worldParts.push(`"audioTracks": ${sameAs('audioTracks')}`);
+        if (includeTransport) worldParts.push(`"transports": ${sameAs('transports')}`);
+        if (includeEvent) worldParts.push(`"events": ${sameAs('events')}`);
+        if (includePromptBlock) worldParts.push(`"promptBlocks": ${sameAs('promptBlocks')}`);
+        if (includeProfile) worldParts.push(`"profile": "object using exactly the same schema as the top-level 'profile' object"`);
+        if (includeLanguageModelStrategy) worldParts.push(`"languageModelStrategies": ${sameAs('languageModelStrategies')}`);
 
-        parts.push(`  "world": {
-    "name": "string (required)",
-    "description": "string (display only, NOT used as AI input)",
-    ${worldParts.join(',\n    ')}
-  }`);
+        parts.push(`  "world": {\n    ${worldParts.join(',\n    ')}\n  }`);
     }
 
     if (includeLanguageModel) {

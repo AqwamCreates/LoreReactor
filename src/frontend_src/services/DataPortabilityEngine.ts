@@ -74,6 +74,15 @@ import {
     getSceneFileUrl, uploadSceneFile,
 } from '../storages/serverStorage';
 import { dataPortabilityVersion } from '../dictionaries/versions';
+import {
+    EXPORT_ARRAY_KEYS,
+    isPlainObject,
+    isSchemaPlaceholder,
+    flattenEmbeddedWorlds,
+    ensureEntityIds,
+    repairInvalidIds,
+} from '../utilities/importNormalization';
+import { fillAuthoredEntityDefaults } from '../utilities/dataConverters';
 
 export interface LoreReactorExport {
     version: number;
@@ -209,98 +218,98 @@ export interface ParsedLorePack {
     assets: LorePackAssetMap;
 }
 
+function describeType(value: unknown): string {
+    if (Array.isArray(value)) return 'an array';
+    if (value === null) return 'null';
+    return `a ${typeof value}`;
+}
+
+/**
+ * Returns a human-readable list of everything wrong with an import payload (empty list = importable).
+ *
+ * "version" must equal dataPortabilityVersion exactly. There is no support for older (or newer)
+ * versions: when the constant is bumped, files written for the previous version stop importing.
+ *
+ * Deliberately tolerant of what hand-written / AI-generated JSON gets wrong *within* the current
+ * version: missing arrays and unfilled schema placeholders are fine because normalizeExport()
+ * fills them in. Wrongly-typed values and payloads with no importable data at all are rejected.
+ */
+export function getExportValidationErrors(data: unknown): string[] {
+    if (!isPlainObject(data)) {
+        return ['The top-level JSON value must be an object ({ ... }).'];
+    }
+    const errors: string[] = [];
+
+    if (data.version !== dataPortabilityVersion) {
+        errors.push(
+            data.version === undefined
+                ? `"version" is missing. This build only imports version ${dataPortabilityVersion}.`
+                : `"version" is ${JSON.stringify(data.version)}, but this build only imports version ${dataPortabilityVersion}. Other versions are not supported.`
+        );
+    }
+    if (data.exportedAt !== undefined && typeof data.exportedAt !== 'number' && typeof data.exportedAt !== 'string') {
+        errors.push(`"exportedAt" must be a timestamp number or an ISO date string (found ${describeType(data.exportedAt)}).`);
+    }
+
+    const headerErrors = errors.length; // version / exportedAt problems never hide the "no data" message
+    let recognised = isPlainObject(data.world) ? 1 : 0;
+    for (const key of EXPORT_ARRAY_KEYS) {
+        const value = data[key];
+        if (value === undefined || isSchemaPlaceholder(value)) continue;
+        if (!Array.isArray(value)) {
+            errors.push(`"${key}" must be an array (found ${describeType(value)}).`);
+            continue;
+        }
+        if (value.length > 0) recognised++;
+        value.forEach((item, index) => {
+            if (!isPlainObject(item)) errors.push(`"${key}[${index}]" must be an object (found ${describeType(item)}).`);
+        });
+    }
+    if (data.interjectableActions !== undefined && !isPlainObject(data.interjectableActions)) {
+        errors.push(`"interjectableActions" must be an object (found ${describeType(data.interjectableActions)}).`);
+    }
+    if (errors.length === headerErrors && recognised === 0) {
+        errors.push('No importable data found. Expected non-empty top-level arrays such as "characters", "locations" or "worlds", or a "world" object.');
+    }
+
+    const MAX_REPORTED = 12;
+    if (errors.length > MAX_REPORTED) {
+        const extra = errors.length - MAX_REPORTED;
+        errors.length = MAX_REPORTED;
+        errors.push(`...and ${extra} more problem${extra === 1 ? '' : 's'}.`);
+    }
+    return errors;
+}
+
+// Type guard kept for existing callers. It holds once normalizeExport() has run (that fills the arrays).
 export function validateExport(data: unknown): data is LoreReactorExport {
-    if (!data || typeof data !== 'object') return false;
-    const d = data as Record<string, unknown>;
-    if (d.version !== 2) return false;
-    if (typeof d.exportedAt !== 'number' && typeof d.exportedAt !== 'string') return false;
-    if (!Array.isArray(d.chats)) return false;
-    if (!Array.isArray(d.characters)) return false;
-    if (!Array.isArray(d.contexts)) return false;
-    if (!Array.isArray(d.locations)) return false;
-    if (!Array.isArray(d.audioTracks)) return false;
-    if (d.transports !== undefined && !Array.isArray(d.transports)) return false;
-    if (d.events !== undefined && !Array.isArray(d.events)) return false;
-    if (!Array.isArray(d.worlds)) return false;
-    if (!Array.isArray(d.languageModels)) return false;
-    if (d.textToSpeechModels !== undefined && !Array.isArray(d.textToSpeechModels)) return false;
-    if (d.speechToTextModels !== undefined && !Array.isArray(d.speechToTextModels)) return false;
-    if (d.imageGenerationModels !== undefined && !Array.isArray(d.imageGenerationModels)) return false;
-    if (d.videoGenerationModels !== undefined && !Array.isArray(d.videoGenerationModels)) return false;
-    if (d.decisionModels !== undefined && !Array.isArray(d.decisionModels)) return false;
-    if (!Array.isArray(d.promptBlocks)) return false;
-    if (!Array.isArray(d.tokenSamplers)) return false;
-    if (!Array.isArray(d.stopPatterns)) return false;
-    if (d.summarizers !== undefined && !Array.isArray(d.summarizers)) return false;
-    if (d.retrievalConfigurations !== undefined && !Array.isArray(d.retrievalConfigurations)) return false;
-    if (d.applicationProgrammingInterfaceKeyContainers !== undefined && !Array.isArray(d.applicationProgrammingInterfaceKeyContainers)) return false;
-    if (!Array.isArray(d.profiles)) return false;
-    if (!Array.isArray(d.languageModelStrategies)) return false;
-    if (d.textToSpeechModelStrategies !== undefined && !Array.isArray(d.textToSpeechModelStrategies)) return false;
-    if (d.speechToTextModelStrategies !== undefined && !Array.isArray(d.speechToTextModelStrategies)) return false;
-    if (d.imageGenerationModelStrategies !== undefined && !Array.isArray(d.imageGenerationModelStrategies)) return false;
-    if (d.videoGenerationModelStrategies !== undefined && !Array.isArray(d.videoGenerationModelStrategies)) return false;
-    if (d.decisionModelStrategies !== undefined && !Array.isArray(d.decisionModelStrategies)) return false;
-    if (d.accounts !== undefined && !Array.isArray(d.accounts)) return false;
-    if (d.multiplayerData !== undefined && !Array.isArray(d.multiplayerData)) return false;
-    if (!Array.isArray(d.entityFolders)) return false;
-    if (d.memories !== undefined && !Array.isArray(d.memories)) return false;
-    if (!d.interjectableActions || typeof d.interjectableActions !== 'object' || Array.isArray(d.interjectableActions)) return false;
-    return true;
+    return getExportValidationErrors(data).length === 0;
 }
 
 export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
+    const root = data as unknown as Record<string, unknown>;
+
     if (typeof data.exportedAt === 'string') {
         data.exportedAt = new Date(data.exportedAt).getTime() || Date.now();
+    } else if (typeof data.exportedAt !== 'number') {
+        data.exportedAt = Date.now();
     }
     if (!data.fileContents) {
         data.fileContents = {};
     }
-    if (!data.transports) {
-        data.transports = [];
+    if (!isPlainObject(data.interjectableActions)) {
+        data.interjectableActions = {};
     }
-    if (!data.events) {
-        data.events = [];
+    // Missing arrays, and unfilled schema placeholders such as "/* see _entitySchema */", become [].
+    for (const key of EXPORT_ARRAY_KEYS) {
+        if (!Array.isArray(root[key])) root[key] = [];
     }
-    if (!data.textToSpeechModels) {
-        data.textToSpeechModels = [];
-    }
-    if (!data.speechToTextModels) {
-        data.speechToTextModels = [];
-    }
-    if (!data.imageGenerationModels) {
-        data.imageGenerationModels = [];
-    }
-    if (!data.videoGenerationModels) {
-        data.videoGenerationModels = [];
-    }
-    if (!data.decisionModels) {
-        data.decisionModels = [];
-    }
-    if (!data.summarizers) {
-        data.summarizers = [];
-    }
-    if (!data.retrievalConfigurations) {
-        data.retrievalConfigurations = [];
-    }
-    if (!data.applicationProgrammingInterfaceKeyContainers) {
-        data.applicationProgrammingInterfaceKeyContainers = [];
-    }
-    if (!data.textToSpeechModelStrategies) {
-        data.textToSpeechModelStrategies = [];
-    }
-    if (!data.speechToTextModelStrategies) {
-        data.speechToTextModelStrategies = [];
-    }
-    if (!data.imageGenerationModelStrategies) {
-        data.imageGenerationModelStrategies = [];
-    }
-    if (!data.videoGenerationModelStrategies) {
-        data.videoGenerationModelStrategies = [];
-    }
-    if (!data.decisionModelStrategies) {
-        data.decisionModelStrategies = [];
-    }
+
+    // Hand-written / AI-generated JSON only (each step is a no-op for real exports and .lorepack data):
+    flattenEmbeddedWorlds(root);      // { world: { characters: [...] } } -> flat arrays + World id lists
+    ensureEntityIds(root);            // entities without an id
+    repairInvalidIds(root);           // invented, non-UUID ids (+ every reference to them)
+    fillAuthoredEntityDefaults(root); // entities without timestamps: memories, bindings, tools, stamina...
 
     for (const chat of data.chats || []) {
         if (!chat.interactionHistories) chat.interactionHistories = {};

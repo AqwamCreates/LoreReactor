@@ -4,7 +4,7 @@ import type React from 'react';
 import { useState, useRef, useMemo } from 'react';
 import type { entityType } from '../types';
 import {
-    validateExport,
+    getExportValidationErrors,
     normalizeExport,
     importSelectedData,
     parseLorePackFile,
@@ -14,6 +14,7 @@ import {
     type ImportResult,
 } from '../services/DataPortabilityEngine';
 import { buildJsonSchema } from '../utilities/dataSchema';
+import { parseJsonLenient } from '../utilities/importNormalization';
 import { EntitySelectList } from './EntitySelectList';
 import { FileDropArea } from './FileDropArea';
 import { entityIcons, entitySupersetIcons } from '../dictionaries/icons';
@@ -80,6 +81,10 @@ const SCHEMA_ENTITY_OPTIONS: { type: entityType; label: string; icon: string }[]
     // Others
     { type: 'entityFolder', label: 'Entity Folder', icon: entityIcons.entityFolder },
 ];
+
+function describeProblems(problems: string[]): string {
+    return `Invalid LoreReactor export (${problems.length} problem${problems.length === 1 ? '' : 's'}):\n\u2022 ${problems.join('\n\u2022 ')}`;
+}
 
 export function DataImporterModal({ onClose, onImportComplete }: DataImporterModalProps) {
     const [parsedData, setParsedData] = useState<LoreReactorExport | null>(null);
@@ -262,12 +267,13 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                 setActiveSource('file');
             } else {
                 const text = await file.text();
-                const json = JSON.parse(text);
-                if (!validateExport(json)) {
-                    setError('Invalid LoreReactor export file. The file may be corrupted or from an incompatible version.');
+                const json = parseJsonLenient(text);
+                const problems = getExportValidationErrors(json);
+                if (problems.length > 0) {
+                    setError(describeProblems(problems));
                     return;
                 }
-                const normalized = normalizeExport(json);
+                const normalized = normalizeExport(json as LoreReactorExport);
                 setParsedData(normalized);
                 setLorePackAssets(null);
                 populateSelectionFromData(normalized);
@@ -303,12 +309,13 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
         }
 
         try {
-            const json = JSON.parse(pasteText);
-            if (!validateExport(json)) {
-                setError('Invalid LoreReactor export format. Ensure the JSON matches the expected export structure.');
+            const json = parseJsonLenient(pasteText);
+            const problems = getExportValidationErrors(json);
+            if (problems.length > 0) {
+                setError(describeProblems(problems));
                 return;
             }
-            const normalized = normalizeExport(json);
+            const normalized = normalizeExport(json as LoreReactorExport);
             setParsedData(normalized);
             populateSelectionFromData(normalized);
         } catch (error) {
@@ -316,8 +323,8 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
         }
     };
 
-    const wrappedSchemaText = useMemo(() => {
-        if (schemaEntities.length === 0) return '';
+    const { text: wrappedSchemaText, error: schemaError } = useMemo(() => {
+        if (schemaEntities.length === 0) return { text: '', error: null as string | null };
         try {
             const entitySchema = buildJsonSchema(schemaEntities);
             const wrapped = {
@@ -362,9 +369,9 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                 modelUsageData: undefined,
                 _entitySchema: JSON.parse(entitySchema),
             };
-            return JSON.stringify(wrapped, null, 2);
-        } catch {
-            return '';
+            return { text: JSON.stringify(wrapped, null, 2), error: null as string | null };
+        } catch (e) {
+            return { text: '', error: (e as Error).message };
         }
     }, [schemaEntities]);
 
@@ -589,7 +596,7 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                     </div>
 
                     <div className="modal-body editor-modal-body">
-                        {error && <div className="editor-error-message editor-error-centered">{error}</div>}
+                        {error && <div className="editor-error-message editor-error-centered" style={{ whiteSpace: 'pre-line' }}>{error}</div>}
 
                         {!parsedData && !importResult && (
                             <>
@@ -664,7 +671,7 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                                         <textarea
                                             value={pasteText}
                                             onChange={e => setPasteText(e.target.value)}
-                                            placeholder='{"version": 2, "exportedAt": "...", "characters": [...], ...}'
+                                            placeholder={`{"version": ${dataPortabilityVersion}, "exportedAt": "...", "characters": [...], ...}`}
                                             className="editor-textarea"
                                             rows={12}
                                             style={{ fontFamily: 'monospace', fontSize: '0.7rem', resize: 'vertical' }}
@@ -717,6 +724,10 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                                             <div style={{ fontSize: '0.65rem', opacity: 0.5, fontStyle: 'italic' }}>
                                                 Select at least one entity type to generate a schema.
                                             </div>
+                                        )}
+
+                                        {schemaError && (
+                                            <div className="editor-error-message">Could not build the schema: {schemaError}</div>
                                         )}
 
                                         {wrappedSchemaText && (
