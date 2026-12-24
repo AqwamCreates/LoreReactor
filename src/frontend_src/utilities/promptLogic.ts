@@ -2520,7 +2520,8 @@ function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessag
     "Thinking about how to show instead of telling.",
     "Thinking about the formatting.",
     ...(hasEnabledTools ? ["Thinking about to call tools or not."] : []),
-    "Analyze if the answers inside the current internal thoughts are getting repetitive or have patterns.",
+    "Thinking about if my text and descriptions outside of the internal thoughts are getting repetitive or have patterns.",
+    "Thinking if the answers inside the current internal thoughts are getting repetitive or have patterns.",
     "Thinking about opportunities to break out from repetition and patterns.",
     "Thinking if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought.",
   ];
