@@ -78,11 +78,12 @@ import {
     EXPORT_ARRAY_KEYS,
     isPlainObject,
     isSchemaPlaceholder,
+    omitEmptyCollections,
     flattenEmbeddedWorlds,
     ensureEntityIds,
     repairInvalidIds,
 } from '../utilities/importNormalization';
-import { fillAuthoredEntityDefaults } from '../utilities/dataConverters';
+import { fillAuthoredEntityDefaults, omitEmptyFields, restoreOmittedFields } from '../utilities/dataConverters';
 
 export interface LoreReactorExport {
     version: number;
@@ -227,10 +228,11 @@ function describeType(value: unknown): string {
 /**
  * Returns a human-readable list of everything wrong with an import payload (empty list = importable).
  *
- * Strict, with no support for older formats. "version" must equal dataPortabilityVersion exactly, and
- * "exportedAt", "interjectableActions" and every top-level array the exporter writes must be present
- * (use [] / {} when empty). Nothing missing is filled in. What normalizeExport() still repairs is the
- * *content* of hand-written / AI-generated entities (ids, timestamps, memories, nested worlds).
+ * Strict about the format, relaxed about emptiness. "version" must equal dataPortabilityVersion exactly
+ * (no older or newer formats) and "exportedAt" must be present. Top-level arrays and
+ * "interjectableActions" may simply be left out when empty: normalizeExport() supplies [] / {}.
+ * Wrongly-typed values, unfilled schema placeholders and payloads with no importable data at all
+ * are rejected.
  */
 export function getExportValidationErrors(data: unknown): string[] {
     if (!isPlainObject(data)) {
@@ -253,16 +255,13 @@ export function getExportValidationErrors(data: unknown): string[] {
         );
     }
 
-    const missing: string[] = [];
+    const headerErrors = errors.length; // version / exportedAt problems never hide the "no data" message
     let recognised = isPlainObject(data.world) ? 1 : 0;
     for (const key of EXPORT_ARRAY_KEYS) {
         const value = data[key];
-        if (value === undefined) {
-            missing.push(`"${key}"`);
-            continue;
-        }
+        if (value === undefined) continue; // omitted = empty
         if (isSchemaPlaceholder(value)) {
-            errors.push(`"${key}" still holds the schema placeholder. Replace it with an array (use [] if there are no entries).`);
+            errors.push(`"${key}" still holds the schema placeholder. Replace it with an array, or delete the key if there are no entries.`);
             continue;
         }
         if (!Array.isArray(value)) {
@@ -274,17 +273,10 @@ export function getExportValidationErrors(data: unknown): string[] {
             if (!isPlainObject(item)) errors.push(`"${key}[${index}]" must be an object (found ${describeType(item)}).`);
         });
     }
-    if (missing.length > 0) {
-        errors.push(`Missing required array${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}. Add ${missing.length === 1 ? 'it' : 'each'} as [] when there are no entries.`);
+    if (data.interjectableActions !== undefined && !isPlainObject(data.interjectableActions)) {
+        errors.push(`"interjectableActions" must be an object (found ${describeType(data.interjectableActions)}).`);
     }
-    if (!isPlainObject(data.interjectableActions)) {
-        errors.push(
-            data.interjectableActions === undefined
-                ? '"interjectableActions" is missing (use {} when empty).'
-                : `"interjectableActions" must be an object (found ${describeType(data.interjectableActions)}).`
-        );
-    }
-    if (errors.length === 0 && recognised === 0) {
+    if (errors.length === headerErrors && recognised === 0) {
         errors.push('No importable data found. Expected non-empty top-level arrays such as "characters", "locations" or "worlds", or a "world" object.');
     }
 
@@ -295,6 +287,14 @@ export function getExportValidationErrors(data: unknown): string[] {
         errors.push(`...and ${extra} more problem${extra === 1 ? '' : 's'}.`);
     }
     return errors;
+}
+
+/**
+ * JSON text for a .json export. Empty top-level lists and empty-valued keys inside entities are left out;
+ * the importer reads "omitted" as empty (see omitEmptyFields for exactly which keys qualify).
+ */
+export function serializeExportJson(data: LoreReactorExport): string {
+    return JSON.stringify(omitEmptyCollections(omitEmptyFields(data)), null, 2);
 }
 
 // Type guard kept for existing callers.
@@ -311,14 +311,20 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     if (!data.fileContents) {
         data.fileContents = {};
     }
-    // Top-level arrays are deliberately NOT defaulted: getExportValidationErrors() requires them on the
-    // JSON paths, and parseLorePackFile() builds all of them.
+    if (!isPlainObject(data.interjectableActions)) {
+        data.interjectableActions = {};
+    }
+    // Omitted arrays mean "empty" (this is what lets exports and AI output skip empty lists).
+    for (const key of EXPORT_ARRAY_KEYS) {
+        if (!Array.isArray(root[key])) root[key] = [];
+    }
 
     // Hand-written / AI-generated JSON only (each step is a no-op for real exports and .lorepack data):
     flattenEmbeddedWorlds(root);      // { world: { characters: [...] } } -> flat arrays + World id lists
     ensureEntityIds(root);            // entities without an id
     repairInvalidIds(root);           // invented, non-UUID ids (+ every reference to them)
     fillAuthoredEntityDefaults(root); // entities without timestamps: memories, bindings, tools, stamina...
+    restoreOmittedFields(root);       // exported entities: put back the empty keys the exporter left out
 
     for (const chat of data.chats || []) {
         if (!chat.interactionHistories) chat.interactionHistories = {};

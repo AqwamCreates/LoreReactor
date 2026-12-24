@@ -1454,3 +1454,204 @@ export function fillAuthoredEntityDefaults(root: Record<string, unknown>): void 
         );
     }
 }
+
+/**
+ * Slim exports: keys whose value is empty ("", [] or {}) are left out of exported JSON and put back on import.
+ *
+ * Whether a key may be left out is NOT hard-coded. It is derived from the default-fillers above, which are the
+ * app's own definition of "absent": an empty value is only dropped when running it through the filler gives
+ * exactly what an absent key gives. So
+ *   - description: ""            -> dropped (absent and "" both fill to ""),
+ *   - memorySearchSpaces: []     -> kept    (absent = undefined, [] = "search nowhere"),
+ *   - entityImageTypes: []       -> kept    (absent = the default list, [] = "none"),
+ *   - name: ""                   -> kept    (absent = "Unnamed"),
+ *   - 0 and false               -> never treated as empty,
+ *   - keys the filler does not know -> kept,
+ *   - array elements and Record contents (memories, images, weights, ...) -> never touched.
+ * Only exported entities (numeric firstCreatedTimestamp) are slimmed / restored; hand-written entities go
+ * through the fillers instead.
+ */
+type SlimFiller = (raw: Record<string, unknown>) => unknown;
+interface SlimNode {
+    id: string;
+    fill: SlimFiller;
+    children?: Record<string, { node: SlimNode; many: boolean }>;
+}
+type EmptyKind = 'string' | 'array' | 'object';
+
+const slimStopPattern: SlimNode = { id: 'stopPattern', fill: fillStopPatternDefaults };
+const slimTokenSampler: SlimNode = {
+    id: 'tokenSampler',
+    fill: fillTokenSamplerDefaults,
+    children: { stopPatterns: { node: slimStopPattern, many: true } },
+};
+const slimSummarizer: SlimNode = { id: 'summarizer', fill: fillSummarizerDefaults };
+const slimStarterPrompt: SlimNode = { id: 'starterPrompt', fill: raw => parseStarterPrompts([raw])?.[0] };
+const slimDialoguePrompt: SlimNode = { id: 'dialoguePrompt', fill: fillDialoguePromptDefaults };
+const slimKnowledgePrompt: SlimNode = { id: 'knowledgePrompt', fill: fillKnowledgePromptDefaults };
+const slimClothing: SlimNode = { id: 'clothing', fill: fillClothingDefaults };
+const slimTextInjection: SlimNode = { id: 'textCharacterInjection', fill: fillTextCharacterInjectionDefaults };
+
+const slimCharacter: SlimNode = {
+    id: 'character',
+    fill: raw => fillCharacterDefaults(raw, []),
+    children: {
+        dialoguePrompts: { node: slimDialoguePrompt, many: true },
+        knowledgePrompts: { node: slimKnowledgePrompt, many: true },
+        starterPrompts: { node: slimStarterPrompt, many: true },
+        clothings: { node: slimClothing, many: true },
+        textCharacterInjections: { node: slimTextInjection, many: true },
+        stopPatterns: { node: slimStopPattern, many: true },
+        languageModelTokenSampler: { node: slimTokenSampler, many: false },
+        textToSpeechModelTokenSampler: { node: slimTokenSampler, many: false },
+    },
+};
+const slimProfile: SlimNode = {
+    id: 'profile',
+    fill: fillProfileDefaults,
+    children: {
+        summarizers: { node: slimSummarizer, many: true },
+        characterLanguageModelTokenSampler: { node: slimTokenSampler, many: false },
+        characterTextToSpeechModelTokenSampler: { node: slimTokenSampler, many: false },
+        webpageSummarizationTokenSampler: { node: slimTokenSampler, many: false },
+        interactionDataSummarizationTokenSampler: { node: slimTokenSampler, many: false },
+        characterStopPattern: { node: slimStopPattern, many: false },
+        webpageSummarizationStopPattern: { node: slimStopPattern, many: false },
+        interactionDataSummarizationStopPattern: { node: slimStopPattern, many: false },
+    },
+};
+
+// Worlds have no filler: they only hold id lists, and the importer needs all six lists to exist.
+const WORLD_ID_LIST_KEYS = ['characterIds', 'contextIds', 'locationIds', 'audioTrackIds', 'transportIds', 'eventIds'];
+const slimWorld: SlimNode = {
+    id: 'world',
+    fill: raw => {
+        const out: Record<string, unknown> = { ...raw };
+        for (const key of WORLD_ID_LIST_KEYS) out[key] = Array.isArray(raw[key]) ? raw[key] : [];
+        return out;
+    },
+};
+
+const SLIM_TOP_LEVEL: Record<string, SlimNode> = {
+    characters: slimCharacter,
+    contexts: { id: 'context', fill: fillContextDefaults },
+    locations: { id: 'location', fill: fillLocationDefaults },
+    audioTracks: { id: 'audioTrack', fill: fillAudioTrackDefaults },
+    transports: { id: 'transport', fill: fillTransportDefaults },
+    events: { id: 'event', fill: fillEventDefaults },
+    promptBlocks: { id: 'promptBlock', fill: fillPromptBlockDefaults },
+    profiles: slimProfile,
+    worlds: slimWorld,
+};
+
+function emptyKindOf(value: unknown): EmptyKind | null {
+    if (value === '') return 'string';
+    if (Array.isArray(value)) return value.length === 0 ? 'array' : null;
+    if (isPlainObject(value)) return Object.keys(value).length === 0 ? 'object' : null;
+    return null;
+}
+
+function makeEmpty(kind: EmptyKind): unknown {
+    return kind === 'string' ? '' : kind === 'array' ? [] : {};
+}
+
+const slimDefaultsCache = new Map<string, Record<string, unknown>>();
+const slimOmittableCache = new Map<string, boolean>();
+
+/** What the filler produces for an entity with nothing set (the app's meaning of "absent"). */
+function slimDefaults(node: SlimNode): Record<string, unknown> {
+    let defaults = slimDefaultsCache.get(node.id);
+    if (!defaults) {
+        try {
+            const filled = node.fill({});
+            defaults = isPlainObject(filled) ? filled : {};
+        } catch {
+            defaults = {};
+        }
+        slimDefaultsCache.set(node.id, defaults);
+    }
+    return defaults;
+}
+
+/** True when an empty `kind` value for `field` means exactly the same thing to the filler as an absent key. */
+function isOmittable(node: SlimNode, field: string, kind: EmptyKind): boolean {
+    const cacheKey = `${node.id}|${field}|${kind}`;
+    const cached = slimOmittableCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+
+    let omittable = false;
+    try {
+        const defaults = slimDefaults(node);
+        if (Object.prototype.hasOwnProperty.call(defaults, field)) { // keys the filler does not know are kept
+            const absent = defaults[field];
+            const filled = node.fill({ [field]: makeEmpty(kind) });
+            const present = isPlainObject(filled) ? filled[field] : undefined;
+            omittable = absent === undefined
+                ? present === undefined
+                : emptyKindOf(absent) === kind && emptyKindOf(present) === kind;
+        }
+    } catch {
+        omittable = false;
+    }
+    slimOmittableCache.set(cacheKey, omittable);
+    return omittable;
+}
+
+function omitEmptyInNode(node: SlimNode, value: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+        const kind = emptyKindOf(item);
+        if (kind !== null && isOmittable(node, key, kind)) continue;
+        const child = node.children?.[key];
+        if (!child) {
+            out[key] = item;
+        } else if (child.many) {
+            out[key] = Array.isArray(item)
+                ? item.map(entry => (isPlainObject(entry) ? omitEmptyInNode(child.node, entry) : entry))
+                : item;
+        } else {
+            out[key] = isPlainObject(item) ? omitEmptyInNode(child.node, item) : item;
+        }
+    }
+    return out;
+}
+
+function restoreInNode(node: SlimNode, value: Record<string, unknown>): void {
+    for (const [key, absent] of Object.entries(slimDefaults(node))) {
+        if (key in value) continue;
+        const kind = emptyKindOf(absent);
+        if (kind !== null && isOmittable(node, key, kind)) value[key] = makeEmpty(kind);
+    }
+    for (const [key, child] of Object.entries(node.children ?? {})) {
+        const item = value[key];
+        if (child.many) {
+            if (Array.isArray(item)) for (const entry of item) if (isPlainObject(entry)) restoreInNode(child.node, entry);
+        } else if (isPlainObject(item)) {
+            restoreInNode(child.node, item);
+        }
+    }
+}
+
+const isExportedEntity = (item: unknown): item is Record<string, unknown> =>
+    isPlainObject(item) && typeof item.firstCreatedTimestamp === 'number';
+
+/** Returns a copy of an export without the empty-valued keys that are safe to leave out. Does not modify `root`. */
+export function omitEmptyFields<T extends object>(root: T): T {
+    const source = root as unknown as Record<string, unknown>;
+    const out: Record<string, unknown> = { ...source };
+    for (const [key, node] of Object.entries(SLIM_TOP_LEVEL)) {
+        const list = source[key];
+        if (!Array.isArray(list)) continue;
+        out[key] = list.map(item => (isExportedEntity(item) ? omitEmptyInNode(node, item) : item));
+    }
+    return out as unknown as T;
+}
+
+/** Inverse of omitEmptyFields: puts the omitted empty values back (exported entities only; modifies `root`). */
+export function restoreOmittedFields(root: Record<string, unknown>): void {
+    for (const [key, node] of Object.entries(SLIM_TOP_LEVEL)) {
+        const list = root[key];
+        if (!Array.isArray(list)) continue;
+        for (const item of list) if (isExportedEntity(item)) restoreInNode(node, item);
+    }
+}
