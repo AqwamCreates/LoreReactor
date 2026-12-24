@@ -172,7 +172,6 @@ export const DYNAMIC_DOMAIN_STOP_PHRASES: ReadonlySet<string> = new Set([
 
 const PREFERRED_HEADER_RX = /^(?:\s*[-*•#]*\s*)(?:preferred|bonus|nice[- ]to[- ]have|optional|desired)\s+(?:qualifications|requirements|skills|competencies|traits)\b/i;
 const REQUIRED_HEADER_RX = /^(?:\s*[-*•#]*\s*)(?:canon\s+entry|entry|mandatory|minimum|core|required)\s+(?:qualifications|requirements|skills|competencies)\b/i;
-
 const REQUIRED_CONTEXT_RX = /\b(?:must(?:\s+have)?|required|mandatory|essential|prerequisite|minimum\s+qualif|non[- ]negotiable|core\s+requirement|strictly)\b/i;
 const PREFERRED_CONTEXT_RX = /\b(?:preferred|bonus|is\s+a\s+plus|a\s+big\s+plus|nice[- ]to[- ]have|advantage(?:ous)?|beneficial|optional|desired|familiarity\s+with|good\s+to\s+have|ideally)\b/i;
 
@@ -483,6 +482,7 @@ export const COMPETENCY_TAXONOMY: readonly CompetencyDefinition[] = [
   { label: 'HVAC & CNC Machining', category: 'technical', domain: 'Operations & Trades', patterns: [/\bblueprint\s+reading\b/i, /\bhvac\b/i, /\bcnc\s+machining\b/i] },
   { label: 'MIG / TIG Welding', category: 'technical', domain: 'Operations & Trades', patterns: [/\bmig\s+welding\b/i, /\btig\s+welding\b/i] },
   { label: 'High-Voltage & Power Grids', category: 'technical', domain: 'Operations & Trades', patterns: [/\bpreventive\s+maintenance\b/i, /\bhydraulics\b/i, /\bpneumatics\b/i, /\bhigh[- ]voltage\b/i, /\bpower\s+grids?\b/i] },
+
   // Multi-World & Tactical Hard Skills
   { label: 'Tactical CQC & Squad Vanguard Ops', category: 'technical', domain: 'Multi-World & Tactical', patterns: [/\bclose[- ]quarters\s+combat\b/i, /\bcqc\b/i, /\btactical\s+(?:reconnaissance|breaching|vanguard|firearms|marksmanship|field\s+commander|deployments?)\b/i, /\bsquad\s+deployments?\b/i, /\bswordsmanship\b/i] },
   { label: 'Originium Arts & Thaumaturgy', category: 'technical', domain: 'Multi-World & Tactical', patterns: [/\boriginium\s+arts\b/i, /\bthaumaturg(?:y|ical)\b/i, /\barcane\s+warding\b/i, /\bspellcraft\b/i, /\bmagecraft\b/i, /\bcrestology\b/i] },
@@ -760,6 +760,7 @@ export const COMPETENCY_TAXONOMY: readonly CompetencyDefinition[] = [
   { label: 'Zendesk', category: 'tool', domain: 'Enterprise Platforms', patterns: [/\bzendesk\b/i, /\bintercom\b/i, /\bquickbooks\b/i, /\bxero\b/i] },
   { label: 'Epic EHR', category: 'tool', domain: 'Enterprise Platforms', patterns: [/\bepic\s+(?:ehr|emr|systems?)\b/i] },
   { label: 'Cerner', category: 'tool', domain: 'Enterprise Platforms', patterns: [/\bcerner\b/i, /\bmeditech\b/i, /\behr\b/i, /\bemr\b/i, /\bgreenhouse\b/i, /\bbamboohr\b/i] },
+
   // Multi-World Tactical Terminals & Relics
   { label: 'PRTS / Shittim Chest / HDD / Pangu Terminals', category: 'tool', domain: 'Multi-World Systems', patterns: [/\bprts\b/i, /\bshittim\s+chest\b/i, /\bhdd\s+synchronization\b/i, /\bpangu\s+terminal\b/i, /\btethys\s+system\b/i] },
   { label: 'Spiritron / Klein Coffin & Simulated Universe', category: 'tool', domain: 'Multi-World Systems', patterns: [/\bklein\s+coffin\b/i, /\bsimulated\s+universe\b/i, /\bgravitas\s+reactor\b/i, /\bevoker\b/i, /\bstarlink\s+cards\b/i] },
@@ -929,30 +930,30 @@ export function createEmptyCategorizedCompetencies(): CategorizedCompetencies {
   };
 }
 
+function normalizeRequirementLevel(val: unknown): RequirementLevel {
+  return val === 'preferred' || val === 'optional' ? val : 'required';
+}
+
 export function cloneCategorizedCompetencies(
   source?: Partial<CategorizedCompetencies> | null,
 ): CategorizedCompetencies {
   const empty = createEmptyCategorizedCompetencies();
   if (!source) return empty;
+
   for (const key of COMPETENCY_CATEGORY_ORDER) {
     const arr = source[key];
     if (Array.isArray(arr)) {
-      empty[key] = Array.from(
-        new Map(
-          arr
-            .filter(v => v && typeof v.label === 'string' && v.label.trim().length > 0)
-            .map(v => [
-              v.label.toLowerCase(),
-              {
-                label: v.label.trim(),
-                requirement:
-                  v.requirement === 'preferred' || v.requirement === 'optional'
-                    ? v.requirement
-                    : 'required',
-              },
-            ]),
-        ).values(),
-      );
+      const deduped = new Map<string, CompetencyItem>();
+      for (const v of arr) {
+        if (!v || typeof v.label !== 'string') continue;
+        const trimmed = v.label.trim();
+        if (!trimmed) continue;
+        deduped.set(trimmed.toLowerCase(), {
+          label: trimmed,
+          requirement: normalizeRequirementLevel(v.requirement),
+        });
+      }
+      empty[key] = Array.from(deduped.values());
     }
   }
   return empty;
@@ -964,6 +965,7 @@ export function flattenCategorizedItems(
   if (!source) return [];
   const seen = new Set<string>();
   const out: CompetencyItem[] = [];
+
   for (const key of COMPETENCY_CATEGORY_ORDER) {
     const list = source[key];
     if (!Array.isArray(list)) continue;
@@ -974,7 +976,10 @@ export function flattenCategorizedItems(
       const lower = trimmed.toLowerCase();
       if (seen.has(lower)) continue;
       seen.add(lower);
-      out.push({ label: trimmed, requirement: item.requirement || 'required' });
+      out.push({
+        label: trimmed,
+        requirement: normalizeRequirementLevel(item.requirement),
+      });
     }
   }
   return out;
@@ -1021,7 +1026,6 @@ export function extractCompetenciesFromText(text: string): ExtractedCompetencyPr
   for (const def of COMPETENCY_TAXONOMY) {
     let matched = false;
     let matchIndex = -1;
-
     for (const rx of def.patterns) {
       const strMatch = text.match(rx);
       if (strMatch && strMatch.index !== undefined) {
@@ -1030,7 +1034,6 @@ export function extractCompetenciesFromText(text: string): ExtractedCompetencyPr
         break;
       }
     }
-
     if (matched) {
       const req = getRequirementLevel(text, matchIndex);
       if (!byCategory[def.category].some(i => i.label === def.label)) {

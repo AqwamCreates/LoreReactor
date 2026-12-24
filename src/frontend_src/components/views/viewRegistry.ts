@@ -119,7 +119,7 @@ export const VIEW_MODE_REGISTRY: readonly ViewModeDefinition[] = [
         id: 'job browser',
         label: 'Job Browser',
         icon: '💼',
-        description: 'Gamified job missions',
+        description: 'Gamified job search',
         component: JobBrowserView,
         containerClass: 'mode-job-browser',
         managesOwnBackground: true,
