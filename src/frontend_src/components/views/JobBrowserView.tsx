@@ -213,7 +213,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const isLoading = useGenerationStore(s => s.isLoading);
     const isNarrating = useGenerationStore(s => s.isNarrating);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
-    const stopGeneration = useGenerationStore(s => s.stopGeneration);
 
     // ── Timeline Snapshot Playhead Resolution ──────────────────────────
     const viewIndex = useMemo(() => {
@@ -1821,31 +1820,25 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             <div className="jb-speech-bubble-header">
                                                 <span className="jb-speech-speaker">{activeRecruiter?.name || 'AI Recruiter'}</span>
                                                 <div className="jb-speech-actions">
-                                                    {isLoading ? (
-                                                        <button type="button" className="jb-speech-btn jb-speech-btn-stop" onClick={stopGeneration} title="Stop generation">⏹</button>
-                                                    ) : (
-                                                        <>
-                                                            {lastRecruiterMessage && onPlayVoice && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="jb-speech-btn"
-                                                                    onClick={() => onPlayVoice(lastRecruiterMessage.text, lastRecruiterMessage.character)}
-                                                                    title="Play Recruiter Voice"
-                                                                >
-                                                                    🔊
-                                                                </button>
-                                                            )}
-                                                            {lastRecruiterMessage && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="jb-speech-btn"
-                                                                    onClick={() => onRegenerateFromMessage(lastRecruiterMessage.id, interactionData?.protagonistIds || [])}
-                                                                    title="Regenerate Recruiter Advice"
-                                                                >
-                                                                    ↻
-                                                                </button>
-                                                            )}
-                                                        </>
+                                                    {!isLoading && lastRecruiterMessage && onPlayVoice && (
+                                                        <button
+                                                            type="button"
+                                                            className="jb-speech-btn"
+                                                            onClick={() => onPlayVoice(lastRecruiterMessage.text, lastRecruiterMessage.character)}
+                                                            title="Play Recruiter Voice"
+                                                        >
+                                                            🔊
+                                                        </button>
+                                                    )}
+                                                    {!isLoading && lastRecruiterMessage && (
+                                                        <button
+                                                            type="button"
+                                                            className="jb-speech-btn"
+                                                            onClick={() => onRegenerateFromMessage(lastRecruiterMessage.id, interactionData?.protagonistIds || [])}
+                                                            title="Regenerate Recruiter Advice"
+                                                        >
+                                                            ↻
+                                                        </button>
                                                     )}
                                                     <button
                                                         type="button"
