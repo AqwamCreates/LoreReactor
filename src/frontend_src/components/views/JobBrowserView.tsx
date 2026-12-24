@@ -1028,7 +1028,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         [activeRecruiter, isPointOnCharacter, onAvatarClick],
     );
 
-    // ── On-Demand Analysis & AI Recruiter Actions ──────────────────────
+    // ── On-Demand Analysis & Recruiter Actions ──────────────────────
     const dispatchRecruiterPrompt = useCallback(
         async (
             spokenPromptText: string,
@@ -1045,7 +1045,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 latestData.participants[0];
 
             if (!protag) {
-                addToast('Add a protagonist character to interact with your AI Recruiter.', 'error');
+                addToast('Add a protagonist character to interact with your Recruiter.', 'error');
                 return;
             }
 
@@ -1970,7 +1970,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     !isSpeechBubbleHidden ? (
                                         <div className="jb-speech-bubble">
                                             <div className="jb-speech-bubble-header">
-                                                <span className="jb-speech-speaker">{activeRecruiter?.name || 'AI Recruiter'}</span>
+                                                <span className="jb-speech-speaker">{activeRecruiter?.name || 'Recruiter'}</span>
                                                 <div className="jb-speech-actions">
                                                     {!isLoading && lastRecruiterMessage && onPlayVoice && (
                                                         <button
@@ -2011,7 +2011,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             type="button"
                                             className="jb-speech-reopen-pill"
                                             onClick={() => setIsSpeechBubbleHidden(false)}
-                                            title={`Show ${activeRecruiter?.name || 'AI Recruiter'}'s dialogue bubble`}
+                                            title={`Show ${activeRecruiter?.name || 'Recruiter'}'s dialogue bubble`}
                                         >
                                             <span>💬</span>
                                         </button>
@@ -2260,7 +2260,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     ) : (
                                         <>
                                             {activeTab === 'scouted' && 'No scouted jobs in this tab. Click "🛰️ Scout" to instantly fetch live listings!'}
-                                            {activeTab === 'suggested' && 'No Suggested jobs yet. Analyze jobs or ask your AI Recruiter to evaluate a job!'}
+                                            {activeTab === 'suggested' && 'No Suggested jobs yet. Analyze jobs or ask your Recruiter to evaluate a job!'}
                                             {activeTab === 'applied' && 'You have not applied to any jobs yet. Enter a job and click Apply Now!'}
                                         </>
                                     )}
@@ -2504,7 +2504,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
                                 {compiledActiveRecruiterVerdict && (
                                     <div className="jb-recruiter-note-box">
-                                        <span className="jb-section-title">💬 {activeRecruiter?.name || 'AI Recruiter'}&apos;s Verdict</span>
+                                        <span className="jb-section-title">💬 {activeRecruiter?.name || 'Recruiter'}&apos;s Verdict</span>
                                         <div className="jb-recruiter-verdict-body message-text">
                                             {formatDisplayMessageText(compiledActiveRecruiterVerdict)}
                                         </div>
@@ -2678,7 +2678,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             rows={4}
                                             value={customDescription}
                                             onChange={e => setCustomDescription(e.target.value)}
-                                            placeholder="Paste full job description here so your AI Recruiter can analyze required vs. preferred competencies and background checks..."
+                                            placeholder="Paste full job description here so your Recruiter can analyze required vs. preferred competencies and background checks..."
                                         />
                                     </div>
                                     <div className="editor-row-full">
@@ -2879,7 +2879,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             );
                                         }}
                                     >
-                                        💬 Ask AI Recruiter to Critique Resume
+                                        💬 Ask Recruiter to Critique Resume
                                     </button>
                                     <button type="button" className="jb-action-btn primary" onClick={() => void handleSaveResumeDraft()}>
                                         {!isCreatingNewResume && activeResumeFile
@@ -3038,7 +3038,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
                                     <span className="jb-modal-tag">MOCK INTERVIEW ARENA</span>
-                                    <h2>🎤 Practice with {activeRecruiter?.name || 'Your AI Recruiter'}</h2>
+                                    <h2>🎤 Practice with {activeRecruiter?.name || 'Your Recruiter'}</h2>
                                 </div>
                                 <button type="button" className="close-button" onClick={() => setActiveModal(null)}>×</button>
                             </div>
@@ -3158,7 +3158,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             {r.url && <img src={r.url} alt={r.name} className="jb-recruiter-thumb" />}
                                             <div className="jb-recruiter-row-info">
                                                 <strong>{r.name}</strong>
-                                                <span>{r.character.description || 'Personal AI Recruiter & Mock Interview Coach'}</span>
+                                                <span>{r.character.description || 'Personal Recruiter & Mock Interview Coach'}</span>
                                             </div>
                                             {activeRecruiter?.key === r.key && <span className="jb-skill-chip matched">ACTIVE</span>}
                                         </button>
