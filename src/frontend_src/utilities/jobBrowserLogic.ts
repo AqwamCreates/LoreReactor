@@ -24,6 +24,10 @@ import {
   type DecisionRequest,
 } from '../services/DecisionModelEngine';
 import { getDecisionModelStrategyEngine } from '../services/DecisionModelStrategyEngine';
+import {
+  getLocation,
+  getTimeDataFromCoordinates,
+} from '../services/LocationEngine';
 import { useChatStore } from '../hooks/useChatStore';
 import { getLocalMessageHistory } from './timelineLogic';
 import { sanitizeThinkingSyntax, sanitizeToolSyntax } from './promptLogic';
@@ -1314,35 +1318,70 @@ const BACKEND_CLOUD_PROXY_URL =
     ? `${window.location.protocol}//${window.location.hostname}:8448/api/cloud/proxy`
     : 'http://127.0.0.1:8448/api/cloud/proxy';
 
-const LOCATION_COUNTRY_ISO_RULES: ReadonlyArray<{ pattern: RegExp; iso: string }> = [
-  { pattern: /\b(?:malaysia|kuala lumpur|selangor|penang|johor|cyberjaya|putrajaya)\b/i, iso: 'my' },
-  { pattern: /\bsingapore\b/i, iso: 'sg' },
-  { pattern: /\b(?:united kingdom|england|scotland|wales|london|\buk\b)\b/i, iso: 'gb' },
-  { pattern: /\b(?:united states|usa|\bu\.s\.a?\b)\b/i, iso: 'us' },
-  { pattern: /\b(?:canada|toronto|vancouver|montreal)\b/i, iso: 'ca' },
-  { pattern: /\b(?:australia|sydney|melbourne|brisbane)\b/i, iso: 'au' },
-  { pattern: /\b(?:new zealand|auckland|wellington)\b/i, iso: 'nz' },
-  { pattern: /\b(?:germany|deutschland|berlin|munich|frankfurt)\b/i, iso: 'de' },
-  { pattern: /\b(?:france|paris)\b/i, iso: 'fr' },
-  { pattern: /\b(?:netherlands|amsterdam|rotterdam)\b/i, iso: 'nl' },
-  { pattern: /\b(?:switzerland|zurich|geneva)\b/i, iso: 'ch' },
-  { pattern: /\b(?:ireland|dublin)\b/i, iso: 'ie' },
-  { pattern: /\b(?:spain|madrid|barcelona)\b/i, iso: 'es' },
-  { pattern: /\b(?:italy|milan|rome)\b/i, iso: 'it' },
-  { pattern: /\b(?:poland|warsaw|krakow)\b/i, iso: 'pl' },
-  { pattern: /\b(?:sweden|stockholm)\b/i, iso: 'se' },
-  { pattern: /\b(?:japan|tokyo|osaka)\b/i, iso: 'jp' },
-  { pattern: /\b(?:south korea|korea|seoul)\b/i, iso: 'kr' },
-  { pattern: /\b(?:india|bengaluru|bangalore|mumbai|hyderabad|pune)\b/i, iso: 'in' },
-  { pattern: /\b(?:indonesia|jakarta)\b/i, iso: 'id' },
-  { pattern: /\b(?:philippines|manila)\b/i, iso: 'ph' },
-  { pattern: /\b(?:thailand|bangkok)\b/i, iso: 'th' },
-  { pattern: /\b(?:vietnam|ho chi minh|hanoi)\b/i, iso: 'vn' },
-  { pattern: /\b(?:taiwan|taipei)\b/i, iso: 'tw' },
-  { pattern: /\b(?:hong kong)\b/i, iso: 'hk' },
-  { pattern: /\b(?:united arab emirates|\buae\b|dubai|abu dhabi)\b/i, iso: 'ae' },
-  { pattern: /\b(?:brazil|brasil|são paulo|sao paulo)\b/i, iso: 'br' },
-  { pattern: /\b(?:mexico|mexico city)\b/i, iso: 'mx' },
+const LOCATION_COUNTRY_ISO_RULES: ReadonlyArray<{ pattern: RegExp; iso: string; defaultLocation: string }> = [
+  { pattern: /\b(?:malaysia|kuala lumpur|selangor|penang|johor|cyberjaya|putrajaya|seri kembangan|petaling jaya|sarawak|sabah)\b/i, iso: 'my', defaultLocation: 'Malaysia' },
+  { pattern: /\bsingapore\b/i, iso: 'sg', defaultLocation: 'Singapore' },
+  { pattern: /\b(?:united kingdom|england|scotland|wales|london|\buk\b)\b/i, iso: 'gb', defaultLocation: 'United Kingdom' },
+  { pattern: /\b(?:united states|usa|\bu\.s\.a?\b)\b/i, iso: 'us', defaultLocation: 'United States' },
+  { pattern: /\b(?:canada|toronto|vancouver|montreal)\b/i, iso: 'ca', defaultLocation: 'Canada' },
+  { pattern: /\b(?:australia|sydney|melbourne|brisbane)\b/i, iso: 'au', defaultLocation: 'Australia' },
+  { pattern: /\b(?:new zealand|auckland|wellington)\b/i, iso: 'nz', defaultLocation: 'New Zealand' },
+  { pattern: /\b(?:germany|deutschland|berlin|munich|frankfurt)\b/i, iso: 'de', defaultLocation: 'Germany' },
+  { pattern: /\b(?:france|paris)\b/i, iso: 'fr', defaultLocation: 'France' },
+  { pattern: /\b(?:netherlands|amsterdam|rotterdam)\b/i, iso: 'nl', defaultLocation: 'Netherlands' },
+  { pattern: /\b(?:switzerland|zurich|geneva)\b/i, iso: 'ch', defaultLocation: 'Switzerland' },
+  { pattern: /\b(?:ireland|dublin)\b/i, iso: 'ie', defaultLocation: 'Ireland' },
+  { pattern: /\b(?:spain|madrid|barcelona)\b/i, iso: 'es', defaultLocation: 'Spain' },
+  { pattern: /\b(?:italy|milan|rome)\b/i, iso: 'it', defaultLocation: 'Italy' },
+  { pattern: /\b(?:poland|warsaw|krakow)\b/i, iso: 'pl', defaultLocation: 'Poland' },
+  { pattern: /\b(?:sweden|stockholm)\b/i, iso: 'se', defaultLocation: 'Sweden' },
+  { pattern: /\b(?:japan|tokyo|osaka)\b/i, iso: 'jp', defaultLocation: 'Japan' },
+  { pattern: /\b(?:south korea|korea|seoul)\b/i, iso: 'kr', defaultLocation: 'South Korea' },
+  { pattern: /\b(?:india|bengaluru|bangalore|mumbai|hyderabad|pune)\b/i, iso: 'in', defaultLocation: 'India' },
+  { pattern: /\b(?:indonesia|jakarta)\b/i, iso: 'id', defaultLocation: 'Indonesia' },
+  { pattern: /\b(?:philippines|manila)\b/i, iso: 'ph', defaultLocation: 'Philippines' },
+  { pattern: /\b(?:thailand|bangkok)\b/i, iso: 'th', defaultLocation: 'Thailand' },
+  { pattern: /\b(?:vietnam|ho chi minh|hanoi)\b/i, iso: 'vn', defaultLocation: 'Vietnam' },
+  { pattern: /\b(?:taiwan|taipei)\b/i, iso: 'tw', defaultLocation: 'Taiwan' },
+  { pattern: /\b(?:hong kong)\b/i, iso: 'hk', defaultLocation: 'Hong Kong' },
+  { pattern: /\b(?:united arab emirates|\buae\b|dubai|abu dhabi)\b/i, iso: 'ae', defaultLocation: 'United Arab Emirates' },
+  { pattern: /\b(?:brazil|brasil|são paulo|sao paulo)\b/i, iso: 'br', defaultLocation: 'Brazil' },
+  { pattern: /\b(?:mexico|mexico city)\b/i, iso: 'mx', defaultLocation: 'Mexico' },
+];
+
+const TIMEZONE_COUNTRY_FALLBACK_RULES: ReadonlyArray<{
+  pattern: RegExp;
+  location: string;
+  countryCode: string;
+}> = [
+  { pattern: /^Asia\/(?:Kuala_Lumpur|Kuching)$/i, location: 'Malaysia', countryCode: 'my' },
+  { pattern: /^Asia\/Singapore$/i, location: 'Singapore', countryCode: 'sg' },
+  { pattern: /^Asia\/Tokyo$/i, location: 'Tokyo, Japan', countryCode: 'jp' },
+  { pattern: /^Asia\/Seoul$/i, location: 'Seoul, South Korea', countryCode: 'kr' },
+  { pattern: /^Asia\/(?:Jakarta|Pontianak|Makassar|Jayapura)$/i, location: 'Indonesia', countryCode: 'id' },
+  { pattern: /^Asia\/Manila$/i, location: 'Manila, Philippines', countryCode: 'ph' },
+  { pattern: /^Asia\/Bangkok$/i, location: 'Bangkok, Thailand', countryCode: 'th' },
+  { pattern: /^Asia\/(?:Ho_Chi_Minh|Saigon|Hanoi)$/i, location: 'Vietnam', countryCode: 'vn' },
+  { pattern: /^Asia\/Taipei$/i, location: 'Taipei, Taiwan', countryCode: 'tw' },
+  { pattern: /^Asia\/Hong_Kong$/i, location: 'Hong Kong', countryCode: 'hk' },
+  { pattern: /^Asia\/(?:Kolkata|Calcutta)$/i, location: 'India', countryCode: 'in' },
+  { pattern: /^Asia\/Dubai$/i, location: 'Dubai, United Arab Emirates', countryCode: 'ae' },
+  { pattern: /^Europe\/London$/i, location: 'United Kingdom', countryCode: 'gb' },
+  { pattern: /^Europe\/Berlin$/i, location: 'Germany', countryCode: 'de' },
+  { pattern: /^Europe\/Amsterdam$/i, location: 'Netherlands', countryCode: 'nl' },
+  { pattern: /^Europe\/Paris$/i, location: 'France', countryCode: 'fr' },
+  { pattern: /^Europe\/Zurich$/i, location: 'Switzerland', countryCode: 'ch' },
+  { pattern: /^Europe\/Dublin$/i, location: 'Ireland', countryCode: 'ie' },
+  { pattern: /^Europe\/Stockholm$/i, location: 'Sweden', countryCode: 'se' },
+  { pattern: /^Europe\/Warsaw$/i, location: 'Poland', countryCode: 'pl' },
+  { pattern: /^Europe\/Madrid$/i, location: 'Spain', countryCode: 'es' },
+  { pattern: /^Europe\/Rome$/i, location: 'Italy', countryCode: 'it' },
+  { pattern: /^Australia\//i, location: 'Australia', countryCode: 'au' },
+  { pattern: /^Pacific\/Auckland$/i, location: 'New Zealand', countryCode: 'nz' },
+  { pattern: /^America\/(?:Toronto|Vancouver|Montreal|Edmonton|Winnipeg|Halifax|St_Johns)$/i, location: 'Canada', countryCode: 'ca' },
+  { pattern: /^America\/(?:Mexico_City|Monterrey|Tijuana|Cancun)$/i, location: 'Mexico', countryCode: 'mx' },
+  { pattern: /^America\/(?:Sao_Paulo|Manaus|Fortaleza|Recife)$/i, location: 'Brazil', countryCode: 'br' },
+  { pattern: /^(?:America\/(?:New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Indiana|Boise)|Pacific\/Honolulu)/i, location: 'United States', countryCode: 'us' },
 ];
 
 function resolveSearchCountryIso(
@@ -1356,6 +1395,229 @@ function resolveSearchCountryIso(
     if (rule.pattern.test(locationText)) return rule.iso;
   }
   return undefined;
+}
+
+/**
+ * Resolves the user's real-world location and ISO country code strictly via `LocationEngine.ts`
+ * (`getLocation` GPS coordinates + `getTimeDataFromCoordinates` Luxon timezone resolution).
+ */
+export async function resolveScoutLocationFromEngine(signal?: AbortSignal): Promise<{
+  location: string;
+  countryCode: string;
+}> {
+  const coords = await getLocation();
+  if (signal?.aborted) {
+    return { location: '', countryCode: '' };
+  }
+
+  const timeData = getTimeDataFromCoordinates(coords?.latitude, coords?.longitude);
+  const zoneName = timeData.luxonTimestamp.zoneName || '';
+
+  if (coords) {
+    const geoAbort = new AbortController();
+    const timeoutId = setTimeout(() => geoAbort.abort(), 2500);
+    const onParentAbort = () => geoAbort.abort();
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+
+    try {
+      const geoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
+        coords.latitude,
+      )}&longitude=${encodeURIComponent(coords.longitude)}&localityLanguage=en`;
+      const resp = await fetch(geoUrl, { signal: geoAbort.signal });
+      if (resp.ok) {
+        const geo = await resp.json();
+        const iso = typeof geo?.countryCode === 'string' ? geo.countryCode.trim().toLowerCase() : '';
+        const city = typeof geo?.city === 'string' && geo.city.trim()
+          ? geo.city.trim()
+          : typeof geo?.locality === 'string'
+            ? geo.locality.trim()
+            : '';
+        const subdivision =
+          typeof geo?.principalSubdivision === 'string' ? geo.principalSubdivision.trim() : '';
+        const countryName =
+          typeof geo?.countryName === 'string'
+            ? geo.countryName.replace(/\s*\(the\)\s*$/i, '').trim()
+            : '';
+
+        const seenParts = new Set<string>();
+        const locParts: string[] = [];
+        for (const part of [city, subdivision, countryName]) {
+          if (!part) continue;
+          const lower = part.toLowerCase();
+          if (seenParts.has(lower)) continue;
+          seenParts.add(lower);
+          locParts.push(part);
+        }
+
+        if (locParts.length > 0 || /^[a-z]{2}$/.test(iso)) {
+          return {
+            location: locParts.join(', '),
+            countryCode: /^[a-z]{2}$/.test(iso) ? iso : resolveSearchCountryIso(locParts.join(', '), '') || '',
+          };
+        }
+      }
+    } catch {
+      // Offline or reverse-geocode timed out; fall back to LocationEngine timezone below
+    } finally {
+      clearTimeout(timeoutId);
+      signal?.removeEventListener('abort', onParentAbort);
+    }
+  }
+
+  for (const tzRule of TIMEZONE_COUNTRY_FALLBACK_RULES) {
+    if (tzRule.pattern.test(zoneName)) {
+      return {
+        location: tzRule.location,
+        countryCode: tzRule.countryCode,
+      };
+    }
+  }
+
+  if (zoneName.includes('/')) {
+    const cityFromZone = zoneName.split('/').pop()?.replace(/_/g, ' ').trim() || '';
+    const inferredIso = resolveSearchCountryIso(cityFromZone, '') || '';
+    if (cityFromZone) {
+      return { location: cityFromZone, countryCode: inferredIso };
+    }
+  }
+
+  return { location: '', countryCode: '' };
+}
+
+const TARGET_ROLE_HEADLINE_REGEX =
+  /\b((?:(?:Senior|Junior|Lead|Principal|Staff|Associate|Full[- ]Stack|Front[- ]End|Back[- ]End|Machine Learning|Deep Learning|Artificial Intelligence|AI|ML|Data|Cloud|DevOps|Site Reliability|SRE|Platform|Systems|Security|Cybersecurity|Embedded|Firmware|Mobile|iOS|Android|Web|Game|Gameplay|Roblox|Graphics|Engine|Robotics|Computer Vision|NLP|QA|Test|Automation|Solutions|Enterprise|Software|Product|Technical|UI\/UX|UX|UI)\s+){1,3}(?:Engineer|Developer|Scientist|Architect|Designer|Analyst|Researcher|Programmer|Specialist|Consultant|Manager|Administrator|Producer))\b/i;
+
+function extractTargetRoleFromCandidateText(text: string): string | null {
+  if (!text || !text.trim()) return null;
+  const topSlice = text
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+    .slice(0, 35)
+    .join('\n');
+
+  const match = topSlice.match(TARGET_ROLE_HEADLINE_REGEX) || text.match(TARGET_ROLE_HEADLINE_REGEX);
+  if (!match?.[1]) return null;
+  return match[1].replace(/\s{2,}/g, ' ').trim();
+}
+
+export interface InstantScoutDerivedParams {
+  query: string;
+  location: string;
+  countryCode: string;
+  workArrangementFilter: 'all' | WorkArrangement;
+  tenureFilter: 'all' | JobTenureType;
+  scheduleFilter: 'all' | JobScheduleType;
+  seniorityFilter: 'all' | JobSeniorityLevel;
+}
+
+/**
+ * Derives zero-config Instant Scout parameters from:
+ * 1. Top search bar (`filterQuery`) if typed by the user, OR equipped resume + protagonist chat + fallback
+ * 2. Real-world location & ISO country code via `LocationEngine.ts`
+ */
+export async function deriveInstantScoutParams(params: {
+  filterQuery: string;
+  resumeText: string;
+  interactionData: InteractionData | null;
+  protagonistCharacter?: Character | null;
+  recruiterCharacter?: Character | null;
+  recruiterTimelineId?: number;
+  campaign?: PersistedJobCampaignData | null;
+  signal?: AbortSignal;
+}): Promise<InstantScoutDerivedParams> {
+  const {
+    filterQuery,
+    resumeText,
+    interactionData,
+    protagonistCharacter,
+    recruiterCharacter,
+    recruiterTimelineId,
+    campaign,
+    signal,
+  } = params;
+
+  const engineGeo = await resolveScoutLocationFromEngine(signal);
+
+  const trimmedFilter = filterQuery.trim();
+  if (trimmedFilter) {
+    let explicitIso = '';
+    let explicitLocation = '';
+    for (const rule of LOCATION_COUNTRY_ISO_RULES) {
+      const m = trimmedFilter.match(rule.pattern);
+      if (m) {
+        explicitIso = rule.iso;
+        explicitLocation = m[0].trim();
+        break;
+      }
+    }
+
+    const workArrangementFilter: 'all' | WorkArrangement = WORK_ARRANGEMENT_PATTERNS.remote.test(trimmedFilter)
+      ? 'remote'
+      : WORK_ARRANGEMENT_PATTERNS.hybrid.test(trimmedFilter)
+        ? 'hybrid'
+        : 'all';
+
+    return {
+      query: trimmedFilter,
+      location: explicitLocation || engineGeo.location,
+      countryCode: explicitIso || engineGeo.countryCode,
+      workArrangementFilter,
+      tenureFilter: JOB_TENURE_CONTRACT_PATTERN.test(trimmedFilter) ? 'contract' : 'all',
+      scheduleFilter: JOB_SCHEDULE_PART_TIME_PATTERN.test(trimmedFilter) ? 'part-time' : 'all',
+      seniorityFilter: JOB_SENIORITY_PATTERNS.senior.test(trimmedFilter)
+        ? 'senior'
+        : JOB_SENIORITY_PATTERNS.junior.test(trimmedFilter)
+          ? 'junior'
+          : 'all',
+    };
+  }
+
+  const { protagonistTextCombined } = buildJobEvaluationConversationContext(
+    interactionData,
+    recruiterCharacter,
+    recruiterTimelineId,
+  );
+
+  const combinedEvidence = [
+    resumeText,
+    protagonistTextCombined,
+    protagonistCharacter?.description || '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  let derivedQuery = extractTargetRoleFromCandidateText(resumeText) ||
+    extractTargetRoleFromCandidateText(protagonistTextCombined);
+
+  if (!derivedQuery && combinedEvidence.trim()) {
+    const extracted = extractCompetenciesFromText(combinedEvidence);
+    const coreSkills = [
+      ...extracted.byCategory.technical.map(i => i.label),
+      ...extracted.byCategory.tools.map(i => i.label),
+    ].slice(0, 2);
+
+    if (coreSkills.length > 0) {
+      derivedQuery = `${coreSkills.join(' ')} Engineer`;
+    }
+  }
+
+  if (!derivedQuery) {
+    derivedQuery =
+      campaign?.lastSearchQuery?.trim() ||
+      extractTargetRoleFromCandidateText(protagonistCharacter?.description || '') ||
+      'Software Engineer';
+  }
+
+  return {
+    query: derivedQuery,
+    location: engineGeo.location || campaign?.lastSearchLocation || '',
+    countryCode: engineGeo.countryCode || campaign?.lastSearchCountry || '',
+    workArrangementFilter: 'all',
+    tenureFilter: 'all',
+    scheduleFilter: 'all',
+    seniorityFilter: 'all',
+  };
 }
 
 async function fetchJsonViaCloudProxy(
@@ -1457,7 +1719,7 @@ export async function searchJobsFromApis(params: {
 
   if (!tryJSearch && !trySerpApi) {
     warnings.push(
-      'No OpenWeb Ninja (JSearch) or SerpApi (Google Jobs) key found in the active API Key Container. Configure a key in "Configure" or add a custom job manually.',
+      'No OpenWeb Ninja (JSearch) or SerpApi (Google Jobs) key found in the active API Key Container.',
     );
     return { jobs: [], usedProviders: [], warnings };
   }
@@ -1679,8 +1941,22 @@ export async function searchJobsFromApis(params: {
             { Accept: 'application/json' },
             signal,
           );
+          if (
+            cleanSearchLocation &&
+            data?.error &&
+            /location|unsupported/i.test(String(data.error))
+          ) {
+            data = await fetchJsonViaCloudProxy(
+              buildSerpUrl(serpApiKey, false),
+              { Accept: 'application/json' },
+              signal,
+            );
+          }
         } catch (locErr: any) {
-          if (cleanSearchLocation && locErr?.status === 400) {
+          if (
+            cleanSearchLocation &&
+            (locErr?.status === 400 || /location|unsupported/i.test(String(locErr?.message || '')))
+          ) {
             data = await fetchJsonViaCloudProxy(
               buildSerpUrl(serpApiKey, false),
               { Accept: 'application/json' },

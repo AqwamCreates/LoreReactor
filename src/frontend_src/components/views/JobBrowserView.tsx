@@ -1,5 +1,4 @@
 // src/frontend_src/components/views/JobBrowserView.tsx
-
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { v4 as uuidv4 } from 'uuid';
@@ -57,12 +56,10 @@ import {
 } from '../../dictionaries/jobParsingPatterns';
 import {
     JOB_CAMPAIGN_STORAGE_PATH,
-    JOB_SEARCH_COUNTRIES,
     type ComputedJobMatch,
     type JobBackgroundChecks,
     type JobItem,
     type JobScheduleType,
-    type JobSearchProvider,
     type JobSeniorityLevel,
     type JobTab,
     type JobTenureType,
@@ -73,6 +70,7 @@ import {
     computeMarketSkillOverlap,
     createDefaultBackgroundChecks,
     cycleTristateInteger,
+    deriveInstantScoutParams,
     extractCompetenciesFromText,
     extractReadableTextFromResumeFile,
     extractReadableTextFromStoredResume,
@@ -92,7 +90,7 @@ import { FileDropArea, type AcceptedFileCategory } from '../FileDropArea';
 type ActiveOverlayModal =
     | 'guide'
     | 'briefing'
-    | 'scout'
+    | 'custom-job'
     | 'resume'
     | 'overlap'
     | 'mock'
@@ -282,17 +280,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [overlapCategoryFilter, setOverlapCategoryFilter] = useState<'all' | CompetencyCategory>('all');
     const [isSpeechBubbleHidden, setIsSpeechBubbleHidden] = useState(false);
     const [jobFilterQuery, setJobFilterQuery] = useState('');
-
-    const [searchQuery, setSearchQuery] = useState('');
-    const [searchLocation, setSearchLocation] = useState('');
-    const [searchCountry, setSearchCountry] = useState('');
-    const [workArrangementFilter, setWorkArrangementFilter] = useState<'all' | WorkArrangement>('all');
-    const [tenureFilter, setTenureFilter] = useState<'all' | JobTenureType>('all');
-    const [scheduleFilter, setScheduleFilter] = useState<'all' | JobScheduleType>('all');
-    const [seniorityFilter, setSeniorityFilter] = useState<'all' | JobSeniorityLevel>('all');
-    const [experienceYearsFilter, setExperienceYearsFilter] = useState<string>('');
-    const [experienceMonthsFilter, setExperienceMonthsFilter] = useState<string>('');
-    const [searchProvider, setSearchProvider] = useState<JobSearchProvider>('auto');
     const [isScouting, setIsScouting] = useState(false);
 
     const [resumeContent, setResumeContent] = useState<string>('');
@@ -302,7 +289,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const [newResumeFileName, setNewResumeFileName] = useState<string>('Resume.md');
     const resumeUploadInputRef = useRef<HTMLInputElement | null>(null);
 
-    const [showCustomJobForm, setShowCustomJobForm] = useState(false);
     const [customTitle, setCustomTitle] = useState('');
     const [customOrganization, setCustomOrganization] = useState('');
     const [customLocation, setCustomLocation] = useState('');
@@ -360,7 +346,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             setIsEditingResume(false);
             setIsCreatingNewResume(false);
             setNewResumeFileName('Resume.md');
-            setShowCustomJobForm(false);
             setCustomTitle('');
             setCustomOrganization('');
             setCustomLocation('');
@@ -386,20 +371,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         loadPersistedJobCampaign(snapshotInteractionData).then(loaded => {
             if (cancelled) return;
             setCampaign(loaded);
-            setSearchQuery(loaded.lastSearchQuery);
-            setSearchLocation(loaded.lastSearchLocation);
-            setSearchCountry(loaded.lastSearchCountry);
-            setSearchProvider(loaded.lastSearchProvider);
-            setWorkArrangementFilter(loaded.workArrangementFilter);
-            setTenureFilter(loaded.tenureFilter);
-            setScheduleFilter(loaded.scheduleFilter);
-            setSeniorityFilter(loaded.seniorityFilter);
-            setExperienceYearsFilter(
-                loaded.experienceYearsFilter !== null ? String(loaded.experienceYearsFilter) : '',
-            );
-            setExperienceMonthsFilter(
-                loaded.experienceMonthsFilter !== null ? String(loaded.experienceMonthsFilter) : '',
-            );
         });
         return () => {
             cancelled = true;
@@ -533,12 +504,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 updatedAt: Date.now(),
             };
             const finalData = savePersistedJobCampaignToHistories(workingData, nextCampaign);
+
             setIsCreatingNewResume(false);
             setCampaign(nextCampaign);
             setResumeContent(lastReadableText);
             setResumeDraft(lastReadableText);
             setInteractionData(finalData);
             await saveRawInteractionData(finalData);
+
             addToast(
                 replacedExistingSlot && incomingFiles.length === 1
                     ? `Replaced Resume #${lastFileIndex} with "${lastFileName}"!`
@@ -586,10 +559,8 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const handleSaveResumeDraft = useCallback(async () => {
         const latestData = useChatStore.getState().interactionData ?? interactionData;
         if (!latestData) return;
-
         const activeCampaign = campaign ?? (await loadPersistedJobCampaign(latestData));
         const existingPaths = new Set(getActiveFiles(latestData).map(f => f.path.toLowerCase()));
-
         const isReplacingExisting = !isCreatingNewResume && Boolean(activeResumeFile);
         const targetPath = isReplacingExisting
             ? activeResumeFile!.path
@@ -609,12 +580,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             updatedAt: Date.now(),
         };
         const finalData = savePersistedJobCampaignToHistories(updatedData, nextCampaign);
+
         setIsCreatingNewResume(false);
         setCampaign(nextCampaign);
         setResumeContent(resumeDraft);
         setIsEditingResume(false);
         setInteractionData(finalData);
         await saveRawInteractionData(finalData);
+
         addToast(
             isReplacingExisting
                 ? `Updated "${getFileBaseName(targetPath)}" (#${fileIndex}).`
@@ -674,14 +647,17 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
     const filteredMatchesForTab = useMemo(() => {
         const byTab = computedMatches.filter(m => m.job.status === activeTab);
-        const q = jobFilterQuery.trim().toLowerCase();
-        if (!q) return byTab;
+        const tokens = jobFilterQuery
+            .trim()
+            .toLowerCase()
+            .split(/\s+/)
+            .filter(Boolean);
+        if (tokens.length === 0) return byTab;
 
         return byTab.filter(m => {
             const confirmedChecks = BACKGROUND_CHECK_DEFINITIONS.filter(
                 def => m.job.backgroundChecks?.[def.key] === 1,
             ).map(def => `${def.shortLabel} ${def.label}`);
-
             const expBadge = formatWorkExperienceBadge(m.job.experienceYears, m.job.experienceMonths);
             const compBadge =
                 formatCompensationAndWorkBadge(
@@ -690,7 +666,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     m.job.workAmount,
                     m.job.workMetric,
                 ) || '';
-
             const haystack = [
                 m.job.title,
                 m.job.organization,
@@ -712,7 +687,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             ]
                 .join(' ')
                 .toLowerCase();
-            return haystack.includes(q);
+            return tokens.every(token => haystack.includes(token));
         });
     }, [computedMatches, activeTab, jobFilterQuery]);
 
@@ -825,13 +800,11 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     m.character &&
                     getCharacterTimelineKey(m.character.id, m.timelineId) === key,
             ) as TextMessage | undefined;
-
             const url =
                 (last ? portraitUrlCache.get(last.id) : null) ??
                 portraitUrlCache.get(key) ??
                 portraitUrlCache.get(`${i.character.id}`) ??
                 getCharacterImageUrl(i.character.id, 'neutral');
-
             return {
                 ...i,
                 key,
@@ -1043,12 +1016,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                 protagonistChar ||
                 interactionData.participants.find(p => interactionData.protagonistIds?.includes(p.id)) ||
                 interactionData.participants[0];
-
             if (!protag) {
                 addToast('Add a protagonist character to interact with your AI Recruiter.', 'error');
                 return;
             }
-
             setIsSpeechBubbleHidden(false);
             if (activeRecruiter) {
                 await chatSessionCoordinator.sendDirectedAction(
@@ -1069,13 +1040,13 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         async (targetJob: JobItem, recordVerdict = false) => {
             const latestData = useChatStore.getState().interactionData ?? interactionData;
             if (!latestData) return;
-
             const originSessionId = latestData.id;
+
             analyzeAbortRef.current?.abort();
             const controller = new AbortController();
             analyzeAbortRef.current = controller;
-
             setIsAnalyzingJobId(targetJob.id);
+
             try {
                 const latestCampaign = await loadPersistedJobCampaign(latestData);
                 const freshResumeText = isCreatingNewResume
@@ -1083,6 +1054,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     : (await readEquippedResumeText(latestData, latestCampaign.activeResumeFileIndex)) ||
                       resumeContent;
                 const currentJob = latestCampaign.jobs.find(j => j.id === targetJob.id) ?? targetJob;
+
                 const analyzedJob = await analyzeJob({
                     job: currentJob,
                     resumeText: freshResumeText,
@@ -1097,16 +1069,17 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
                 const postAnalyzeData = useChatStore.getState().interactionData ?? latestData;
                 if (postAnalyzeData.id !== originSessionId) return;
-
                 const postAnalyzeCampaign = await loadPersistedJobCampaign(postAnalyzeData);
                 const updatedJobs = postAnalyzeCampaign.jobs.map(j =>
                     j.id === analyzedJob.id ? analyzedJob : j,
                 );
+
                 persistCampaign(
                     { ...postAnalyzeCampaign, jobs: updatedJobs, updatedAt: Date.now() },
                     postAnalyzeData,
                     originSessionId,
                 );
+
                 const promotedNote =
                     currentJob.status === 'scouted' && analyzedJob.status === 'suggested'
                         ? ' (Promoted to ⭐ Suggested!)'
@@ -1139,19 +1112,20 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     const handleAnalyzeAllJobs = useCallback(async () => {
         const latestData = useChatStore.getState().interactionData ?? interactionData;
         if (!latestData || !campaign) return;
-
         const originSessionId = latestData.id;
+
         analyzeAbortRef.current?.abort();
         const controller = new AbortController();
         analyzeAbortRef.current = controller;
-
         setIsBatchAnalyzing(true);
+
         try {
             const latestCampaign = await loadPersistedJobCampaign(latestData);
             const freshResumeText = isCreatingNewResume
                 ? resumeDraft
                 : (await readEquippedResumeText(latestData, latestCampaign.activeResumeFileIndex)) ||
                   resumeContent;
+
             const updatedJobs: JobItem[] = [];
             for (const job of latestCampaign.jobs) {
                 if (controller.signal.aborted) return;
@@ -1171,7 +1145,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
             const postAnalyzeData = useChatStore.getState().interactionData ?? latestData;
             if (postAnalyzeData.id !== originSessionId) return;
-
             persistCampaign(
                 { ...latestCampaign, jobs: updatedJobs, updatedAt: Date.now() },
                 postAnalyzeData,
@@ -1422,42 +1395,51 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         [handleMoveJobToTab, addToast],
     );
 
-    // ── Live API Scouting & Manual Job Creation ────────────────────────
-    const handleRunApiScout = useCallback(async () => {
+    // ── Instant Live API Scouting & Manual Custom Job Creation ─────────
+    const handleInstantScout = useCallback(async () => {
         const originData = useChatStore.getState().interactionData ?? interactionData;
         if (!campaign || !originData) return;
-
         const originSessionId = originData.id;
+
         scoutAbortRef.current?.abort();
         const controller = new AbortController();
         scoutAbortRef.current = controller;
-
         setIsScouting(true);
-        const parsedYearsFilter =
-            experienceYearsFilter.trim() !== ''
-                ? Math.max(0, Number.parseInt(experienceYearsFilter, 10) || 0)
-                : null;
-        const parsedMonthsFilter =
-            experienceMonthsFilter.trim() !== ''
-                ? Math.max(0, Math.min(11, Number.parseInt(experienceMonthsFilter, 10) || 0))
-                : null;
 
         try {
+            const latestCampaignPre = await loadPersistedJobCampaign(originData);
+            const freshResumeText = isCreatingNewResume
+                ? resumeDraft
+                : (await readEquippedResumeText(originData, latestCampaignPre.activeResumeFileIndex)) ||
+                  resumeContent;
+            if (controller.signal.aborted) return;
+
+            const derived = await deriveInstantScoutParams({
+                filterQuery: jobFilterQuery,
+                resumeText: freshResumeText,
+                interactionData: originData,
+                protagonistCharacter: protagonistChar,
+                recruiterCharacter: activeRecruiter?.character ?? null,
+                recruiterTimelineId: activeRecruiter?.timelineId,
+                campaign: latestCampaignPre,
+                signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
+
             const { jobs: fetchedJobs, usedProviders, warnings } = await searchJobsFromApis({
-                query: searchQuery,
-                location: searchLocation,
-                countryCode: searchCountry,
-                workArrangementFilter,
-                tenureFilter,
-                scheduleFilter,
-                seniorityFilter,
-                experienceYearsFilter: parsedYearsFilter,
-                experienceMonthsFilter: parsedMonthsFilter,
-                provider: searchProvider,
+                query: derived.query,
+                location: derived.location,
+                countryCode: derived.countryCode,
+                workArrangementFilter: derived.workArrangementFilter,
+                tenureFilter: derived.tenureFilter,
+                scheduleFilter: derived.scheduleFilter,
+                seniorityFilter: derived.seniorityFilter,
+                experienceYearsFilter: null,
+                experienceMonthsFilter: null,
+                provider: 'auto',
                 apiKeyContainer: selectedApiKeyContainer,
                 signal: controller.signal,
             });
-
             if (controller.signal.aborted) return;
 
             if (warnings.length > 0) {
@@ -1470,34 +1452,30 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             const latestCampaign = await loadPersistedJobCampaign(latestData);
             const existingIds = new Set(latestCampaign.jobs.map(j => j.id));
             const existingFingerprints = new Set(latestCampaign.jobs.map(j => getJobFingerprint(j)));
-
             const dedupedNew = fetchedJobs.filter(
                 j => !existingIds.has(j.id) && !existingFingerprints.has(getJobFingerprint(j)),
             );
 
             const nextCampaign: PersistedJobCampaignData = {
                 ...latestCampaign,
-                campaignTitle: searchQuery.trim() || latestCampaign.campaignTitle,
-                lastSearchQuery: searchQuery,
-                lastSearchLocation: searchLocation,
-                lastSearchCountry: searchCountry,
-                lastSearchProvider: searchProvider,
-                workArrangementFilter,
-                tenureFilter,
-                scheduleFilter,
-                seniorityFilter,
-                experienceYearsFilter: parsedYearsFilter,
-                experienceMonthsFilter: parsedMonthsFilter,
+                campaignTitle: derived.query.trim() || latestCampaign.campaignTitle,
+                lastSearchQuery: derived.query,
+                lastSearchLocation: derived.location,
+                lastSearchCountry: derived.countryCode,
+                lastSearchProvider: 'auto',
+                workArrangementFilter: derived.workArrangementFilter,
+                tenureFilter: derived.tenureFilter,
+                scheduleFilter: derived.scheduleFilter,
+                seniorityFilter: derived.seniorityFilter,
                 jobs: dedupedNew.length > 0 ? [...dedupedNew, ...latestCampaign.jobs] : latestCampaign.jobs,
                 updatedAt: Date.now(),
             };
-
             persistCampaign(nextCampaign, latestData, originSessionId);
 
             if (fetchedJobs.length === 0) {
                 if (warnings.length === 0) {
                     addToast(
-                        `No job listings matched "${searchQuery || searchLocation}" via ${usedProviders.join(' & ') || searchProvider}. Try broadening filters or country index.`,
+                        `No job listings matched "${derived.query}"${derived.location ? ` in ${derived.location}` : ''} via ${usedProviders.join(' & ') || 'Job APIs'}.`,
                         'info',
                     );
                 }
@@ -1506,17 +1484,18 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
 
             if (dedupedNew.length === 0) {
                 addToast(
-                    `All ${fetchedJobs.length} matching jobs from ${usedProviders.join(' & ')} are already on your board.`,
+                    `All ${fetchedJobs.length} matching "${derived.query}" jobs from ${usedProviders.join(' & ')} are already on your board.`,
                     'info',
                 );
                 setActiveTab('scouted');
-                setActiveModal(null);
                 return;
             }
 
             setActiveTab('scouted');
-            setActiveModal(null);
-            addToast(`Scouted ${dedupedNew.length} new jobs via ${usedProviders.join(' & ')}!`, 'success');
+            addToast(
+                `Scouted ${dedupedNew.length} new "${derived.query}" jobs${derived.location ? ` (${derived.location})` : ''} via ${usedProviders.join(' & ')}!`,
+                'success',
+            );
         } catch (err) {
             if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
             addToast(`Job scouting failed: ${(err as Error).message}`, 'error');
@@ -1529,16 +1508,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
     }, [
         interactionData,
         campaign,
-        searchQuery,
-        searchLocation,
-        searchCountry,
-        workArrangementFilter,
-        tenureFilter,
-        scheduleFilter,
-        seniorityFilter,
-        experienceYearsFilter,
-        experienceMonthsFilter,
-        searchProvider,
+        isCreatingNewResume,
+        resumeDraft,
+        resumeContent,
+        jobFilterQuery,
+        protagonistChar,
+        activeRecruiter,
         selectedApiKeyContainer,
         persistCampaign,
         addToast,
@@ -1566,7 +1541,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             id: `custom-${uuidv4()}`,
             title: customTitle.trim(),
             organization: customOrganization.trim(),
-            location: normalizeJobLocation(customLocation, searchLocation),
+            location: normalizeJobLocation(customLocation, campaign.lastSearchLocation),
             workArrangement: customWorkArrangement,
             tenureType: customTenureType,
             scheduleType: customScheduleType,
@@ -1596,6 +1571,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
             updatedAt: now,
         };
         persistCampaign(nextCampaign);
+
         setCustomTitle('');
         setCustomOrganization('');
         setCustomLocation('');
@@ -1610,7 +1586,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         setCustomDescription('');
         setCustomOrganizationInfo('');
         setCustomBackgroundChecks(createDefaultBackgroundChecks());
-        setShowCustomJobForm(false);
         setActiveModal(null);
         setActiveTab('scouted');
         addToast(`Added Job "${newJob.title}" at ${newJob.organization}!`, 'success');
@@ -1619,7 +1594,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
         customTitle,
         customOrganization,
         customLocation,
-        searchLocation,
         customWorkArrangement,
         customTenureType,
         customScheduleType,
@@ -1835,14 +1809,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         <p>Add a Character to act as your Personal Recruiter</p>
                                     </div>
                                 )}
-
                                 <div className="jb-emblem-stack">
                                     <div className="jb-emblem-logo">
                                         <span className="jb-emblem-sub">LOREREACTOR™ CAREER OPS</span>
                                         <span className="jb-emblem-main">HIRE ME!</span>
                                     </div>
                                 </div>
-
                                 {hasSpeechBubbleContent && (
                                     !isSpeechBubbleHidden ? (
                                         <div className="jb-speech-bubble">
@@ -1902,7 +1874,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 )}
                             </div>
                         </div>
-
                         <div className="jb-schedule-banner">
                             {activeResumeFile ? (
                                 <span>
@@ -1940,7 +1911,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     <div className="jb-job-search-bar">
                         <div
                             className="jb-search-input-wrap"
-                            title="General search across displayed jobs (title, organization, location, arrangement, tenure, schedule, seniority, experience, compensation, currency, work metric, competencies, or background checks)"
+                            title="Filter displayed jobs or enter target role/skills to Instant Scout"
                         >
                             <span className="jb-search-icon">🔎</span>
                             <input
@@ -1948,7 +1919,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 className="jb-search-input"
                                 value={jobFilterQuery}
                                 onChange={e => setJobFilterQuery(e.target.value)}
-                                onKeyDown={e => e.stopPropagation()}
+                                onKeyDown={e => {
+                                    e.stopPropagation();
+                                    if (e.key === 'Enter' && !isScouting) {
+                                        void handleInstantScout();
+                                    }
+                                }}
                                 placeholder="Search jobs (title, org, location, seniority, currency, tech/soft skills)..."
                             />
                             {jobFilterQuery && (
@@ -1960,10 +1936,10 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                 type="button"
                                 className="jb-quick-scout-btn"
                                 disabled={isScouting}
-                                onClick={() => setActiveModal('scout')}
-                                title="Open detailed Job Scout Radar"
+                                onClick={() => void handleInstantScout()}
+                                title="Instant Scout live jobs using your search bar / resume and LocationEngine coordinates"
                             >
-                                {isScouting ? '⏳' : '🛰️ Scout'}
+                                {isScouting ? '⏳ Scouting...' : '🛰️ Scout'}
                             </button>
                             <button
                                 type="button"
@@ -1977,10 +1953,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             <button
                                 type="button"
                                 className="jb-quick-add-btn"
-                                onClick={() => {
-                                    setShowCustomJobForm(true);
-                                    setActiveModal('scout');
-                                }}
+                                onClick={() => setActiveModal('custom-job')}
                                 title="Add or paste a custom job"
                             >
                                 ＋
@@ -2125,23 +2098,42 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         `No jobs in "${activeTab}" match "${jobFilterQuery}".`
                                     ) : (
                                         <>
-                                            {activeTab === 'scouted' && 'No scouted jobs in this tab. Click "🛰️ Scout" in the top bar to scout new listings!'}
+                                            {activeTab === 'scouted' && 'No scouted jobs in this tab. Click "🛰️ Scout" to instantly fetch live listings!'}
                                             {activeTab === 'suggested' && 'No Suggested jobs yet. Analyze jobs or ask your AI Recruiter to evaluate a job!'}
                                             {activeTab === 'applied' && 'You have not applied to any jobs yet. Enter a job and click Apply Now!'}
                                         </>
                                     )}
                                 </p>
                                 {jobFilterQuery ? (
-                                    <button type="button" className="jb-cta-btn" onClick={() => setJobFilterQuery('')}>
-                                        Clear Search Filter
+                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                                        <button
+                                            type="button"
+                                            className="jb-cta-btn"
+                                            disabled={isScouting}
+                                            onClick={() => void handleInstantScout()}
+                                        >
+                                            {isScouting ? '⏳ Scouting...' : `🛰️ Scout "${jobFilterQuery.trim()}"`}
+                                        </button>
+                                        <button type="button" className="jb-cta-btn" onClick={() => setJobFilterQuery('')}>
+                                            Clear Search Filter
+                                        </button>
+                                    </div>
+                                ) : activeTab === 'applied' ? (
+                                    <button
+                                        type="button"
+                                        className="jb-cta-btn"
+                                        onClick={() => setActiveModal('overlap')}
+                                    >
+                                        📊 View Skill Overlap
                                     </button>
                                 ) : (
                                     <button
                                         type="button"
                                         className="jb-cta-btn"
-                                        onClick={() => setActiveModal(activeTab === 'applied' ? 'overlap' : 'scout')}
+                                        disabled={isScouting}
+                                        onClick={() => void handleInstantScout()}
                                     >
-                                        {activeTab === 'applied' ? '📊 View Skill Overlap' : '🛰️ Scout New Jobs'}
+                                        {isScouting ? '⏳ Scouting...' : '🛰️ Scout New Jobs'}
                                     </button>
                                 )}
                             </div>
@@ -2164,9 +2156,9 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                             </div>
                             <div className="modal-body jb-modal-body">
                                 <div className="jb-briefing-card">
-                                    <span className="jb-section-title">1. 📄 Equip Your Resume & Talk with Your Recruiter</span>
+                                    <span className="jb-section-title">1. 📄 Equip Your Resume & Instant Scout</span>
                                     <p style={{ fontSize: '0.8rem', lineHeight: 1.55 }}>
-                                        Drop or upload your resumes (PDF, Word, RTF, Markdown, or Text) in <code>interactionData.fileHistories</code> and converse with your AI Recruiter. Selecting an existing resume and uploading a file replaces that resume, or choose <strong>＋ Add New Resume...</strong> to add another resume!
+                                        Drop or upload your resumes (PDF, Word, RTF, Markdown, or Text) in <code>interactionData.fileHistories</code> and click <strong>🛰️ Scout</strong> to immediately pull live jobs tailored to your search bar or resume and real-world location, or click <strong>＋</strong> to add a custom job manually!
                                     </p>
                                 </div>
                                 <div className="jb-briefing-card">
@@ -2265,7 +2257,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </button>
                                     </div>
                                 </div>
-
                                 <div className="jb-briefing-grid">
                                     <div className="jb-briefing-card">
                                         <span className="jb-section-title">
@@ -2280,7 +2271,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         {renderCategorizedCompetencyBlocks(selectedJobMatch.missingCompetencies, 'missing')}
                                     </div>
                                 </div>
-
                                 <div className="jb-briefing-card">
                                     <span className="jb-section-title">🛡️ Background Check Intelligence</span>
                                     <div className="jb-bg-check-grid">
@@ -2300,7 +2290,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         })}
                                     </div>
                                 </div>
-
                                 {compiledActiveRecruiterVerdict && (
                                     <div className="jb-recruiter-note-box">
                                         <span className="jb-section-title">💬 {activeRecruiter?.name || 'AI Recruiter'}&apos;s Verdict</span>
@@ -2309,7 +2298,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </div>
                                     </div>
                                 )}
-
                                 {otherCharacterVerdictsForSelectedJob.map(entry => (
                                     <div key={entry.characterId} className="jb-recruiter-note-box">
                                         <span className="jb-section-title">💬 {entry.characterName}&apos;s Verdict</span>
@@ -2318,14 +2306,12 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </div>
                                     </div>
                                 ))}
-
                                 {selectedJobMatch.job.organizationInfo && (
                                     <div className="jb-briefing-section">
                                         <span className="jb-section-title">🏛️ Organization Intelligence</span>
                                         <div className="jb-description-box">{selectedJobMatch.job.organizationInfo}</div>
                                     </div>
                                 )}
-
                                 <div className="jb-briefing-section">
                                     <span className="jb-section-title">📋 Job Description</span>
                                     <div className="jb-description-box">{selectedJobMatch.job.description}</div>
@@ -2372,75 +2358,44 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                     </div>,
                 )}
 
-            {/* ═══ MODAL 2: SCOUT JOBS RADAR ═══ */}
-            {activeModal === 'scout' &&
+            {/* ═══ MODAL 2: STANDALONE ADD CUSTOM JOB MODAL (＋ BUTTON ONLY) ═══ */}
+            {activeModal === 'custom-job' &&
                 renderModalPortal(
                     <div className="modal-overlay" onClick={() => setActiveModal(null)}>
                         <div className="modal-content jb-modal-card" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                             <div className="jb-modal-header">
                                 <div className="jb-modal-header-title">
-                                    <span className="jb-modal-tag">JOB SCOUT RADAR</span>
-                                    <h2>🔍 Scout Jobs</h2>
+                                    <span className="jb-modal-tag">CUSTOM JOB ENTRY</span>
+                                    <h2>＋ Create Custom Job</h2>
                                 </div>
                                 <button type="button" className="close-button" onClick={() => setActiveModal(null)}>×</button>
                             </div>
                             <div className="modal-body jb-modal-body">
-                                <div className="jb-briefing-section">
+                                <div className="jb-custom-job-form" style={{ marginTop: 0, borderTop: 'none', paddingTop: 0 }}>
                                     <div className="editor-row">
                                         <div>
-                                            <label className="editor-label">Target Role / Tech Stack</label>
-                                            <input
-                                                type="text"
-                                                className="editor-input"
-                                                value={searchQuery}
-                                                onChange={e => setSearchQuery(e.target.value)}
-                                                placeholder="e.g. Machine Learning Engineer TypeScript"
-                                            />
+                                            <label className="editor-label">Job Title *</label>
+                                            <input type="text" className="editor-input" value={customTitle} onChange={e => setCustomTitle(e.target.value)} placeholder="e.g. Endministrator / AI Research Engineer" />
                                         </div>
                                         <div>
-                                            <label className="editor-label">Geographic Location</label>
-                                            <input
-                                                type="text"
-                                                className="editor-input"
-                                                value={searchLocation}
-                                                onChange={e => setSearchLocation(e.target.value)}
-                                                placeholder="e.g. Kuala Lumpur, Singapore, Tokyo"
-                                            />
+                                            <label className="editor-label">Organization Name *</label>
+                                            <input type="text" className="editor-input" value={customOrganization} onChange={e => setCustomOrganization(e.target.value)} placeholder="e.g. Endfield Industries / S.C.H.A.L.E" />
                                         </div>
                                     </div>
                                     <div className="editor-row">
                                         <div>
-                                            <label className="editor-label">Country / Region Index</label>
-                                            <select
-                                                className="editor-select"
-                                                value={searchCountry}
-                                                onChange={e => setSearchCountry(e.target.value)}
-                                            >
-                                                {JOB_SEARCH_COUNTRIES.map(c => (
-                                                    <option key={c.code || 'auto'} value={c.code}>
-                                                        {c.label}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                            <label className="editor-label">Geographic Location</label>
+                                            <input type="text" className="editor-input" value={customLocation} onChange={e => setCustomLocation(e.target.value)} placeholder="e.g. Kuala Lumpur, Malaysia" />
                                         </div>
                                         <div>
-                                            <label className="editor-label">API Provider</label>
-                                            <select
-                                                className="editor-select"
-                                                value={searchProvider}
-                                                onChange={e => setSearchProvider(e.target.value as JobSearchProvider)}
-                                            >
-                                                <option value="auto">Auto (JSearch + Google Jobs)</option>
-                                                <option value="JSearch">OpenWeb Ninja (JSearch API)</option>
-                                                <option value="Google Jobs">SerpApi (Google Jobs API)</option>
-                                            </select>
+                                            <label className="editor-label">Application URL</label>
+                                            <input type="text" className="editor-input" value={customApplyUrl} onChange={e => setCustomApplyUrl(e.target.value)} placeholder="https://..." />
                                         </div>
                                     </div>
                                     <div className="editor-row">
                                         <div>
                                             <label className="editor-label">Work Arrangement</label>
-                                            <select className="editor-select" value={workArrangementFilter} onChange={e => setWorkArrangementFilter(e.target.value as 'all' | WorkArrangement)}>
-                                                <option value="all">All Arrangements</option>
+                                            <select className="editor-select" value={customWorkArrangement} onChange={e => setCustomWorkArrangement(e.target.value as WorkArrangement)}>
                                                 <option value="remote">🌐 Remote</option>
                                                 <option value="hybrid">🔄 Hybrid</option>
                                                 <option value="onsite">🏢 On-Site</option>
@@ -2448,8 +2403,7 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </div>
                                         <div>
                                             <label className="editor-label">Tenure Category</label>
-                                            <select className="editor-select" value={tenureFilter} onChange={e => setTenureFilter(e.target.value as 'all' | JobTenureType)}>
-                                                <option value="all">All Tenures</option>
+                                            <select className="editor-select" value={customTenureType} onChange={e => setCustomTenureType(e.target.value as JobTenureType)}>
                                                 <option value="permanent">🛡️ Permanent</option>
                                                 <option value="contract">📜 Contract</option>
                                             </select>
@@ -2458,16 +2412,14 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     <div className="editor-row">
                                         <div>
                                             <label className="editor-label">Schedule Category</label>
-                                            <select className="editor-select" value={scheduleFilter} onChange={e => setScheduleFilter(e.target.value as 'all' | JobScheduleType)}>
-                                                <option value="all">All Schedules</option>
+                                            <select className="editor-select" value={customScheduleType} onChange={e => setCustomScheduleType(e.target.value as JobScheduleType)}>
                                                 <option value="full-time">⏱️ Full-Time</option>
                                                 <option value="part-time">⏳ Part-Time</option>
                                             </select>
                                         </div>
                                         <div>
                                             <label className="editor-label">Seniority Level</label>
-                                            <select className="editor-select" value={seniorityFilter} onChange={e => setSeniorityFilter(e.target.value as 'all' | JobSeniorityLevel)}>
-                                                <option value="all">All Seniority Levels</option>
+                                            <select className="editor-select" value={customSeniorityLevel} onChange={e => setCustomSeniorityLevel(e.target.value as JobSeniorityLevel)}>
                                                 <option value="junior">🌱 Junior</option>
                                                 <option value="mid">⚡ Mid</option>
                                                 <option value="senior">👑 Senior</option>
@@ -2477,173 +2429,82 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                     <div className="editor-row">
                                         <div>
                                             <label className="editor-label">Work Experience — Number Of Years</label>
-                                            <input type="number" min={0} max={50} className="editor-input" value={experienceYearsFilter} onChange={e => setExperienceYearsFilter(e.target.value)} placeholder="Any Years (e.g. 2)" />
+                                            <input type="number" min={0} max={50} className="editor-input" value={customExperienceYears} onChange={e => setCustomExperienceYears(e.target.value)} placeholder="0" />
                                         </div>
                                         <div>
                                             <label className="editor-label">Work Experience — Number Of Months</label>
-                                            <input type="number" min={0} max={11} className="editor-input" value={experienceMonthsFilter} onChange={e => setExperienceMonthsFilter(e.target.value)} placeholder="Any Months (0 – 11)" />
+                                            <input type="number" min={0} max={11} className="editor-input" value={customExperienceMonths} onChange={e => setCustomExperienceMonths(e.target.value)} placeholder="0" />
                                         </div>
                                     </div>
-
-                                    <div className="jb-api-status-strip">
-                                        <span>
-                                            🔑 Active API Key Container:{' '}
-                                            <strong>{selectedApiKeyContainer?.name || 'None Selected'}</strong>
-                                        </span>
-                                        <button
-                                            type="button"
-                                            className="jb-inline-link-btn"
-                                            onClick={() => {
-                                                setActiveModal(null);
-                                                modals.applicationProgrammingInterfaceKeyContainerList?.onOpen();
-                                            }}
-                                        >
-                                            Configure
-                                        </button>
+                                    <div className="editor-row">
+                                        <div>
+                                            <label className="editor-label">Compensation Amount (Optional)</label>
+                                            <input type="text" className="editor-input" value={customCompensationAmount} onChange={e => setCustomCompensationAmount(e.target.value)} placeholder="e.g. 250,000, 120,000 – 150,000" />
+                                        </div>
+                                        <div>
+                                            <label className="editor-label">Compensation Currency (Optional)</label>
+                                            <input type="text" className="editor-input" value={customCompensationCurrency} onChange={e => setCustomCompensationCurrency(e.target.value)} placeholder="e.g. T-Creds, USD, RM" />
+                                        </div>
                                     </div>
-
-                                    <div className="jb-scout-actions-row">
-                                        <button type="button" className="jb-action-btn primary" disabled={isScouting} onClick={() => void handleRunApiScout()}>
-                                            {isScouting ? '⏳ Scouting APIs...' : '🛰️ Fetch Live Jobs'}
-                                        </button>
-                                        <button type="button" className="jb-action-btn secondary" onClick={() => setShowCustomJobForm(v => !v)}>
-                                            {showCustomJobForm ? '▾ Hide Custom Job Form' : '＋ Paste / Add Custom Job'}
-                                        </button>
+                                    <div className="editor-row">
+                                        <div>
+                                            <label className="editor-label">Work Amount (Optional)</label>
+                                            <input type="text" className="editor-input" value={customWorkAmount} onChange={e => setCustomWorkAmount(e.target.value)} placeholder="e.g. 1, 10, 40" />
+                                        </div>
+                                        <div>
+                                            <label className="editor-label">Work Metric (Optional)</label>
+                                            <input type="text" className="editor-input" value={customWorkMetric} onChange={e => setCustomWorkMetric(e.target.value)} placeholder="e.g. year, month, hour, quest, commission" />
+                                        </div>
+                                    </div>
+                                    <div className="editor-row-full">
+                                        <label className="editor-label">Job Description & Requirements</label>
+                                        <textarea
+                                            className="editor-textarea"
+                                            rows={4}
+                                            value={customDescription}
+                                            onChange={e => setCustomDescription(e.target.value)}
+                                            placeholder="Paste full job description here so your AI Recruiter can analyze required vs. preferred competencies and background checks..."
+                                        />
+                                    </div>
+                                    <div className="editor-row-full">
+                                        <label className="editor-label">Organization Info (Optional)</label>
+                                        <textarea className="editor-textarea" rows={2} value={customOrganizationInfo} onChange={e => setCustomOrganizationInfo(e.target.value)} placeholder="Organization overview, lore, or background notes..." />
+                                    </div>
+                                    <div className="editor-row-full">
+                                        <label className="editor-label">Background Checks</label>
+                                        <div className="jb-bg-check-grid">
+                                            {BACKGROUND_CHECK_DEFINITIONS.map((def, orderIdx) => {
+                                                const val: tristateInteger = customBackgroundChecks[def.key] ?? 0;
+                                                const stateClass = val === 1 ? 'is-yes' : val === -1 ? 'is-no' : 'is-unknown';
+                                                return (
+                                                    <button
+                                                        key={def.key}
+                                                        type="button"
+                                                        className={`jb-bg-check-chip ${stateClass}`}
+                                                        onClick={() =>
+                                                            setCustomBackgroundChecks(prev => ({
+                                                                ...prev,
+                                                                [def.key]: cycleTristateInteger(prev[def.key] ?? 0),
+                                                            }))
+                                                        }
+                                                        title={`${orderIdx + 1}. ${def.label}: ${def.description} (${formatTristateStatusLabel(val)})`}
+                                                    >
+                                                        <span>{def.icon} {def.shortLabel}</span>
+                                                        <span className="jb-bg-check-state">{formatTristateStatusLabel(val)}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
                                 </div>
-
-                                {showCustomJobForm && (
-                                    <div className="jb-custom-job-form">
-                                        <span className="jb-section-title">＋ Create Custom Job</span>
-                                        <div className="editor-row">
-                                            <div>
-                                                <label className="editor-label">Job Title *</label>
-                                                <input type="text" className="editor-input" value={customTitle} onChange={e => setCustomTitle(e.target.value)} placeholder="e.g. Endministrator / AI Research Engineer" />
-                                            </div>
-                                            <div>
-                                                <label className="editor-label">Organization Name *</label>
-                                                <input type="text" className="editor-input" value={customOrganization} onChange={e => setCustomOrganization(e.target.value)} placeholder="e.g. Endfield Industries / S.C.H.A.L.E" />
-                                            </div>
-                                        </div>
-                                        <div className="editor-row">
-                                            <div>
-                                                <label className="editor-label">Geographic Location</label>
-                                                <input type="text" className="editor-input" value={customLocation} onChange={e => setCustomLocation(e.target.value)} placeholder="e.g. Kuala Lumpur, Malaysia" />
-                                            </div>
-                                            <div>
-                                                <label className="editor-label">Application URL</label>
-                                                <input type="text" className="editor-input" value={customApplyUrl} onChange={e => setCustomApplyUrl(e.target.value)} placeholder="https://..." />
-                                            </div>
-                                        </div>
-                                        <div className="editor-row">
-                                            <div>
-                                                <label className="editor-label">Work Arrangement</label>
-                                                <select className="editor-select" value={customWorkArrangement} onChange={e => setCustomWorkArrangement(e.target.value as WorkArrangement)}>
-                                                    <option value="remote">🌐 Remote</option>
-                                                    <option value="hybrid">🔄 Hybrid</option>
-                                                    <option value="onsite">🏢 On-Site</option>
-                                                </select>
-                                            </div>
-                                            <div>
-                                                <label className="editor-label">Tenure Category</label>
-                                                <select className="editor-select" value={customTenureType} onChange={e => setCustomTenureType(e.target.value as JobTenureType)}>
-                                                    <option value="permanent">🛡️ Permanent</option>
-                                                    <option value="contract">📜 Contract</option>
-                                                </select>
-                                            </div>
-                                        </div>
-                                        <div className="editor-row">
-                                            <div>
-                                                <label className="editor-label">Schedule Category</label>
-                                                <select className="editor-select" value={customScheduleType} onChange={e => setCustomScheduleType(e.target.value as JobScheduleType)}>
-                                                    <option value="full-time">⏱️ Full-Time</option>
-                                                    <option value="part-time">⏳ Part-Time</option>
-                                                </select>
-                                            </div>
-                                            <div>
-                                                <label className="editor-label">Seniority Level</label>
-                                                <select className="editor-select" value={customSeniorityLevel} onChange={e => setCustomSeniorityLevel(e.target.value as JobSeniorityLevel)}>
-                                                    <option value="junior">🌱 Junior</option>
-                                                    <option value="mid">⚡ Mid</option>
-                                                    <option value="senior">👑 Senior</option>
-                                                </select>
-                                            </div>
-                                        </div>
-                                        <div className="editor-row">
-                                            <div>
-                                                <label className="editor-label">Work Experience — Number Of Years</label>
-                                                <input type="number" min={0} max={50} className="editor-input" value={customExperienceYears} onChange={e => setCustomExperienceYears(e.target.value)} placeholder="0" />
-                                            </div>
-                                            <div>
-                                                <label className="editor-label">Work Experience — Number Of Months</label>
-                                                <input type="number" min={0} max={11} className="editor-input" value={customExperienceMonths} onChange={e => setCustomExperienceMonths(e.target.value)} placeholder="0" />
-                                            </div>
-                                        </div>
-                                        <div className="editor-row">
-                                            <div>
-                                                <label className="editor-label">Compensation Amount (Optional)</label>
-                                                <input type="text" className="editor-input" value={customCompensationAmount} onChange={e => setCustomCompensationAmount(e.target.value)} placeholder="e.g. 250,000, 120,000 – 150,000" />
-                                            </div>
-                                            <div>
-                                                <label className="editor-label">Compensation Currency (Optional)</label>
-                                                <input type="text" className="editor-input" value={customCompensationCurrency} onChange={e => setCustomCompensationCurrency(e.target.value)} placeholder="e.g. T-Creds, USD, RM" />
-                                            </div>
-                                        </div>
-                                        <div className="editor-row">
-                                            <div>
-                                                <label className="editor-label">Work Amount (Optional)</label>
-                                                <input type="text" className="editor-input" value={customWorkAmount} onChange={e => setCustomWorkAmount(e.target.value)} placeholder="e.g. 1, 10, 40" />
-                                            </div>
-                                            <div>
-                                                <label className="editor-label">Work Metric (Optional)</label>
-                                                <input type="text" className="editor-input" value={customWorkMetric} onChange={e => setCustomWorkMetric(e.target.value)} placeholder="e.g. year, month, hour, quest, commission" />
-                                            </div>
-                                        </div>
-                                        <div className="editor-row-full">
-                                            <label className="editor-label">Job Description & Requirements</label>
-                                            <textarea
-                                                className="editor-textarea"
-                                                rows={4}
-                                                value={customDescription}
-                                                onChange={e => setCustomDescription(e.target.value)}
-                                                placeholder="Paste full job description here so your AI Recruiter can analyze required vs. preferred competencies and background checks..."
-                                            />
-                                        </div>
-                                        <div className="editor-row-full">
-                                            <label className="editor-label">Organization Info (Optional)</label>
-                                            <textarea className="editor-textarea" rows={2} value={customOrganizationInfo} onChange={e => setCustomOrganizationInfo(e.target.value)} placeholder="Organization overview, lore, or background notes..." />
-                                        </div>
-                                        <div className="editor-row-full">
-                                            <label className="editor-label">Background Checks</label>
-                                            <div className="jb-bg-check-grid">
-                                                {BACKGROUND_CHECK_DEFINITIONS.map((def, orderIdx) => {
-                                                    const val: tristateInteger = customBackgroundChecks[def.key] ?? 0;
-                                                    const stateClass = val === 1 ? 'is-yes' : val === -1 ? 'is-no' : 'is-unknown';
-                                                    return (
-                                                        <button
-                                                            key={def.key}
-                                                            type="button"
-                                                            className={`jb-bg-check-chip ${stateClass}`}
-                                                            onClick={() =>
-                                                                setCustomBackgroundChecks(prev => ({
-                                                                    ...prev,
-                                                                    [def.key]: cycleTristateInteger(prev[def.key] ?? 0),
-                                                                }))
-                                                            }
-                                                            title={`${orderIdx + 1}. ${def.label}: ${def.description} (${formatTristateStatusLabel(val)})`}
-                                                        >
-                                                            <span>{def.icon} {def.shortLabel}</span>
-                                                            <span className="jb-bg-check-state">{formatTristateStatusLabel(val)}</span>
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                        <button type="button" className="jb-action-btn accent" style={{ width: '100%', marginTop: '8px' }} onClick={handleAddCustomJob}>
-                                            ✓ Add Job to Board
-                                        </button>
-                                    </div>
-                                )}
+                            </div>
+                            <div className="jb-modal-footer">
+                                <button type="button" className="jb-action-btn secondary" onClick={() => setActiveModal(null)}>
+                                    Cancel
+                                </button>
+                                <button type="button" className="jb-action-btn accent" onClick={handleAddCustomJob}>
+                                    ✓ Add Job to Board
+                                </button>
                             </div>
                         </div>
                     </div>,
@@ -2721,7 +2582,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             </button>
                                         </div>
                                     </div>
-
                                     {isCreatingNewResume && (
                                         <div className="editor-row-full">
                                             <label className="editor-label">New Resume Filename (for manual text save):</label>
@@ -2735,7 +2595,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             />
                                         </div>
                                     )}
-
                                     <div className="jb-briefing-card">
                                         <span className="jb-section-title">
                                             ⚡ Detected Resume Competencies ({extractedResume.totalCount})
@@ -2750,7 +2609,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                             </span>
                                         )}
                                     </div>
-
                                     <div className="jb-briefing-section">
                                         <span className="jb-section-title">
                                             {!isCreatingNewResume && activeResumeFile
@@ -2847,7 +2705,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                                 );
                                             })}
                                         </div>
-
                                         <div className="jb-briefing-grid">
                                             <div className="jb-briefing-card">
                                                 <span className="jb-section-title">🟢 Your Top Overlapping Strengths</span>
@@ -2965,7 +2822,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </button>
                                     ))}
                                 </div>
-
                                 {mockFocusMode === 'job_specific' && (
                                     <div className="jb-briefing-section" style={{ marginTop: '12px' }}>
                                         <label className="editor-label">Target Job:</label>
@@ -2982,7 +2838,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         </select>
                                     </div>
                                 )}
-
                                 <div className="jb-briefing-section" style={{ marginTop: '12px' }}>
                                     <label className="editor-label">Number of Interview Questions ({mockQuestionCount})</label>
                                     <div className="jb-status-pills">
@@ -2998,7 +2853,6 @@ export const JobBrowserView = React.memo(function JobBrowserView(props: ViewMode
                                         ))}
                                     </div>
                                 </div>
-
                                 <div className="jb-briefing-card" style={{ marginTop: '12px' }}>
                                     <span className="jb-section-title">🎯 Overlapping Focus Stack for This Session</span>
                                     <div className="jb-chip-cloud">
