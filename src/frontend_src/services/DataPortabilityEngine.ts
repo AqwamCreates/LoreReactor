@@ -78,7 +78,6 @@ import {
     EXPORT_ARRAY_KEYS,
     isPlainObject,
     isSchemaPlaceholder,
-    omitEmptyCollections,
     flattenEmbeddedWorlds,
     ensureEntityIds,
     repairInvalidIds,
