@@ -1,4 +1,5 @@
 // src/frontend_src/components/views/CardView.tsx
+
 import React, { useMemo, useCallback, useRef, useEffect, useState } from 'react';
 import type { ViewModeProps } from './types';
 import type { Character, TextMessage, textType } from '../../types';
@@ -46,8 +47,9 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
     const interactionData = useChatStore(s => s.interactionData);
     const localProtagonistId = useChatStore(s => s.localProtagonist?.id ?? s.interactionData?.protagonistIds?.[0] ?? null);
     const isLoading = useGenerationStore(s => s.isLoading);
+    const isTurnActive = useGenerationStore(s => s.isTurnActive);
+    const isBusy = isLoading || isTurnActive;
     const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
-    const stopGeneration = useGenerationStore(s => s.stopGeneration);
 
     const editingId = useUIStore(s => s.editingId);
     const editDraft = useUIStore(s => s.editDraft);
@@ -251,6 +253,7 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
                                 isUserCard={isUserCard}
                                 isStemCard={isStemCard}
                                 isStreamingThis={isStreamingThis}
+                                isBusy={isBusy}
                                 textBodyRef={isCurrent ? activeTextBodyRef : undefined}
                                 displayNameCache={displayNameCache}
                                 editingId={editingId}
@@ -267,7 +270,6 @@ export const CardView = React.memo(function CardView(props: ViewModeProps) {
                                 onClone={cloneChat}
                                 onDelete={deleteMessage}
                                 onCopyText={copyToClipboard}
-                                onStopGeneration={stopGeneration}
                                 massDeleteId={massDeleteId}
                                 onSetMassDelete={onSetMassDelete}
                                 onMassDeleteConfirm={onMassDeleteConfirm}
@@ -299,6 +301,7 @@ interface SingleCardProps {
     isUserCard: boolean;
     isStemCard: boolean;
     isStreamingThis: boolean;
+    isBusy: boolean;
     textBodyRef?: React.RefObject<HTMLDivElement | null>;
     displayNameCache: any;
     editingId: string | null;
@@ -315,7 +318,6 @@ interface SingleCardProps {
     onClone: (id: string) => void;
     onDelete: (id: string) => void;
     onCopyText: (text: string) => void;
-    onStopGeneration: () => void;
     massDeleteId: string | null;
     onSetMassDelete: (id: string) => void;
     onMassDeleteConfirm: () => void;
@@ -332,12 +334,12 @@ interface SingleCardProps {
 
 const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
     const {
-        card, index, allCardsCount, isCurrent, positionClass, isUserCard, isStemCard, isStreamingThis,
+        card, index, allCardsCount, isCurrent, positionClass, isUserCard, isStemCard, isStreamingThis, isBusy,
         textBodyRef, displayNameCache,
         editingId, editDraft, setEditDraft, editTextAreaRef,
         onStartEditing, onCancelEditing, onSaveEdit,
         onRegenerateFromMessage, onResumeGeneration, onPlayVoice,
-        onBranch, onClone, onDelete, onCopyText, onStopGeneration,
+        onBranch, onClone, onDelete, onCopyText,
         massDeleteId, onSetMassDelete, onMassDeleteConfirm, onCancelMassDelete,
         canDelete, isEntering,
         onGoBack, onGoForward, onSkipToFirst, onSkipToLatest,
@@ -702,16 +704,13 @@ const SingleCard = React.memo(function SingleCard(props: SingleCardProps) {
                             </>
                         ) : (
                             <>
-                                {isStreamingThis && (
-                                    <button type="button" className="fate-card-btn fate-card-btn-danger" onClick={onStopGeneration} title="Stop">⏹</button>
-                                )}
                                 <button type="button" className="fate-card-btn" onClick={() => onCopyText(renderedText)} title="Copy Text">📋</button>
 
                                 {onPlayVoice && card.character && (
                                     <button type="button" className="fate-card-btn" onClick={() => onPlayVoice(renderedText, card.character)} title="Narrate with Voice">🔊</button>
                                 )}
 
-                                {!isStreamingThis && (
+                                {!isStreamingThis && !isBusy && (
                                     <>
                                         {!isUserCard && (
                                             <button type="button" className="fate-card-btn" onClick={() => onResumeGeneration(card.id)} title="Continue Generation">▶</button>

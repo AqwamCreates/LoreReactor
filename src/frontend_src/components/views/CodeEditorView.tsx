@@ -150,6 +150,7 @@ export function canCharacterUseShellTerminal(params: {
       latestCharacterMessage?.currentTools?.shell ??
       character.tools?.shell,
     );
+
   if (!charHasShellEnabled) {
     return {
       allowed: false,
@@ -470,7 +471,6 @@ function renderTokenWithSearchHighlights(
     if (relStart > cursor) {
       pieces.push(tokenText.slice(cursor, relStart));
     }
-
     if (relEnd > relStart) {
       const isCurrent = mIdx === activeMatchIdx;
       pieces.push(
@@ -482,7 +482,6 @@ function renderTokenWithSearchHighlights(
         </mark>,
       );
     }
-
     cursor = relEnd;
   }
 
@@ -704,7 +703,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         writePrompt();
         return { output: '', exitCode: 0 };
       }
-
       if (!externalActorName) {
         history.push(trimmed);
         historyIdx = history.length;
@@ -713,7 +711,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
       let commandPart = trimmed;
       let redirectFile: string | null = null;
       let appendRedirect = false;
-
       const redirMatch = trimmed.match(/^(.*?)\s*(>>|>)\s*([^\s>]+)$/);
       if (redirMatch) {
         commandPart = redirMatch[1].trim();
@@ -730,7 +727,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
       activeAbortController = abortCtrl;
       isRunningJob = true;
       callbacksRef.current.onRunningChange(session.id, true);
-
       let capturedOutput = '';
       const plainLogBuffer: string[] = [];
       let exitCode = 0;
@@ -747,7 +743,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
       try {
         for (const seg of segments) {
           if (abortCtrl.signal.aborted) break;
-
           const tokens = seg.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
           const args = tokens.map(t => t.replace(/^["']|["']$/g, ''));
           const cmd = (args[0] || '').toLowerCase();
@@ -1360,12 +1355,10 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
-
       if (data === '\x0c') {
         term.clear();
         return;
       }
-
       if (isRunningJob) return;
 
       if (data === '\r') {
@@ -1709,6 +1702,7 @@ function computeLineDiff(oldText: string, newText: string): ComputedDiff {
   const midOld = oldLines.slice(start, endOld + 1);
   const midNew = newLines.slice(start, endNew + 1);
   const midEntries: DiffLineEntry[] = [];
+
   let added = 0;
   let removed = 0;
 
@@ -1840,7 +1834,6 @@ async function writeFilesToDisk(
         })),
       }),
     });
-
     if (response.ok) {
       const data = await response.json();
       if (Array.isArray(data?.results)) {
@@ -1976,7 +1969,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   } = props;
 
   const { addToast } = useToast();
-
   const interactionData = useChatStore(s => s.interactionData);
   const setInteractionData = useChatStore(s => s.setInteractionData);
   const localProtagonist = useChatStore(s => s.localProtagonist);
@@ -1988,10 +1980,11 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const runningDecisionModels = useChatStore(s => (s as any).runningDecisionModels ?? {});
 
   const isLoading = useGenerationStore(s => s.isLoading);
+  const isTurnActive = useGenerationStore(s => s.isTurnActive);
+  const isBusy = isLoading || isTurnActive;
   const isNarrating = useGenerationStore(s => s.isNarrating);
   const streamingCharacter = useGenerationStore(s => s.streamingCharacter);
   const streamingText = useGenerationStore(s => s.streamingText);
-  const stopGeneration = useGenerationStore(s => s.stopGeneration);
 
   const selectedFileId = useUIStore(s => s.selectedFileId);
   const setSelectedFileId = useUIStore(s => s.setSelectedFileId);
@@ -2038,6 +2031,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const [findWholeWord, setFindWholeWord] = useState(false);
   const [findRegex, setFindRegex] = useState(false);
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+
   const [isGoToLineOpen, setIsGoToLineOpen] = useState(false);
   const [goToLineInput, setGoToLineInput] = useState('');
   const [wordWrap, setWordWrap] = useState(false);
@@ -2415,7 +2409,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       setIsLoadingFileContent(false);
       return;
     }
-
     const targetId = currentFile.id;
     if (fileContentsCacheRef.current[targetId] !== undefined) {
       setIsLoadingFileContent(false);
@@ -2424,6 +2417,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
     let cancelled = false;
     setIsLoadingFileContent(true);
+
     loadRawFileContent(targetId)
       .then(content => {
         if (cancelled) return;
@@ -2673,7 +2667,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const requestWriteForFileIndices = useCallback(
     async (targetIndices: string[], exitModeOnSuccess = false) => {
       if (isWritingFiles || targetIndices.length === 0) return;
-
       const candidatePaths: string[] = [];
       for (const idx of targetIndices) {
         const msg = resolveFileMessage(idx);
@@ -2702,15 +2695,18 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         setIsWriteMode(true);
         setIsDiffPreviewActive(true);
         setSelectedWriteIds(new Set(targetIndices));
+
         const existingSet = new Set(existingPaths.map(p => p.trim()));
         const firstExistingIdx =
           targetIndices.find(idx => {
             const m = resolveFileMessage(idx);
             return m?.path && existingSet.has(m.path.trim());
           }) ?? targetIndices[0];
+
         if (firstExistingIdx) {
           openFileTab(firstExistingIdx, true);
         }
+
         setPendingOverwritePrompt({
           targetIndices,
           existingPaths,
@@ -3060,6 +3056,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
   const deleteFile = useCallback((fileIndex: string) => {
     if (!interactionData) return;
+
     const pendingEntry = pendingByFileIndex.get(fileIndex);
     if (pendingEntry && setPendingFiles) {
       setPendingFiles(prev => prev.filter((_, idx) => idx !== pendingEntry.pendingIdx));
@@ -3072,6 +3069,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       });
       return;
     }
+
     if (isViewingPastSnapshot) {
       setFocusedMessageId(null);
     }
@@ -3085,7 +3083,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     if (!fileMsg) return;
     const fileName = getFileBaseName(fileMsg.path);
     const contentToDownload = await resolveFileContentById(fileMsg.id);
-
     const a = document.createElement('a');
     if (contentToDownload.startsWith('data:')) {
       a.href = contentToDownload;
@@ -3212,6 +3209,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
   // ── Companions & Frameless Stage Resolution ───────────────────────
   const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0] ?? null;
+
   const nameOf = useCallback(
     (character: Character, timelineId: number | undefined, index: number) =>
       displayNameCache
@@ -3407,6 +3405,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     for (const c of conversions) conversionMap[c.detected] = c.target;
     const reformatted = applyConversions(baseDisplayedText, conversionMap as any);
     const changed = reformatted !== baseDisplayedText;
+
     return {
       finalDialogueText: isReformatToggled && changed ? reformatted : baseDisplayedText,
       hasFormats: isDecisionModelReady || (hasSegments && changed),
@@ -3535,13 +3534,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
           ⏭
         </button>
       </div>
-
       {displayedMessage && !isStemDisplayed && (
         <div className="ce-snapshot-actions">
           <button
             type="button"
             className="ce-step-btn"
-            disabled={isLoading}
+            disabled={isBusy}
             onClick={() => {
               setFocusedMessageId(null);
               branchChat(displayedMessage.id);
@@ -3553,7 +3551,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
           <button
             type="button"
             className="ce-step-btn"
-            disabled={isLoading}
+            disabled={isBusy}
             onClick={() => cloneChat(displayedMessage.id)}
             title="Clone Workspace up to this Turn (Files + Characters + Messages)"
           >
@@ -3663,6 +3661,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                       ? 'checkout-overwrite'
                       : 'checkout-create'
                     : '';
+
                 const displayLabel = isFilesExpanded ? f.path : getFileBaseName(f.path);
                 const isText = isTextFileEntry(f.path, f.mimeType);
                 const cachedContent = fileContentsCache[f.id];
@@ -3885,7 +3884,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 Save
               </button>
             </div>
-
             <div style={{ position: 'relative', marginBottom: '4px' }}>
               <input
                 className="action-menu-search"
@@ -3935,7 +3933,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 </button>
               )}
             </div>
-
             <div className="action-menu-list">
               <div
                 className="action-menu-item"
@@ -4022,7 +4019,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                   : `Tab #${tabMenuTarget.fileIndex} — ${getFileBaseName(tabMenuTarget.path)}`}
               </span>
             </div>
-
             <div className="action-menu-list">
               <div
                 className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
@@ -4221,7 +4217,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </button>
                   </div>
                 )}
-
                 <button
                   type="button"
                   className="ce-spawn-term-btn"
@@ -4230,7 +4225,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                 >
                   &gt;_+
                 </button>
-
                 {isWriteMode && currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, currentFile.mimeType) && (
                   <button
                     type="button"
@@ -4609,7 +4603,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         ))}
                       </div>
                     </div>
-
                     <div className="ce-statusbar">
                       <button
                         type="button"
@@ -4639,7 +4632,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                           <div key={i}>{i + 1}</div>
                         ))}
                       </div>
-
                       <div className={`ce-editor-surface ${wordWrap ? 'is-wrapped' : ''}`}>
                         <Highlight
                           theme={themes.vsDark}
@@ -4680,7 +4672,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                             );
                           }}
                         </Highlight>
-
                         {isLoadingFileContent ? (
                           <div className="ce-loading-overlay">Loading file content...</div>
                         ) : (
@@ -4703,7 +4694,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         )}
                       </div>
                     </div>
-
                     <div className="ce-statusbar">
                       <button
                         type="button"
@@ -4847,7 +4837,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </>
                   ) : (
                     <>
-                      {!isLoading && displayedMessage && (
+                      {!isBusy && displayedMessage && (
                         <button
                           type="button"
                           className={`pip-dialogue-action-btn ${
@@ -4864,32 +4854,17 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                           ✨
                         </button>
                       )}
-
-                      {isLoading && !isViewingPastSnapshot ? (
+                      {!isBusy && displayedMessage && !isNarration && !isStemDisplayed && (
                         <button
                           type="button"
-                          className="pip-dialogue-action-btn pip-dialogue-action-btn-stop"
-                          onClick={stopGeneration}
-                          title="Stop Generation"
+                          className="pip-dialogue-action-btn"
+                          onClick={() => onResumeGeneration(displayedMessage.id)}
+                          title="Continue Generation"
                         >
-                          ⏹
+                          ▶
                         </button>
-                      ) : (
-                        displayedMessage &&
-                        !isNarration &&
-                        !isStemDisplayed && (
-                          <button
-                            type="button"
-                            className="pip-dialogue-action-btn"
-                            onClick={() => onResumeGeneration(displayedMessage.id)}
-                            title="Continue Generation"
-                          >
-                            ▶
-                          </button>
-                        )
                       )}
-
-                      {!isLoading && displayedMessage && !isNarration && !isStemDisplayed && (
+                      {!isBusy && displayedMessage && !isNarration && !isStemDisplayed && (
                         <button
                           type="button"
                           className="pip-dialogue-action-btn"
@@ -4905,8 +4880,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                           ↻
                         </button>
                       )}
-
-                      {!isLoading && displayedMessage && !isStemDisplayed && (
+                      {!isBusy && displayedMessage && !isStemDisplayed && (
                         <button
                           type="button"
                           className="pip-dialogue-action-btn"
