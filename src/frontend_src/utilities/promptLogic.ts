@@ -2505,13 +2505,11 @@ function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessag
   const lines = ["I will begin my reply by thinking privately between {{draftStart}} and {{draftEnd}}, closing each marker I open."];
   if (hasEnabledTools && canEnterToolMessageMode) lines.push("When I want to enter tool message mode, I will place the tool call ahead of my thoughts.");
   const items: string[] = [
-    "Deciding if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.",
-    "Analyze if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.",
     "Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.",
     "Thinking about touching myself or others.",
     "Thinking about non-verbal communication, hidden meanings and many others.",
     "Thinking about to either escalate, deescalate or maintain things.",
-    "Thinking to involve myself or others.",
+    "Thinking about to involve myself or others.",
     "Thinking about bodies and senses.",
     "Thinking about the observations.",
     "Thinking about how to strictly stay within the assigned role.",
@@ -2523,17 +2521,20 @@ function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessag
     "Thinking about how to format narrations.",
     "Thinking about how to format dialogues.",
     ...(hasEnabledTools ? ["Thinking about to call tools or not."] : []),
+    "Thinking about if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.",
+    "Thinking about if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.",
     "Thinking about if body descriptions, sentences, phrases and words are getting repetitive or have patterns by listing them.",
     "Thinking about if text, descriptions, sentences, phrases and words outside of the internal thoughts are getting repetitive or have patterns by listing them.",
     "Thinking about the answers inside the current internal thoughts are getting repetitive or have patterns by listing them.",
     "Thinking about opportunities to break out from repetition and patterns by listing them.",
     "Thinking about if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought by listing them.",
+    "Thinking about to recall this thinking instructions."
   ];
   const numberedItems = items
     .map((item, idx) => `{{segmentMarkerStart}}${idx + 1}{{segmentMarkerEnd}} ${item}`)
     .join('\n');
   lines.push(
-    `I will always start my internal thoughts with {{draftStart}} and must always end with {{draftEnd}} markers, where it contains a list of responses to each of these respective items separately and must contain all ${items.length} items (even though earlier replies in the conversation do not show their thoughts):\n${numberedItems}`
+    `I will always start my internal thoughts with {{draftStart}} and must always end with {{draftEnd}} markers, where it contains a list of responses to each of these respective items separately and must contain all ${items.length} items (even though earlier replies in the conversation do not show the thoughts):\n${numberedItems}`
   );
   return lines.join('\n');
 }
