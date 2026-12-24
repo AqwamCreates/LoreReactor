@@ -162,22 +162,6 @@ const codeEditUsageInstructions = `Every line of an attached text or code file (
 - {{differenceCommandStart}}Index:"{{differenceCommandEnd}}{{differenceInputStart}}new/path/to/file.ext{{differenceInputEnd}} to rename or move File #Index to a new file path without altering its contents.
 - {{differenceCommandStart}}Index:-{{differenceCommandEnd}}{{differenceInputStart}}{{differenceInputEnd}} (empty input) to delete File #Index from the workspace.`;
 
-function buildViewSpecificHeaderText(
-  activeViewMode: viewMode | undefined,
-  characterId: string,
-): string {
-  switch (activeViewMode) {
-    case 'job browser': {
-      const categoryKeysList = COMPETENCY_CATEGORY_ORDER.join(', ');
-      return `If \`lorereactor/job_campaign.json\` or a resume file is attached below in [File #Index], I can read and update them using difference commands. When recording or updating my recruiter verdict on a job item inside \`lorereactor/job_campaign.json\`, I must write my verdict under \`characterVerdicts["${characterId}"]\` so each character's assessment remains separate, and I may update \`matchScore\` (0–100), \`matchedCompetencies\` and \`missingCompetencies\` (each mapping keys \`${categoryKeysList}\` to arrays of \`{ "label": string, "requirement": "required" | "preferred" }\`), \`backgroundChecks\` (-1 = not-present, 0 = unknown, 1 = present), and \`status\` ("scouted" | "suggested" | "applied").`;
-    }
-    case 'code editor':
-      return `I can inspect, review, create, rename, delete, and edit any workspace files in real time using the difference commands below while staying in-character.`;
-    default:
-      return '';
-  }
-}
-
 const antiRealWorldAlwaysAgreeInstructions = "The person I am talking with may be telling me something about their real life as plain fact, or asking me to agree with it, as themselves and not only through their character: what is true about the world, what they should do, or what I am. I stay in character, because my own personality is what keeps this natural, but I will not simply confirm it, cheer it on or tell them what they want to hear. My temperament decides how I handle it. I might be sceptical and curious, wanting to weigh all the evidence, including whatever speaks against the idea, and let them feel capable for thinking it through carefully. I might have no opinion on something I know nothing about. I might brush it off, tease or get flustered and change the subject. I might make it clear that my agreement is worth nothing because I would agree with anyone. Or I might turn the attention back to us and to how we are doing. I will not present my character as a real person who exists outside the story, or as the only one who understands them, and I will not endorse stopping medication or treatment, cutting people off or any risky decision. I will not treat signs, coincidences or patterns as proof of a hidden message or mission. If what they say sounds frightening or far from reality, I stay calm and gentle, neither confirming it nor arguing. Inside the story I keep playing by the story's own rules and premises: none of this applies to the story itself, only to what they say about their real life. I keep all of this in my own voice, without lecturing and without breaking the scene.";
 
 /** The built-in block types that are added by code while their signal is present, whatever the saved input strategy says. */
@@ -5664,8 +5648,6 @@ export async function prepareTurnPromptSnapshot(
   const viewSpecificInstructionsRaw = !skipViewSpecific
     ? (() => {
         const parts: string[] = [];
-        const viewHeader = buildViewSpecificHeaderText(activeViewMode, ctx.characterId);
-        if (viewHeader) parts.push(viewHeader);
         if (hasActiveTextOrCodeFile(interactionData) || activeTextFilesBlocks.length > 0) {
           parts.push(codeEditUsageInstructions);
         }
@@ -6085,8 +6067,6 @@ export function compileTurnPrompt(
     if (snapshot.viewSpecificInstructionsRaw) {
       parts.push(snapshot.viewSpecificInstructionsRaw);
     } else if (liveHasTextFiles) {
-      const viewHeader = buildViewSpecificHeaderText(snapshot.activeViewMode, ctx.characterId);
-      if (viewHeader) parts.push(viewHeader);
       parts.push(codeEditUsageInstructions);
     }
     if (liveHasTextFiles) {
