@@ -34,7 +34,6 @@ import type {
 } from '../types';
 import type { ModelTemplate } from '../dictionaries/modelTemplates';
 import type { OpenAIMessage } from '../services/ProviderCacheStrategy';
-import { COMPETENCY_CATEGORY_ORDER } from '../dictionaries/jobCompetencyTaxonomy';
 import { fetchMultipleContextUrls } from './linkFetcher';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { getDecisionModelEngine, type DecisionRequest, type DecisionImageInput } from '../services/DecisionModelEngine';
