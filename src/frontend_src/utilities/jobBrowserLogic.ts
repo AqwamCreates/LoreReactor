@@ -384,7 +384,6 @@ export function getJobFingerprint(job: Pick<JobItem, 'title' | 'organization' | 
 }
 
 export interface PersistedJobCampaignData {
-  version: 4;
   campaignTitle: string;
   lastSearchQuery: string;
   lastSearchLocation: string;
@@ -1211,7 +1210,6 @@ export function createDefaultJobCampaign(): PersistedJobCampaignData {
   }));
 
   return {
-    version: 4,
     campaignTitle: 'OPERATION: MULTI-WORLD RECRUITMENT',
     lastSearchQuery: '',
     lastSearchLocation: '',
@@ -1245,7 +1243,7 @@ export async function loadPersistedJobCampaign(
     const raw = await readFileContentSafe(campaignFile);
     if (!raw) return createDefaultJobCampaign();
     const parsed = JSON.parse(raw) as PersistedJobCampaignData;
-    if (!parsed || parsed.version !== 4 || !Array.isArray(parsed.jobs)) {
+    if (!parsed || !Array.isArray(parsed.jobs)) {
       return createDefaultJobCampaign();
     }
     return parsed;
@@ -1262,7 +1260,6 @@ export function savePersistedJobCampaignToHistories(
   const serialized = JSON.stringify(
     {
       ...campaign,
-      version: 4,
       updatedAt: timestamp,
     },
     null,
