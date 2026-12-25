@@ -6,7 +6,7 @@ import type {
     ActiveToolActions, BaseMessage, InteractionMessage, Inventory,
     NarrationMessage, PendingToolAction, ToolExecutionResult, ToolMessage, WhisperMessage,
     ApplicationProgrammingInterfaceMessage, ApplicationProgrammingInterfaceOrganization, ApplicationProgrammingInterface,
-    characterSuppressionType, wakeReason
+    TextMessage, characterSuppressionType, wakeReason
 } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -23,6 +23,7 @@ import { sliceLocationHistoriesUpToTimestamp } from './locationLogic';
 import { sliceTransportHistoriesUpToTimestamp } from './transportLogic';
 import { sliceFileHistoriesUpToTimestamp } from './fileHistoryLogic';
 import { editInteractionMessageInInteractionData } from './interactionDataLogic';
+import { notSafeForWorkEngine } from '../services/NotSafeForWorkEngine';
 import { defaultCharacterTools } from '../dictionaries/defaults';
 import { toolCallStartString, toolCallEndString } from '../dictionaries/stringList';
 
@@ -198,11 +199,34 @@ export async function editChatMessage(
         throw new Error("Cannot edit: Other chat sessions branch from this message.");
     }
 
+    let updatedSexualAction: string | null | undefined = undefined;
+    if (notSafeForWorkEngine.getIsEnabled()) {
+        const target = getMessageById(interactionData, messageId);
+        let recentContextText: string | undefined = undefined;
+
+        if (target) {
+            const locMessages = interactionData.interactionHistories[target.locationId] || [];
+            const idx = locMessages.findIndex(m => m.id === messageId);
+            if (idx > 0) {
+                const prevTextMsgs = locMessages
+                    .slice(0, idx)
+                    .filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper')
+                    .slice(-2);
+                if (prevTextMsgs.length > 0) {
+                    recentContextText = prevTextMsgs.map(m => m.text).join('\n');
+                }
+            }
+        }
+
+        updatedSexualAction = await notSafeForWorkEngine.analyze(newText, recentContextText);
+    }
+
     const updatedChat = editInteractionMessageInInteractionData(
         interactionData,
         messageId,
         newText,
         true,
+        updatedSexualAction,
     );
 
     if (updatedChat === interactionData) return interactionData;
@@ -478,7 +502,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
                 ? { mindControlPrompts: cloneMindControlPrompts(p.mindControlPrompts) }
                 : {}),
             ...(cloneCharacterSuppressions(p.characterSuppressions)
-                ? { characterSuppressions: cloneCharacterSuppressions(p.characterSuppressions) }
+                ? { characterSuppressions: cloneCharacterSuppressions(p.character.characterSuppressions) }
                 : {}),
         })),
         contexts: (interactionData.contexts || []).map(c => ({ ...c })),
@@ -534,6 +558,7 @@ export interface CreateMessageOptions {
     activeToolActions?: ActiveToolActions;
     inventory?: Inventory;
     characterExpression?: string;
+    characterSexualAction?: string;
     isPresent?: boolean;
     isConverged?: boolean;
     timelineId?: number;
@@ -660,6 +685,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ...(unconsciousDuration !== undefined ? { unconsciousDuration } : {}),
         ...(options?.wakeReason !== undefined ? { wakeReason: options.wakeReason } : {}),
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
+        ...(options?.characterSexualAction ? { characterSexualAction: options.characterSexualAction } : {}),
         remainingChatStamina,
         remainingActionStamina,
         knownCharacterNames,

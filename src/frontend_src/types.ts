@@ -867,6 +867,7 @@ export interface BaseMessage {
   knownCharacterNames?: Record<string, Record<string, boolean>>; // Character Ids -> Character name + aliases -> The character name + aliases that is known by the message holder.
   characterAppearance?: Character; // The outer appearance that the character takes without influencing the internal prompt instructions.
   characterExpression?: string;
+  characterSexualAction?: string;
   inventory?: Inventory,
   physicalKeyIds?: string[]; // Physical Key Ids currently held by the character at this message node.
   remoteKeyIds?: string[]; // Remote Key Ids currently held by the character at this message node.
@@ -950,6 +951,7 @@ export interface RawBaseMessage {
   knownCharacterNames?: Record<string, Record<string, boolean>>; // Character Ids -> Character name + aliases -> The character name + aliases that is known by the message holder.
   characterAppearanceId?: string;
   characterExpression?: string;
+  characterSexualAction?: string;
   inventory?: Inventory,
   physicalKeyIds?: string[]; // Physical Key Ids currently held by the character at this message node.
   remoteKeyIds?: string[]; // Remote Key Ids currently held by the character at this message node.

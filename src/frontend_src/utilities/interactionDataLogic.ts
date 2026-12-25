@@ -5,7 +5,6 @@ import type {
     Character,
     InteractionData,
     HistoryMessage,
-    ChatMessage,
     PromptBlock,
     TextMessage,
     RawInteractionData,
@@ -218,6 +217,7 @@ export function editInteractionMessageInInteractionData(
     messageId: string,
     newText: string,
     clearToolExecutionResults = false,
+    characterSexualAction?: string | null,
 ): InteractionData {
     const newHistories = { ...interactionData.interactionHistories };
     let found = false;
@@ -230,7 +230,7 @@ export function editInteractionMessageInInteractionData(
             const targetMsg = newHistories[locId][index];
 
             if (targetMsg.messageType === 'chat' || targetMsg.messageType === 'whisper') {
-                newHistories[locId][index] = {
+                const updatedMsg: TextMessage = {
                     ...targetMsg,
                     text: newText,
                     ...(clearToolExecutionResults ? { toolExecutionResults: [] } : {}),
@@ -238,7 +238,17 @@ export function editInteractionMessageInInteractionData(
                     kvCacheTextSummaryPaths: {},
                     kvCacheInteractionTextSummaries: {},
                     lastUpdatedTimestamp: now,
-                } as TextMessage;
+                };
+
+                if (characterSexualAction !== undefined) {
+                    if (characterSexualAction) {
+                        updatedMsg.characterSexualAction = characterSexualAction;
+                    } else {
+                        delete updatedMsg.characterSexualAction;
+                    }
+                }
+
+                newHistories[locId][index] = updatedMsg;
             }
             found = true;
             break;
@@ -281,6 +291,7 @@ export function updatePartialMessageInInteractionData(
     characterExpression?: string,
     targetMessageId?: string,
     timelineId?: number,
+    characterSexualAction?: string | null,
 ): InteractionData {
     const target = targetMessageId
         ? getMessageById(interactionData, targetMessageId)
@@ -297,13 +308,23 @@ export function updatePartialMessageInInteractionData(
     const index = locMessages.findIndex((m: HistoryMessage) => m.id === message.id);
     if (index === -1) return interactionData;
 
-    const updatedLocMessages = [...locMessages];
-    updatedLocMessages[index] = {
+    const updatedMsg: TextMessage = {
         ...message,
         text: newText,
         characterExpression: characterExpression ?? message.characterExpression,
         lastUpdatedTimestamp: Date.now(),
-    } as ChatMessage;
+    };
+
+    if (characterSexualAction !== undefined) {
+        if (characterSexualAction) {
+            updatedMsg.characterSexualAction = characterSexualAction;
+        } else {
+            delete updatedMsg.characterSexualAction;
+        }
+    }
+
+    const updatedLocMessages = [...locMessages];
+    updatedLocMessages[index] = updatedMsg;
 
     return {
         ...interactionData,
