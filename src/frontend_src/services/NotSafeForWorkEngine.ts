@@ -5,7 +5,6 @@ import { notSafeForWorkActions, type notSafeForWorkAction } from '../dictionarie
 import { sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { getDecisionModelEngine } from './DecisionModelEngine';
 
-const NSFW_STORAGE_KEY = 'lorereactor_nsfw_enabled';
 const SHORTCUT_SEQUENCE = ['KeyN', 'KeyS', 'KeyF', 'KeyW'] as const;
 const SHORTCUT_STEP_TIMEOUT_MS = 2500;
 const DECISION_MODEL_TIMEOUT_MS = 4000;
@@ -17,7 +16,7 @@ const MODIFIER_CODES = new Set([
     'MetaLeft', 'MetaRight',
 ]);
 
-const SEXUAL_ACTION_SET: ReadonlySet<string> = new Set(notSafeForWorkActions);
+const NOT_SAFE_FOR_WORK_ACTION_SET: ReadonlySet<string> = new Set(notSafeForWorkActions);
 
 const DECISION_CHOICE_CRITERIA: Record<notSafeForWorkAction | 'none', string> = {
     none: 'No explicit sexual act from the list is actively taking place right now, or the sexual act has just stopped/finished',
@@ -106,28 +105,6 @@ class NotSafeForWorkEngine {
     private sequenceIndex = 0;
     private lastStepAt = 0;
 
-    constructor() {
-        this.isEnabled = this.readInitialState();
-    }
-
-    private readInitialState(): boolean {
-        if (typeof window === 'undefined') return false;
-        try {
-            return window.localStorage.getItem(NSFW_STORAGE_KEY) === 'true';
-        } catch {
-            return false;
-        }
-    }
-
-    private persistState(): void {
-        if (typeof window === 'undefined') return;
-        try {
-            window.localStorage.setItem(NSFW_STORAGE_KEY, String(this.isEnabled));
-        } catch {
-            // Ignore storage quota / privacy mode errors
-        }
-    }
-
     private emitChange(): void {
         for (const listener of this.listeners) {
             listener();
@@ -141,7 +118,6 @@ class NotSafeForWorkEngine {
     public setIsEnabled(enabled: boolean): void {
         if (this.isEnabled === enabled) return;
         this.isEnabled = enabled;
-        this.persistState();
         this.emitChange();
     }
 
@@ -158,8 +134,8 @@ class NotSafeForWorkEngine {
         };
     };
 
-    public isSexualActionKey(key?: string | null): key is notSafeForWorkAction {
-        return Boolean(key && SEXUAL_ACTION_SET.has(key));
+    public isNotSafeForWorkActionKey(key?: string | null): key is notSafeForWorkAction {
+        return Boolean(key && NOT_SAFE_FOR_WORK_ACTION_SET.has(key));
     }
 
     public attachKeyboardShortcut(onToggle?: (enabled: boolean) => void): () => void {
@@ -303,7 +279,7 @@ class NotSafeForWorkEngine {
 
                 if (ans?.choice) {
                     if (ans.choice === 'none') return null;
-                    if (this.isSexualActionKey(ans.choice)) {
+                    if (this.isNotSafeForWorkActionKey(ans.choice)) {
                         return ans.choice;
                     }
                 }
