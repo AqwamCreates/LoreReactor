@@ -2567,7 +2567,7 @@ function App() {
                 actionWrap={actionMenu.actionWrap} setActionWrap={actionMenu.setActionWrap}
                 actionCase={actionMenu.actionCase} setActionCase={actionMenu.setActionCase}
                 actionPunctuation={actionMenu.actionPunctuation} setActionPunctuation={actionMenu.setActionPunctuation}
-                isAutoFormat={actionMenu.isAutoFormat} setIsAutoFormat={actionMenu.setActionMenuAutoFormat ?? actionMenu.setIsAutoFormat}
+                isAutoFormat={actionMenu.isAutoFormat} setIsAutoFormat={actionMenu.setIsAutoFormat}
                 filteredActions={actionMenu.getFilteredActions()} isModelReady={isModelReady}
                 localProtagonist={localProtagonist}
                 onAddAction={actionMenu.handleAddAction} onDeleteAction={actionMenu.handleDeleteAction} onActionInterject={actionMenu.handleActionInterject}

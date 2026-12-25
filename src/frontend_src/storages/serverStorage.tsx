@@ -1187,7 +1187,7 @@ export async function loadRawTransportMessage(id: string): Promise<TransportMess
     ...rawTm,
     id,
     isLocked: rawTm.isLocked ?? false,
-    ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawLm.physicallockIds } : {}),
+    ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawTm.physicallockIds } : {}),
     ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawTm.remotelockIds } : {}),
     attachedTransportIds: rawTm.attachedTransportIds ?? [],
     firstCreatedTimestamp: rawTm.firstCreatedTimestamp || now,
