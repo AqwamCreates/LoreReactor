@@ -1428,20 +1428,20 @@ export async function loadInteractionMessages(interactionData: InteractionData):
     charMap.set(p.id, p);
   }
 
-  const appearanceCharPromises = new Map<string, Promise<Character | null>>();
-  const resolveAppearanceCharacter = (appearanceId: string): Promise<Character | null> => {
-    const existing = charMap.get(appearanceId);
+  const characterLookupPromises = new Map<string, Promise<Character | null>>();
+  const resolveCharacterWithMultiplayerFallback = (targetCharId: string): Promise<Character | null> => {
+    const existing = charMap.get(targetCharId);
     if (existing) return Promise.resolve(existing);
 
-    let pending = appearanceCharPromises.get(appearanceId);
+    let pending = characterLookupPromises.get(targetCharId);
     if (!pending) {
       pending = (async () => {
-        let shell = await loadCharacterShell(appearanceId);
-        if (!shell) shell = await loadRawMultiplayerCharacter(appearanceId);
-        if (shell) charMap.set(appearanceId, shell);
+        let shell = await loadCharacterShell(targetCharId);
+        if (!shell) shell = await loadRawMultiplayerCharacter(targetCharId);
+        if (shell) charMap.set(targetCharId, shell);
         return shell;
       })();
-      appearanceCharPromises.set(appearanceId, pending);
+      characterLookupPromises.set(targetCharId, pending);
     }
     return pending;
   };
@@ -1464,7 +1464,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
             return;
           }
 
-          const character = rawMessage.characterId ? charMap.get(rawMessage.characterId) : undefined;
           const {
             characterId,
             characterAppearanceId,
@@ -1473,8 +1472,12 @@ export async function loadInteractionMessages(interactionData: InteractionData):
             ...messageWithoutCharId
           } = rawMessage;
 
+          const character = characterId
+            ? (charMap.get(characterId) ?? (await resolveCharacterWithMultiplayerFallback(characterId)) ?? undefined)
+            : undefined;
+
           const characterAppearance = characterAppearanceId
-            ? (await resolveAppearanceCharacter(characterAppearanceId)) ?? undefined
+            ? (await resolveCharacterWithMultiplayerFallback(characterAppearanceId)) ?? undefined
             : undefined;
 
           const resolvedCharacter =
@@ -1598,12 +1601,15 @@ export async function loadRawInteractionData(
   const charMap = new Map<string, Character>();
   if (existingCharShells && existingCharShells.length > 0) {
     for (const c of existingCharShells) charMap.set(c.id, c);
-  } else {
-    const neededIds = [...new Set([
-      ...(rawInteractionData.protagonistIds || []),
-      ...(rawInteractionData.participantIds || []),
-    ])];
-    const shells = await Promise.all(neededIds.map(async (cid) => {
+  }
+
+  const missingNeededIds = [...new Set([
+    ...(rawInteractionData.protagonistIds || []),
+    ...(rawInteractionData.participantIds || []),
+  ])].filter(cid => Boolean(cid) && !charMap.has(cid));
+
+  if (missingNeededIds.length > 0) {
+    const shells = await Promise.all(missingNeededIds.map(async (cid) => {
       let shell = await loadCharacterShell(cid);
       if (!shell) shell = await loadRawMultiplayerCharacter(cid);
       return shell;
@@ -2968,36 +2974,38 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
 // IMAGE & VOICE HELPERS
 // =============================================================================
 
+async function checkImageUrlExists(url: string | null): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith('data:')) return url;
+
+  try {
+    const response = await fetch(url, { method: 'HEAD' });
+    if (response.ok) return url;
+  } catch {
+    // File doesn't exist or network error
+  }
+  return null;
+}
+
 export function getCharacterImageUrl(characterId: string, characterExpression: string): string | null {
   return getURL('characterImages', characterId, characterExpression);
 }
 
 export async function getCharacterImageUrlWithFallback(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
-  const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
 
-  if (characterImageUrl) {
-    if (characterImageUrl.startsWith('data:')) return characterImageUrl;
+  const localExprUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, effectiveExpression));
+  if (localExprUrl) return localExprUrl;
 
-    try {
-      const response = await fetch(characterImageUrl, { method: 'HEAD' });
-      if (response.ok) return characterImageUrl;
-    } catch {
-      // File doesn't exist or network error
-    }
-  }
+  const mpExprUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, effectiveExpression));
+  if (mpExprUrl) return mpExprUrl;
 
   if (effectiveExpression !== 'neutral') {
-    const neutralUrl = getCharacterImageUrl(characterId, 'neutral');
-    if (neutralUrl) {
-      if (neutralUrl.startsWith('data:')) return neutralUrl;
-      try {
-        const response = await fetch(neutralUrl, { method: 'HEAD' });
-        if (response.ok) return neutralUrl;
-      } catch {
-        // Neutral doesn't exist either
-      }
-    }
+    const localNeutralUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, 'neutral'));
+    if (localNeutralUrl) return localNeutralUrl;
+
+    const mpNeutralUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, 'neutral'));
+    if (mpNeutralUrl) return mpNeutralUrl;
   }
 
   return null;
@@ -3008,12 +3016,20 @@ export async function uploadCharacterImage(characterId: string, file: File): Pro
 }
 
 export async function cloneCharacterImage(sourceCharacterId: string, targetCharacterId: string, characterExpression: string): Promise<string | null> {
-  const sourceImageUrl = getCharacterImageUrl(sourceCharacterId, characterExpression);
-  if (!sourceImageUrl) return null;
   const filename = characterExpression
     ? (characterExpression.includes('.') ? characterExpression : `${characterExpression}.png`)
     : `clone-${targetCharacterId}.png`;
-  const file = await urlToFile(sourceImageUrl, filename);
+
+  const sourceImageUrl = getCharacterImageUrl(sourceCharacterId, characterExpression);
+  let file = sourceImageUrl ? await urlToFile(sourceImageUrl, filename) : null;
+
+  if (!file) {
+    const mpSourceImageUrl = getMultiplayerCharacterImageUrl(sourceCharacterId, characterExpression);
+    if (mpSourceImageUrl) {
+      file = await urlToFile(mpSourceImageUrl, filename);
+    }
+  }
+
   if (!file) return null;
   return uploadCharacterImage(targetCharacterId, file);
 }
@@ -3034,10 +3050,17 @@ export async function cloneCharacterVoice(
   voiceId: string,
   targetVoiceId?: string,
 ): Promise<string | null> {
-  const sourceVoiceUrl = getCharacterVoiceURL(sourceCharacterId, voiceId);
-  if (!sourceVoiceUrl) return null;
   const filename = targetVoiceId || voiceId || `voice-${targetCharacterId}.wav`;
-  const file = await urlToFile(sourceVoiceUrl, filename);
+  const sourceVoiceUrl = getCharacterVoiceURL(sourceCharacterId, voiceId);
+  let file = sourceVoiceUrl ? await urlToFile(sourceVoiceUrl, filename) : null;
+
+  if (!file) {
+    const mpSourceVoiceUrl = getMultiplayerCharacterVoiceUrl(sourceCharacterId, voiceId);
+    if (mpSourceVoiceUrl) {
+      file = await urlToFile(mpSourceVoiceUrl, filename);
+    }
+  }
+
   if (!file) return null;
   return uploadCharacterVoice(targetCharacterId, file, targetVoiceId || voiceId);
 }
@@ -3173,6 +3196,20 @@ export async function deleteSceneFile(fileName: string): Promise<void> {
 
 export function getMultiplayerCharacterImageUrl(characterId: string, characterExpression?: string): string | null {
   return getURL('multiplayerCharacterImages', characterId, characterExpression || 'neutral');
+}
+
+export async function getMultiplayerCharacterImageUrlWithFallback(characterId: string, characterExpression?: string): Promise<string | null> {
+  const effectiveExpression = characterExpression || 'neutral';
+
+  const mpExprUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, effectiveExpression));
+  if (mpExprUrl) return mpExprUrl;
+
+  if (effectiveExpression !== 'neutral') {
+    const mpNeutralUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, 'neutral'));
+    if (mpNeutralUrl) return mpNeutralUrl;
+  }
+
+  return null;
 }
 
 export async function uploadMultiplayerCharacterImage(characterId: string, file: File): Promise<string> {

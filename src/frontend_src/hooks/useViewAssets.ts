@@ -2,7 +2,12 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import type { Character, InteractionData, HistoryMessage, viewMode } from '../types';
-import { getCharacterImageUrl, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
+import {
+    getCharacterImageUrl,
+    getCharacterImageUrlWithFallback,
+    getLocationImageUrl,
+    getMultiplayerCharacterImageUrl,
+} from '../storages/serverStorage';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import {
     getCharacterTimelineKey,
@@ -41,30 +46,60 @@ interface CharacterRenderSnapshot {
     timelineId?: number;
 }
 
-function resolvePortrait(
-    characterId: string,
+interface PendingPortraitLookup {
+    characterId: string;
+    candidates: string[];
+}
+
+function isDirectUrl(value: string): boolean {
+    return (
+        value.startsWith('data:') ||
+        value.startsWith('http://') ||
+        value.startsWith('https://')
+    );
+}
+
+function buildPortraitCandidates(
     images: Record<string, string> | undefined,
     expression?: string,
-    isMultiplayerChat?: boolean,
     notSafeForWorkAction?: string | null,
     isNsfwEnabled?: boolean,
-): string | null {
-    const preferredAction = isNsfwEnabled && notSafeForWorkAction ? notSafeForWorkAction : null;
-    const expr = expression || 'neutral';
-    const filename =
-        (preferredAction ? images?.[preferredAction] : undefined) ||
-        images?.[expr] ||
-        images?.neutral;
-    if (!filename) return null;
+): string[] {
+    if (!images) return [];
 
-    if (filename.startsWith('data:') || filename.startsWith('http://') || filename.startsWith('https://')) {
-        return filename;
+    const candidates: string[] = [];
+    const pushUnique = (filename?: string) => {
+        if (filename && !candidates.includes(filename)) {
+            candidates.push(filename);
+        }
+    };
+
+    if (isNsfwEnabled && notSafeForWorkAction) {
+        pushUnique(images[notSafeForWorkAction]);
     }
 
-    const localUrl = getCharacterImageUrl(characterId, filename);
-    const mpUrl = isMultiplayerChat ? getMultiplayerCharacterImageUrl(characterId, filename) : null;
+    const expr = expression || 'neutral';
+    pushUnique(images[expr]);
+    pushUnique(images.neutral);
 
-    return localUrl || mpUrl;
+    return candidates;
+}
+
+async function resolveCandidatesWithFallback(
+    characterId: string,
+    candidates: string[],
+): Promise<string | null> {
+    for (const candidate of candidates) {
+        if (!candidate) continue;
+        if (isDirectUrl(candidate)) {
+            return candidate;
+        }
+        const resolved = await getCharacterImageUrlWithFallback(characterId, candidate);
+        if (resolved) {
+            return resolved;
+        }
+    }
+    return null;
 }
 
 function resolveLocationImage(
@@ -73,7 +108,7 @@ function resolveLocationImage(
 ): string | null {
     if (!filename) return null;
 
-    if (filename.startsWith('data:') || filename.startsWith('http://') || filename.startsWith('https://')) {
+    if (isDirectUrl(filename)) {
         return filename;
     }
 
@@ -176,6 +211,10 @@ export function useViewAssets(options: UseViewAssetsOptions) {
     const centerAvatarRef = useRef<Character | null>(null);
     const [currentFocusedMessageId, setCurrentFocusedMessageId] = useState<string | null>(focusedMessageId);
     const [ancestorChainRevision, setAncestorChainRevision] = useState(0);
+    const [fallbackRevision, setFallbackRevision] = useState(0);
+
+    const resolvedFallbackUrlsRef = useRef<Map<string, string | null>>(new Map());
+    const inFlightLookupsRef = useRef<Map<string, Promise<string | null>>>(new Map());
 
     useEffect(() => { centerAvatarRef.current = centerAvatar; }, [centerAvatar]);
 
@@ -208,14 +247,50 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         );
     }, [interactionData, localProtagonist, ancestorChainRevision]);
 
-    const portraitUrlCache = useMemo(() => {
+    const { portraitUrlCache, pendingLookups } = useMemo(() => {
+        void fallbackRevision;
+
         const cache = new Map<string, string | null>();
+        const pending = new Map<string, PendingPortraitLookup>();
         const participantMap = new Map<string, Character>();
         const msgLocationMap = new Map<string, string>();
         const activeLocationNotSafeForWorkAction = new Map<string, ActiveLocationNotSafeForWorkActionEntry | null>();
         const activeWhisperNotSafeForWorkAction = new Map<string, string | null>();
         const latestInstanceSnapshots = new Map<string, CharacterRenderSnapshot>();
         const latestBaseSnapshots = new Map<string, CharacterRenderSnapshot>();
+
+        const resolvePortrait = (
+            appearanceChar: Character,
+            expression?: string,
+            notSafeForWorkAction?: string | null,
+        ): string | null => {
+            const candidates = buildPortraitCandidates(
+                appearanceChar.images,
+                expression,
+                notSafeForWorkAction,
+                isNsfwEnabled,
+            );
+            if (candidates.length === 0) return null;
+
+            const primary = candidates[0];
+            if (isDirectUrl(primary)) {
+                return primary;
+            }
+
+            const lookupKey = `${appearanceChar.id}\u0000${appearanceChar.lastUpdatedTimestamp ?? 0}\u0000${candidates.join('\u0000')}`;
+            if (resolvedFallbackUrlsRef.current.has(lookupKey)) {
+                return resolvedFallbackUrlsRef.current.get(lookupKey) ?? null;
+            }
+
+            pending.set(lookupKey, {
+                characterId: appearanceChar.id,
+                candidates,
+            });
+
+            const localUrl = getCharacterImageUrl(appearanceChar.id, primary);
+            const mpUrl = isMultiplayerChat ? getMultiplayerCharacterImageUrl(appearanceChar.id, primary) : null;
+            return localUrl || mpUrl;
+        };
 
         if (interactionData) {
             for (const participant of interactionData.participants) {
@@ -230,7 +305,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
                 latestBaseSnapshots.set(participant.id, initialSnapshot);
                 latestInstanceSnapshots.set(getCharacterTimelineKey(participant.id, maxTimelineId), initialSnapshot);
 
-                const url = resolvePortrait(participant.id, participant.images, 'neutral', isMultiplayerChat);
+                const url = resolvePortrait(participant, 'neutral');
                 cache.set(`${participant.id}`, url);
             }
 
@@ -308,12 +383,9 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             latestBaseSnapshots.set(liveChar.id, snapshot);
 
             const url = resolvePortrait(
-                appearanceChar.id,
-                appearanceChar.images,
+                appearanceChar,
                 msg.characterExpression,
-                isMultiplayerChat,
                 resolvedMsgNotSafeForWorkAction,
-                isNsfwEnabled,
             );
             cache.set(msg.id, url);
         }
@@ -385,12 +457,9 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         for (const [timelineKey, snap] of latestInstanceSnapshots.entries()) {
             const liveAction = getLiveNotSafeForWorkActionForCharacter(snap.liveChar, snap.timelineId);
             const url = resolvePortrait(
-                snap.appearanceChar.id,
-                snap.appearanceChar.images,
+                snap.appearanceChar,
                 snap.expression,
-                isMultiplayerChat,
                 liveAction,
-                isNsfwEnabled,
             );
             cache.set(timelineKey, url);
         }
@@ -398,12 +467,9 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         for (const [charId, snap] of latestBaseSnapshots.entries()) {
             const liveAction = getLiveNotSafeForWorkActionForCharacter(snap.liveChar, snap.timelineId);
             const url = resolvePortrait(
-                snap.appearanceChar.id,
-                snap.appearanceChar.images,
+                snap.appearanceChar,
                 snap.expression,
-                isMultiplayerChat,
                 liveAction,
-                isNsfwEnabled,
             );
             cache.set(`${charId}`, url);
         }
@@ -431,12 +497,9 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             if (!cache.has(`${liveCenter.id}`)) {
                 const liveAction = getLiveNotSafeForWorkActionForCharacter(liveCenter, centerTimelineId);
                 const url = resolvePortrait(
-                    appearanceChar.id,
-                    appearanceChar.images,
+                    appearanceChar,
                     centerExpr,
-                    isMultiplayerChat,
                     liveAction,
-                    isNsfwEnabled,
                 );
                 cache.set(`${liveCenter.id}`, url);
             }
@@ -447,18 +510,15 @@ export function useViewAssets(options: UseViewAssetsOptions) {
                 currentCharacterNotSafeForWorkAction ??
                 (streamingLocId ? activeLocationNotSafeForWorkAction.get(streamingLocId)?.action ?? null : null);
             const url = resolvePortrait(
-                streamingAppearanceChar.id,
-                streamingAppearanceChar.images,
+                streamingAppearanceChar,
                 currentCharacterExpression,
-                isMultiplayerChat,
                 liveAction,
-                isNsfwEnabled,
             );
             cache.set(`${liveStreamingChar.id}`, url);
             cache.set(getCharacterTimelineKey(liveStreamingChar.id, streamingTimelineId), url);
         }
 
-        return cache;
+        return { portraitUrlCache: cache, pendingLookups: pending };
     }, [
         chatMessages,
         centerAvatar,
@@ -469,7 +529,49 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         isNsfwEnabled,
         interactionData,
         isMultiplayerChat,
+        fallbackRevision,
     ]);
+
+    // Resolve local + multiplayer character image fallbacks asynchronously and cache verified URLs
+    useEffect(() => {
+        if (pendingLookups.size === 0) return;
+
+        let cancelled = false;
+
+        for (const [lookupKey, item] of pendingLookups.entries()) {
+            if (resolvedFallbackUrlsRef.current.has(lookupKey)) {
+                if (!cancelled) setFallbackRevision(r => r + 1);
+                continue;
+            }
+
+            let promise = inFlightLookupsRef.current.get(lookupKey);
+            if (!promise) {
+                promise = resolveCandidatesWithFallback(item.characterId, item.candidates)
+                    .then((resolvedUrl) => {
+                        resolvedFallbackUrlsRef.current.set(lookupKey, resolvedUrl);
+                        return resolvedUrl;
+                    })
+                    .catch(() => {
+                        resolvedFallbackUrlsRef.current.set(lookupKey, null);
+                        return null;
+                    })
+                    .finally(() => {
+                        inFlightLookupsRef.current.delete(lookupKey);
+                    });
+                inFlightLookupsRef.current.set(lookupKey, promise);
+            }
+
+            void promise.then(() => {
+                if (!cancelled) {
+                    setFallbackRevision(r => r + 1);
+                }
+            });
+        }
+
+        return () => {
+            cancelled = true;
+        };
+    }, [pendingLookups]);
 
     const streamingPortraitUrl = useMemo(() => {
         if (!streamingCharacter) return null;
