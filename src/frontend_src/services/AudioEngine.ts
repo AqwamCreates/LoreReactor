@@ -16,7 +16,7 @@ import {
     sanitizeToolSyntax,
 } from '../utilities/promptLogic';
 import { getAudioTrackUrl } from '../storages/serverStorage';
-import { mediaCache, normalizeMediaCacheKey } from './MediaCache';
+import { mediaCache } from './MediaCache';
 import { MultiplayerEvents } from './MultiplayerEvents';
 import { getPerspectiveMessageHistory } from '../utilities/timelineLogic';
 import { findLatestMessage } from '../utilities/messageLogic';
@@ -36,8 +36,6 @@ interface ActiveTrackState {
     fadeInEndTime: number;
     stopTimeoutId: ReturnType<typeof setTimeout> | null;
 }
-
-const MEDIA_REQUEST_RETRY_COOLDOWN_MS = 10_000;
 
 /**
  * Tests if any trigger in the array matches the given search space.
@@ -61,7 +59,6 @@ export class AudioEngine {
     private stoppingStates: Set<ActiveTrackState> = new Set();
     private bufferCache: Map<string, AudioBuffer> = new Map();
     private inFlightLoads: Map<string, Promise<AudioBuffer | null>> = new Map();
-    private pendingMediaRequests: Map<string, number> = new Map();
     private globalVolumeOverride = -1;
     private animationFrameId: number | null = null;
     private previousLocationIds: Map<string, string | undefined> = new Map();
@@ -69,22 +66,17 @@ export class AudioEngine {
 
     constructor() {
         this.mediaUnsubscribe = MultiplayerEvents.on('mediaCacheUpdated', (updatedPath: string) => {
-            const updatedKey = normalizeMediaCacheKey(updatedPath);
-            if (updatedKey) {
-                this.pendingMediaRequests.delete(updatedKey);
-            }
-
             for (const [trackId, state] of this.activeTracks.entries()) {
                 if (state.isPlaying || state.isStopping) continue;
 
                 const resolvedUrl = getAudioTrackUrl(state.track.id, state.track.filename);
                 const cacheKey = `${state.track.id}:${state.track.filename}`;
-                const hasCachedAudio =
-                    (resolvedUrl ? mediaCache.has(resolvedUrl) : false) ||
-                    mediaCache.has(cacheKey) ||
-                    mediaCache.has(state.track.filename);
+                const matchesTrack =
+                    updatedPath === resolvedUrl ||
+                    updatedPath === cacheKey ||
+                    updatedPath === state.track.filename;
 
-                if (!hasCachedAudio) continue;
+                if (!matchesTrack) continue;
 
                 void this.loadBuffer(state.track.id, state.track.filename).then(buffer => {
                     if (!buffer || state.isStopping || this.activeTracks.get(trackId) !== state) return;
@@ -124,25 +116,6 @@ export class AudioEngine {
         return track.volume;
     }
 
-    private requestRemoteAudioIfNeeded(requestPath: string): void {
-        if (!requestPath || requestPath.startsWith('data:')) return;
-
-        const normalizedKey = normalizeMediaCacheKey(requestPath);
-        if (!normalizedKey) return;
-
-        const now = Date.now();
-        const lastRequestedAt = this.pendingMediaRequests.get(normalizedKey);
-        if (lastRequestedAt !== undefined && now - lastRequestedAt < MEDIA_REQUEST_RETRY_COOLDOWN_MS) {
-            return;
-        }
-
-        this.pendingMediaRequests.set(normalizedKey, now);
-        MultiplayerEvents.emit('requestMediaAsset', {
-            assetType: 'audio',
-            pathOrFilename: requestPath,
-        });
-    }
-
     private async loadBuffer(audioTrackId: string, filename: string): Promise<AudioBuffer | null> {
         if (!filename) return null;
 
@@ -170,25 +143,18 @@ export class AudioEngine {
             const targetUrl = fromMediaCache || (isDirect ? filename : resolvedTrackUrl);
             if (!targetUrl) return null;
 
-            let response: Response;
             try {
-                response = await fetch(targetUrl);
-            } catch (e) {
-                if (!fromMediaCache && !filename.startsWith('data:')) {
-                    this.requestRemoteAudioIfNeeded(requestPath);
+                const response = await fetch(targetUrl);
+                if (!response.ok) {
+                    if (!fromMediaCache && !filename.startsWith('data:')) {
+                        MultiplayerEvents.emit('requestMediaAsset', {
+                            assetType: 'audio',
+                            pathOrFilename: requestPath,
+                        });
+                    }
+                    return null;
                 }
-                console.warn(`Failed to fetch audio buffer for ${filename}:`, e);
-                return null;
-            }
 
-            if (!response.ok) {
-                if (!fromMediaCache && !filename.startsWith('data:')) {
-                    this.requestRemoteAudioIfNeeded(requestPath);
-                }
-                return null;
-            }
-
-            try {
                 const arrayBuffer = await response.arrayBuffer();
                 const context = this.ensureContext();
                 const buffer = await context.decodeAudioData(arrayBuffer);
@@ -196,7 +162,13 @@ export class AudioEngine {
                 this.bufferCache.set(cacheKey, buffer);
                 return buffer;
             } catch (e) {
-                console.warn(`Failed to decode audio buffer for ${filename}:`, e);
+                if (!fromMediaCache && !filename.startsWith('data:')) {
+                    MultiplayerEvents.emit('requestMediaAsset', {
+                        assetType: 'audio',
+                        pathOrFilename: requestPath,
+                    });
+                }
+                console.warn(`Failed to load audio buffer for ${filename}:`, e);
                 return null;
             }
         })().finally(() => {
@@ -716,7 +688,6 @@ export class AudioEngine {
             this.mediaUnsubscribe = null;
         }
         this.inFlightLoads.clear();
-        this.pendingMediaRequests.clear();
         this.bufferCache.clear();
         this.previousLocationIds.clear();
         if (this.context) {
