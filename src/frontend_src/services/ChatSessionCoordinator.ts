@@ -2032,7 +2032,7 @@ class ChatSessionCoordinator {
         if (!createdPlaceholderId) {
             this.activeMessageId = resumingMessageId ?? null;
             const existingSexualAction = resumingMessageId
-                ? (getMessageById(activeData, resumingMessageId)?.message.characterSexualAction ?? null)
+                ? (getMessageById(activeData, resumingMessageId)?.message.characterNotSafeForWorkAction ?? null)
                 : null;
             const currentLoading = useGenerationStore.getState().loadingLocations || {};
             useGenerationStore.setState({
@@ -3037,7 +3037,7 @@ class ChatSessionCoordinator {
                 text: text,
                 frontCameraImage: frontCameraImageBase64,
                 knownCharacterNames: knownNames,
-                characterSexualAction: protagSexualAction,
+                characterNotSafeForWorkAction: protagSexualAction,
                 timelineId: protagTimelineId,
                 interactionData: updatedData,
             }) as ChatMessage;
@@ -3176,7 +3176,7 @@ class ChatSessionCoordinator {
                 text: actionText,
                 frontCameraImage: frontCameraImageBase64,
                 knownCharacterNames: detectName(protagonist, textMessages),
-                characterSexualAction: protagSexualAction,
+                characterNotSafeForWorkAction: protagSexualAction,
                 timelineId: protagTimelineId,
                 interactionData: freshData,
             }) as ChatMessage;
@@ -3476,9 +3476,9 @@ class ChatSessionCoordinator {
                             };
                             if (stoppedSexualAction !== undefined) {
                                 if (stoppedSexualAction) {
-                                    updatedStoppedMsg.characterSexualAction = stoppedSexualAction;
+                                    updatedStoppedMsg.characterNotSafeForWorkAction = stoppedSexualAction;
                                 } else {
-                                    delete updatedStoppedMsg.characterSexualAction;
+                                    delete updatedStoppedMsg.characterNotSafeForWorkAction;
                                 }
                             }
                             newHistories[locId][idx] = updatedStoppedMsg;

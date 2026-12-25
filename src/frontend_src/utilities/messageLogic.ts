@@ -502,7 +502,7 @@ export async function cloneChatUpToMessage(interactionData: InteractionData, mes
                 ? { mindControlPrompts: cloneMindControlPrompts(p.mindControlPrompts) }
                 : {}),
             ...(cloneCharacterSuppressions(p.characterSuppressions)
-                ? { characterSuppressions: cloneCharacterSuppressions(p.character.characterSuppressions) }
+                ? { characterSuppressions: cloneCharacterSuppressions(p.characterSuppressions) }
                 : {}),
         })),
         contexts: (interactionData.contexts || []).map(c => ({ ...c })),
@@ -558,7 +558,7 @@ export interface CreateMessageOptions {
     activeToolActions?: ActiveToolActions;
     inventory?: Inventory;
     characterExpression?: string;
-    characterSexualAction?: string;
+    characterNotSafeForWorkAction?: string;
     isPresent?: boolean;
     isConverged?: boolean;
     timelineId?: number;
@@ -685,7 +685,7 @@ export function createMessage(character: Character, options?: CreateMessageOptio
         ...(unconsciousDuration !== undefined ? { unconsciousDuration } : {}),
         ...(options?.wakeReason !== undefined ? { wakeReason: options.wakeReason } : {}),
         characterExpression: options?.characterExpression ?? prev?.characterExpression,
-        ...(options?.characterSexualAction ? { characterSexualAction: options.characterSexualAction } : {}),
+        ...(options?.characterNotSafeForWorkAction ? { characterNotSafeForWorkAction: options.characterNotSafeForWorkAction } : {}),
         remainingChatStamina,
         remainingActionStamina,
         knownCharacterNames,

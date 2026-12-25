@@ -217,7 +217,7 @@ export function editInteractionMessageInInteractionData(
     messageId: string,
     newText: string,
     clearToolExecutionResults = false,
-    characterSexualAction?: string | null,
+    characterNotSafeForWorkAction?: string | null,
 ): InteractionData {
     const newHistories = { ...interactionData.interactionHistories };
     let found = false;
@@ -240,11 +240,11 @@ export function editInteractionMessageInInteractionData(
                     lastUpdatedTimestamp: now,
                 };
 
-                if (characterSexualAction !== undefined) {
-                    if (characterSexualAction) {
-                        updatedMsg.characterSexualAction = characterSexualAction;
+                if (characterNotSafeForWorkAction !== undefined) {
+                    if (characterNotSafeForWorkAction) {
+                        updatedMsg.characterNotSafeForWorkAction = characterNotSafeForWorkAction;
                     } else {
-                        delete updatedMsg.characterSexualAction;
+                        delete updatedMsg.characterNotSafeForWorkAction;
                     }
                 }
 
@@ -291,7 +291,7 @@ export function updatePartialMessageInInteractionData(
     characterExpression?: string,
     targetMessageId?: string,
     timelineId?: number,
-    characterSexualAction?: string | null,
+    characterNotSafeForWorkAction?: string | null,
 ): InteractionData {
     const target = targetMessageId
         ? getMessageById(interactionData, targetMessageId)
@@ -315,11 +315,11 @@ export function updatePartialMessageInInteractionData(
         lastUpdatedTimestamp: Date.now(),
     };
 
-    if (characterSexualAction !== undefined) {
-        if (characterSexualAction) {
-            updatedMsg.characterSexualAction = characterSexualAction;
+    if (characterNotSafeForWorkAction !== undefined) {
+        if (characterNotSafeForWorkAction) {
+            updatedMsg.characterNotSafeForWorkAction = characterNotSafeForWorkAction;
         } else {
-            delete updatedMsg.characterSexualAction;
+            delete updatedMsg.characterNotSafeForWorkAction;
         }
     }
 

@@ -19,6 +19,7 @@ import { assignInitialTransportsIfNeeded } from '../utilities/transportLogic';
 import { useDisplayNameCache } from '../utilities/immersionLogic';
 import { getCharacterStarterMessage } from '../utilities/characterLogic';
 import { sentimentAnalysisEngine } from '../services/SentimentAnalysisEngine';
+import { notSafeForWorkEngine, useNotSafeForWorkEnabled } from '../services/NotSafeForWorkEngine';
 import { embeddingEngine } from '../services/EmbeddingEngine';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
 import { getSpeechToTextModelEngine } from '../services/SpeechToTextModelEngine';
@@ -27,7 +28,6 @@ import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from 
 import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
-
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     InteractionData, RawInteractionData,
@@ -35,7 +35,6 @@ import type {
     Account, MultiplayerData, ChatMessage, WhisperMessage,
     HistoryMessage, cloudBackend, TextMessage, viewMode, entityType, tool
 } from '../types';
-
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -158,13 +157,13 @@ function deriveCurrentProtagonistId(
         const isParticipant = interactionData.participants?.some((p: Character) => p.id === activeCharId);
         if (isProtagonist || isParticipant) return activeCharId;
     }
-
     return interactionData.protagonistIds[0] ?? null;
 }
 
 function dataUrlPayloadToFile(item: File | { name?: string; base64?: string }): File | null {
     if (item instanceof File) return item;
     if (!item || typeof item.base64 !== 'string') return null;
+
     try {
         const parts = item.base64.split(',');
         if (parts.length < 2) return null;
@@ -194,9 +193,11 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }): Promise<number | null> {
     const existing = options.runningMap[options.modelId];
     if (existing?.port) return existing.port;
+
     const target = options.allModels.find(m => m.id === options.modelId);
     if (!target || (target.apiKey && target.backend)) return null;
     if (options.disallowedBackends && target.backend && options.disallowedBackends.includes(target.backend)) return null;
+
     try {
         const args = options.buildArgs(target);
         const activeModelIds = options.activeModelIds || [target.id];
@@ -241,6 +242,12 @@ function App() {
         return () => frontCameraEngine.stop();
     }, []);
 
+    useEffect(() => {
+        return notSafeForWorkEngine.attachKeyboardShortcut((enabled) => {
+            addToast(enabled ? 'NSFW Mode Enabled' : 'NSFW Mode Disabled', 'info');
+        });
+    }, [addToast]);
+
     // ─── Manager Hooks (Ordered by entityType in types.ts) ───────────
     const characters = useCharacterManager();
     const contexts = useContextManager();
@@ -276,6 +283,7 @@ function App() {
     const memories = useMemoryManager();
     const actions = useActionManager(addToast);
     const toolPermissions = useToolPermissionManager();
+
     const activeExtensions = useActiveExtensions(extensions.extensions);
 
     const allLanguageModels = languageModels.languageModels;
@@ -332,10 +340,10 @@ function App() {
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
-
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
-
+    const currentCharacterSexualAction = useGenerationStore((s: any) => s.currentCharacterSexualAction);
+    const isNsfwEnabled = useNotSafeForWorkEnabled();
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
 
     // ─── Multiplayer Session ─────────────────────────────────────────
@@ -428,7 +436,6 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
-
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -951,7 +958,6 @@ function App() {
     const [isCursorIdle, setIsCursorIdle] = useState(false);
     const touchIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cursorIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
     const manuallyStoppedAutoRef = useRef(false);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1011,7 +1017,6 @@ function App() {
         !Boolean(textToSpeechModels.selectedTextToSpeechModelId || selectedTextToSpeechModelStrategyId) ||
         !Boolean(interactionData?.profile?.narrateTexts && Object.values(interactionData.profile.narrateTexts).some(Boolean))
     );
-
     const isVideoChatMode = viewMode === 'video chat';
     const isCodeEditorMode = viewMode === 'code editor';
 
@@ -1077,12 +1082,10 @@ function App() {
     // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
-
         resetCursorIdleTimer(false);
 
         const touch = e.touches[0];
         if (!touch) return;
-
         const y = touch.clientY;
         const vh = window.innerHeight;
 
@@ -1151,7 +1154,6 @@ function App() {
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
-
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -1185,7 +1187,6 @@ function App() {
 
     const committedMessages = useMemo(() => {
         let base = safeMessages.filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper');
-
         if (localProtagonist) {
             base = base.filter((msg) => {
                 if (msg.messageType === 'whisper') {
@@ -1209,6 +1210,7 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
+
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -1274,13 +1276,16 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
+
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
+
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
         }, remaining);
+
         return () => clearTimeout(timer);
     }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
 
@@ -1316,7 +1321,6 @@ function App() {
         const filesToSend = pendingFiles;
         if (!textToSend && !filesToSend.length) return;
         setFocusedMessageId(null);
-
         if (overrideText === undefined) {
             setInputText('');
             if (textareaRef.current) textareaRef.current.style.height = 'auto';
@@ -1465,7 +1469,6 @@ function App() {
             stt.cancelRecording();
             return;
         }
-
         if (isRecording) {
             const wasAuto = stt.getIsAutoListening();
             if (wasAuto) {
@@ -1484,7 +1487,6 @@ function App() {
 
         const profile = interactionData?.profile;
         const isAuto = useChatStore.getState().viewMode === 'video chat' || (profile?.enableAutoSpeechDetection ?? false);
-
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();
@@ -1598,63 +1600,99 @@ function App() {
 
     const handleImportComplete = useCallback(() => { getLanguageModelEngine().clearTokenCache(); interactionDatas.refresh(); }, [interactionDatas]);
 
-    const handleForceFirstMessage = useCallback((char: Character) => {
+    const handleForceFirstMessage = useCallback(async (char: Character) => {
         if (!interactionData || mp.isMultiplayerClient) return;
         const text = getCharacterStarterMessage(char);
+        let sexualAct: string | undefined = undefined;
+        if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
+            sexualAct = (await notSafeForWorkEngine.analyze(text)) ?? undefined;
+        }
+        const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            interactionData,
+            characterNotSafeForWorkAction: sexualAct,
+            interactionData: latestData,
         }) as ChatMessage;
-        const updated = addMessageToInteractionData(interactionData, msg);
+        const updated = addMessageToInteractionData(latestData, msg);
         setInteractionData(updated);
         addToast(`Sent first message as ${char.name}`, 'success');
-
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage({ ...msg, doNotRespond: true });
         }
     }, [interactionData, mp.isMultiplayerClient, addToast, setInteractionData, isMultiplayerChat, mp.multiplayerSync.isConnected, handleBroadcastMessage]);
 
-    const handleSendCustom = useCallback((char: Character, text: string) => {
+    const handleSendCustom = useCallback(async (char: Character, text: string) => {
         if (!interactionData || mp.isMultiplayerClient) return;
+        let sexualAct: string | undefined = undefined;
+        if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
+            const charLocId = getCurrentLocationId(interactionData, char) || 'global';
+            const locMsgs = interactionData.interactionHistories[charLocId] || interactionData.interactionHistories['global'] || [];
+            const recentCoLocatedText = locMsgs
+                .filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper')
+                .slice(-2)
+                .map(m => m.text)
+                .filter(Boolean)
+                .join('\n');
+            sexualAct = (await notSafeForWorkEngine.analyze(text, recentCoLocatedText || undefined)) ?? undefined;
+        }
+        const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            interactionData,
+            characterNotSafeForWorkAction: sexualAct,
+            interactionData: latestData,
         }) as ChatMessage;
-        const updated = addMessageToInteractionData(interactionData, msg);
+        const updated = addMessageToInteractionData(latestData, msg);
         setInteractionData(updated);
         addToast(`Sent message as ${char.name}`, 'success');
-
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage(msg);
         }
     }, [interactionData, mp.isMultiplayerClient, addToast, setInteractionData, isMultiplayerChat, mp.multiplayerSync.isConnected, handleBroadcastMessage]);
 
-    const handleInjectCustom = useCallback((char: Character, text: string) => {
+    const handleInjectCustom = useCallback(async (char: Character, text: string) => {
         if (!interactionData || mp.isMultiplayerClient) return;
+        let sexualAct: string | undefined = undefined;
+        if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
+            const charLocId = getCurrentLocationId(interactionData, char) || 'global';
+            const locMsgs = interactionData.interactionHistories[charLocId] || interactionData.interactionHistories['global'] || [];
+            const recentCoLocatedText = locMsgs
+                .filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper')
+                .slice(-2)
+                .map(m => m.text)
+                .filter(Boolean)
+                .join('\n');
+            sexualAct = (await notSafeForWorkEngine.analyze(text, recentCoLocatedText || undefined)) ?? undefined;
+        }
+        const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            interactionData,
+            characterNotSafeForWorkAction: sexualAct,
+            interactionData: latestData,
         }) as ChatMessage;
-        const updated = addMessageToInteractionData(interactionData, msg);
+        const updated = addMessageToInteractionData(latestData, msg);
         setInteractionData(updated);
         addToast(`Injected message as ${char.name}`, 'success');
-
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage({ ...msg, doNotRespond: true });
         }
     }, [interactionData, mp.isMultiplayerClient, addToast, setInteractionData, isMultiplayerChat, mp.multiplayerSync.isConnected, handleBroadcastMessage]);
 
-    const handleInjectFirst = useCallback((char: Character) => {
+    const handleInjectFirst = useCallback(async (char: Character) => {
         if (!interactionData || mp.isMultiplayerClient) return;
         const text = getCharacterStarterMessage(char);
+        let sexualAct: string | undefined = undefined;
+        if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
+            sexualAct = (await notSafeForWorkEngine.analyze(text)) ?? undefined;
+        }
+        const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            interactionData,
+            characterNotSafeForWorkAction: sexualAct,
+            interactionData: latestData,
         }) as ChatMessage;
-        const updated = addMessageToInteractionData(interactionData, msg);
+        const updated = addMessageToInteractionData(latestData, msg);
         setInteractionData(updated);
         addToast(`Injected first message as ${char.name}`, 'success');
-
         if (isMultiplayerChat && mp.multiplayerSync.isConnected) {
             handleBroadcastMessage({ ...msg, doNotRespond: true });
         }
@@ -1669,6 +1707,7 @@ function App() {
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
+
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
@@ -1709,9 +1748,11 @@ function App() {
             if (prevWorldCharIds.has(p.id)) return nextWorldCharIds.has(p.id);
             return true;
         });
+
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
+
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1719,6 +1760,7 @@ function App() {
                 return (await characters.loadFullCharacter(id)) || shell;
             })
         )).filter((c): c is Character => !!c);
+
         const mergedParticipants = [...retainedParticipants, ...newCharsToAdd];
 
         const retainedContexts = (interactionData.contexts || []).filter(c => {
@@ -1832,13 +1874,11 @@ function App() {
             addToast('No local protagonist selected to move.', 'error');
             return;
         }
-
         const currentLocId = getCurrentLocationId(interactionData, localProtagonist);
         if (currentLocId === location.id) {
             addToast(`Already at "${location.name}".`, 'info');
             return;
         }
-
         const reachable = getReachableLocationsByCharacter(interactionData, localProtagonist);
         const isAdjacent = reachable.some(l => l.id === location.id);
         if (!isAdjacent) {
@@ -1849,7 +1889,6 @@ function App() {
             }
             return;
         }
-
         modals.locationList.onClose();
         await sendMessage(`/move location_id="${location.id}"`);
     }, [interactionData, localProtagonist, addToast, modals.locationList, sendMessage]);
@@ -1888,7 +1927,6 @@ function App() {
 
     const isTopManualHidden = activeViewDef.supportsManualChromeHide && isTopUiHidden;
     const isBottomManualHidden = activeViewDef.supportsManualChromeHide && isBottomUiHidden;
-
     const isHeaderAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockHeaderVisible && !isHeaderHovered;
     const isDockAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockDockVisible && !isDockHovered;
     const isCursorAutoHidden = activeViewDef.autoHideChromeOnIdle && isCursorIdle && isHeaderAutoHidden && isDockAutoHidden;
@@ -1945,8 +1983,16 @@ function App() {
             } else if (cache.get(`${avatarChar.id}`)) {
                 avatarUrl = cache.get(`${avatarChar.id}`) ?? null;
             } else if (avatarChar.images) {
+                const sexualAct =
+                    isNsfwEnabled && avatarChar.id === session.streamingCharacter?.id
+                        ? currentCharacterSexualAction
+                        : null;
                 const expr = (avatarChar.id === session.streamingCharacter?.id ? currentCharacterExpression : undefined) || 'neutral';
-                const filename = avatarChar.images[expr] || avatarChar.images['neutral'] || Object.values(avatarChar.images)[0];
+                const filename =
+                    (sexualAct ? avatarChar.images[sexualAct] : undefined) ||
+                    avatarChar.images[expr] ||
+                    avatarChar.images['neutral'] ||
+                    Object.values(avatarChar.images)[0];
                 if (filename) {
                     avatarUrl = filename.startsWith('data:') || filename.startsWith('http')
                         ? filename
@@ -2015,6 +2061,7 @@ function App() {
         };
     }, [
         isLoading, session.streamingCharacter, streamingText, currentCharacterExpression,
+        currentCharacterSexualAction, isNsfwEnabled,
         interactionData, localProtagonist, currentCharacter, viewAssets.chatMessages,
         viewAssets.portraitUrlCache, viewAssets.locationBackgroundUrl,
         languageModels.selectedLanguageModelId,
@@ -2197,7 +2244,6 @@ function App() {
     return (
         <EntitiesProvider>
             {isInitializing && <LoadingScreen steps={loadSteps} isFadeOut={isFadeOut} />}
-
             <div
                 className={containerClass}
                 style={
@@ -2244,7 +2290,6 @@ function App() {
                                             </>
                                         )}
                                     </div>
-
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -2263,7 +2308,6 @@ function App() {
                                             <span>🔍</span>
                                             <span className="view-mode-label">History</span>
                                         </button>
-
                                         <ViewModeDropdown
                                             currentMode={viewMode}
                                             onSelectMode={handleChangeViewMode}
@@ -2271,7 +2315,6 @@ function App() {
                                             onToggle={toggleViewMode}
                                             onClose={closeHeaderPanel}
                                         />
-
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -2282,7 +2325,6 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
-
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2291,7 +2333,6 @@ function App() {
                                         >
                                             <span>⚙️</span>
                                         </button>
-
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2300,7 +2341,6 @@ function App() {
                                         >
                                             <span>🧩</span>
                                         </button>
-
                                         <ChatStatisticsBar
                                             numberOfMessages={interactionData?.numberOfMessages ?? safeMessages.length}
                                             maximumNumberOfTokens={maxContextLength}
@@ -2315,7 +2355,6 @@ function App() {
                                         />
                                     </div>
                                 </div>
-
                                 <ChatHistoryPanel
                                     displayNameCache={displayNameCache}
                                     containerRef={chatHistoryRef}
@@ -2330,7 +2369,6 @@ function App() {
                                 />
                             </div>
                         </header>
-
                         <ChatViewArea
                             viewMode={viewMode}
                             baseProps={baseViewProps}
@@ -2338,7 +2376,6 @@ function App() {
                             displayNameCache={displayNameCache}
                             isMultiplayerChat={isMultiplayerChat}
                         />
-
                         {isBottomManualHidden && (
                             <button
                                 type="button"
@@ -2349,7 +2386,6 @@ function App() {
                                 ▲
                             </button>
                         )}
-
                         {activeControlEntries.length > 0 && (
                             <div className="editor-section tool-permission-takeover-bar">
                                 {activeControlEntries.map((entry) => (
@@ -2383,9 +2419,7 @@ function App() {
                                 ))}
                             </div>
                         )}
-
                         <ContextBar viewMode={viewMode} />
-
                         <ChatInput
                             viewMode={viewMode}
                             inputText={inputText} setInputText={setInputText}
@@ -2411,7 +2445,6 @@ function App() {
                     </>
                 )}
             </div>
-
             <AppModals
                 isMultiplayerClient={mp.isMultiplayerClient}
                 onToggleParticipant={mpBroadcast.handleToggleParticipantAndBroadcast}
@@ -2463,7 +2496,6 @@ function App() {
                 onInjectFirstMessage={handleInjectFirst}
                 onImportComplete={handleImportComplete}
             />
-
             <ActionMenu
                 actionMenuTarget={actionMenu.actionMenuTarget} interactionDataExists={!!interactionData}
                 menuSearchQuery={actionMenu.menuSearchQuery} setMenuSearchQuery={actionMenu.setMenuSearchQuery}

@@ -16,9 +16,9 @@ export const emotions: emotion[] = [
     'sadness', 'surprise',
 ] as const;
 
-export type sexualAction = 'vaginal sex'| 'oral sex'| 'anal sex'| 'hand jobs'| 'fingering'| 'humping'| 'grinding'
+export type notSafeForWorkAction = 'vaginal sex'| 'oral sex'| 'anal sex'| 'hand jobs'| 'fingering'| 'humping'| 'grinding'
 
-export const sexualActions: sexualAction[] = [
+export const notSafeForWorkActions: notSafeForWorkAction[] = [
     'vaginal sex', 'oral sex', 'anal sex', 'hand jobs',
     'fingering', 'humping', 'grinding',
 ] as const;

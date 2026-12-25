@@ -1,10 +1,12 @@
 // src/frontend_src/components/CharacterImageEditorModal.tsx
+
 import type React from 'react';
 import { useState, useRef, useMemo } from 'react';
 import { uploadCharacterImage, getCharacterImageUrl } from '../storages/serverStorage';
 import { FileDropArea } from './FileDropArea';
 import '../main.css';
-import { emotions } from '../dictionaries/characterPresets';
+import { emotions, notSafeForWorkActions } from '../dictionaries/characterPresets';
+import { useNotSafeForWorkEnabled } from '../services/NotSafeForWorkEngine';
 
 interface CharacterImageEditorModalProps {
     isReadOnly?: boolean;
@@ -25,6 +27,7 @@ export function CharacterImageEditorModal({
     const [uploadingEmotion, setUploadingEmotion] = useState<string | null>(null);
     const [uploadError, setUploadError] = useState<string | null>(null);
     const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+    const isNsfwEnabled = useNotSafeForWorkEnabled();
 
     const uploadImageForEmotion = async (emotion: string, file: File) => {
         setUploadError(null);
@@ -66,18 +69,19 @@ export function CharacterImageEditorModal({
         onClose();
     };
 
-    // Combine predefined dictionary emotions with any custom imported emotions
+    // Combine predefined dictionary emotions with unlocked NSFW actions and any custom imported emotions
     const sortedEmotions = useMemo(() => {
         const extraEmotions = Object.keys(localImages).filter(
-            k => !emotions.includes(k as any) && k !== 'neutral'
+            k => !emotions.includes(k as any) && !notSafeForWorkActions.includes(k as any) && k !== 'neutral'
         );
 
         return [
             'neutral',
             ...emotions.filter(e => e !== 'neutral').sort(),
+            ...(isNsfwEnabled ? notSafeForWorkActions : []),
             ...extraEmotions.sort(),
         ];
-    }, [localImages]);
+    }, [localImages, isNsfwEnabled]);
 
     return (
         <div className="modal-overlay" onClick={onClose}>

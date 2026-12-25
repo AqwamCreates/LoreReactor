@@ -46,10 +46,10 @@ function resolvePortrait(
     images: Record<string, string> | undefined,
     expression?: string,
     isMultiplayerChat?: boolean,
-    sexualAction?: string | null,
+    notSafeForWorkAction?: string | null,
     isNsfwEnabled?: boolean,
 ): string | null {
-    const preferredAction = isNsfwEnabled && sexualAction ? sexualAction : null;
+    const preferredAction = isNsfwEnabled && notSafeForWorkAction ? notSafeForWorkAction : null;
     const expr = expression || 'neutral';
     const filename =
         (preferredAction ? images?.[preferredAction] : undefined) ||
@@ -256,8 +256,8 @@ export function useViewAssets(options: UseViewAssetsOptions) {
 
             const isActivelyStreamingMsg = Boolean(streamingMessageId && msg.id === streamingMessageId);
             const effectiveMsgOwnAction = isActivelyStreamingMsg
-                ? (currentCharacterSexualAction ?? msg.characterSexualAction ?? null)
-                : (msg.characterSexualAction ?? null);
+                ? (currentCharacterSexualAction ?? msg.characterNotSafeForWorkAction ?? null)
+                : (msg.characterNotSafeForWorkAction ?? null);
 
             let resolvedMsgSexualAction: string | null = null;
 

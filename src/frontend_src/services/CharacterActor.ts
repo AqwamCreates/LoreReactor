@@ -60,7 +60,7 @@ export interface TurnResult {
     latencyMsPerToken: number;
     timeToFirstTokenMs: number;
     expression: string | null;
-    sexualAction: string | null;
+    notSafeForWorkAction: string | null;
     rawText: string;
     displayText: string;
     isCompleted: boolean;
@@ -78,7 +78,7 @@ export interface TurnStreamCallbacks {
     onLatency: (msPerToken: number) => void;
     onTimeToFirstToken: (ms: number) => void;
     onExpression: (expression: string) => void;
-    onSexualAction?: (sexualAction: string | null) => void;
+    onSexualAction?: (notSafeForWorkAction: string | null) => void;
 }
 
 export interface TurnExecutionParams {
@@ -988,9 +988,9 @@ export class CharacterActor {
                         }
                         if (notSafeForWorkEngine.getIsEnabled()) {
                             if (latestSexualAction) {
-                                targetMsg.characterSexualAction = latestSexualAction;
+                                targetMsg.characterNotSafeForWorkAction = latestSexualAction;
                             } else {
-                                delete targetMsg.characterSexualAction;
+                                delete targetMsg.characterNotSafeForWorkAction;
                             }
                         }
                         if (workingState.pendingToolActions.length > 0) {
@@ -1065,7 +1065,7 @@ export class CharacterActor {
                     inventory: hasInv ? workingState.inventory : undefined,
                     toolExecutionResults: allExecutionResults.length > 0 ? allExecutionResults : undefined,
                     characterExpression: latestExpression ?? undefined,
-                    characterSexualAction: latestSexualAction ?? undefined,
+                    characterNotSafeForWorkAction: latestSexualAction ?? undefined,
                     interactionData: dataForPrompt,
                     previousMessage: latestMsg,
                 });
@@ -1092,7 +1092,7 @@ export class CharacterActor {
                     latencyMsPerToken: latestLatency,
                     timeToFirstTokenMs: latestTtft,
                     expression: latestExpression,
-                    sexualAction: latestSexualAction,
+                    notSafeForWorkAction: latestSexualAction,
                     rawText: rawText,
                     displayText: finalDisplayText,
                     isCompleted: lastIsCompleted,

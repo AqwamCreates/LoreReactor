@@ -1,7 +1,7 @@
 // src/frontend_src/services/NotSafeForWorkEngine.ts
 
 import { useSyncExternalStore } from 'react';
-import { sexualActions, type sexualAction } from '../dictionaries/characterPresets';
+import { notSafeForWorkActions, type notSafeForWorkAction } from '../dictionaries/characterPresets';
 import { sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { getDecisionModelEngine } from './DecisionModelEngine';
 
@@ -17,9 +17,9 @@ const MODIFIER_CODES = new Set([
     'MetaLeft', 'MetaRight',
 ]);
 
-const SEXUAL_ACTION_SET: ReadonlySet<string> = new Set(sexualActions);
+const SEXUAL_ACTION_SET: ReadonlySet<string> = new Set(notSafeForWorkActions);
 
-const DECISION_CHOICE_CRITERIA: Record<sexualAction | 'none', string> = {
+const DECISION_CHOICE_CRITERIA: Record<notSafeForWorkAction | 'none', string> = {
     none: 'No explicit sexual act from the list is actively taking place right now, or the sexual act has just stopped/finished',
     'vaginal sex': 'Active vaginal sex or penile-vaginal penetration/thrusting',
     'oral sex': 'Active oral sex (fellatio, blowjob, cunnilingus, licking/sucking genitals)',
@@ -35,7 +35,7 @@ const CESSATION_REGEX = /\b(?:stops?|stopped|pull(?:s|ed|ing)?\s+(?:out|away|bac
 const NEGATION_PREFIX_REGEX = /\b(?:not|never|no|without|don't|doesn't|didn't|won't|wouldn't|can't|couldn't|refuses?\s+to|instead\s+of|stop(?:s|ped)?)\s+(?:\w+\s+){0,2}$/i;
 
 interface ActionPatternRule {
-    action: sexualAction;
+    action: notSafeForWorkAction;
     patterns: RegExp[];
 }
 
@@ -158,7 +158,7 @@ class NotSafeForWorkEngine {
         };
     };
 
-    public isSexualActionKey(key?: string | null): key is sexualAction {
+    public isSexualActionKey(key?: string | null): key is notSafeForWorkAction {
         return Boolean(key && SEXUAL_ACTION_SET.has(key));
     }
 
@@ -215,7 +215,7 @@ class NotSafeForWorkEngine {
         };
     }
 
-    public analyzeRegexFallback(rawText: string): sexualAction | null {
+    public analyzeRegexFallback(rawText: string): notSafeForWorkAction | null {
         if (!this.isEnabled) return null;
 
         const clean = cleanActionCandidateText(rawText);
@@ -224,7 +224,7 @@ class NotSafeForWorkEngine {
         const tailWindow = clean.length > 600 ? clean.slice(-600) : clean;
         const lastSentence = tailWindow.split(/(?<=[.!?])\s+/).at(-1) ?? tailWindow;
 
-        let latestMatchAction: sexualAction | null = null;
+        let latestMatchAction: notSafeForWorkAction | null = null;
         let latestMatchIndex = -1;
 
         for (const rule of ACTION_REGEX_RULES) {
@@ -263,7 +263,7 @@ class NotSafeForWorkEngine {
         rawText: string,
         recentContextText?: string,
         signal?: AbortSignal,
-    ): Promise<sexualAction | null> {
+    ): Promise<notSafeForWorkAction | null> {
         if (!this.isEnabled || signal?.aborted) return null;
 
         const cleanCurrent = cleanActionCandidateText(rawText);
