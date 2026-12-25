@@ -78,6 +78,8 @@ import {
     EXPORT_ARRAY_KEYS,
     isPlainObject,
     isSchemaPlaceholder,
+    omitEmptyCollections,
+    promoteSingularProfile,
     flattenEmbeddedWorlds,
     ensureEntityIds,
     repairInvalidIds,
@@ -255,7 +257,7 @@ export function getExportValidationErrors(data: unknown): string[] {
     }
 
     const headerErrors = errors.length; // version / exportedAt problems never hide the "no data" message
-    let recognised = isPlainObject(data.world) ? 1 : 0;
+    let recognised = (isPlainObject(data.world) ? 1 : 0) + (isPlainObject(data.profile) ? 1 : 0);
     for (const key of EXPORT_ARRAY_KEYS) {
         const value = data[key];
         if (value === undefined) continue; // omitted = empty
@@ -319,6 +321,7 @@ export function normalizeExport(data: LoreReactorExport): LoreReactorExport {
     }
 
     // Hand-written / AI-generated JSON only (each step is a no-op for real exports and .lorepack data):
+    promoteSingularProfile(root);     // { profile: {...} } (as the schema tab shows it) -> profiles: [...]
     flattenEmbeddedWorlds(root);      // { world: { characters: [...] } } -> flat arrays + World id lists
     ensureEntityIds(root);            // entities without an id
     repairInvalidIds(root);           // invented, non-UUID ids (+ every reference to them)

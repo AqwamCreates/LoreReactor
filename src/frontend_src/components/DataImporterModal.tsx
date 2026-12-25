@@ -14,7 +14,7 @@ import {
     type ImportResult,
 } from '../services/DataPortabilityEngine';
 import { buildJsonSchema } from '../utilities/dataSchema';
-import { parseJsonLenient } from '../utilities/importNormalization';
+import { parseJsonLenient, omitEmptyCollections } from '../utilities/importNormalization';
 import { EntitySelectList } from './EntitySelectList';
 import { FileDropArea } from './FileDropArea';
 import { entityIcons, entitySupersetIcons } from '../dictionaries/icons';
@@ -369,7 +369,7 @@ export function DataImporterModal({ onClose, onImportComplete }: DataImporterMod
                 modelUsageData: undefined,
                 _entitySchema: JSON.parse(entitySchema),
             };
-            return { text: JSON.stringify(wrapped, null, 2), error: null as string | null };
+            return { text: JSON.stringify(omitEmptyCollections(wrapped), null, 2), error: null as string | null };
         } catch (e) {
             return { text: '', error: (e as Error).message };
         }

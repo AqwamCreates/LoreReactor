@@ -108,6 +108,23 @@ function promoteEmbeddedEntities(root: AnyRecord, world: AnyRecord): void {
     }
 }
 
+/**
+ * The schema tab describes profiles as one top-level "profile" object, but the importer reads a "profiles"
+ * array (so a "profile" object used to be ignored without any message). Accept both. No-op for real exports.
+ */
+export function promoteSingularProfile(root: AnyRecord): void {
+    const single = root.profile;
+    const items = isPlainObject(single) ? [single] : Array.isArray(single) ? single : null;
+    if (!items) return;
+    if (!Array.isArray(root.profiles)) root.profiles = [];
+    for (const item of items) {
+        if (!isPlainObject(item)) continue;
+        if (typeof item.id !== 'string' || !item.id) item.id = uuidv4();
+        pushUniqueById(root.profiles as unknown[], item);
+    }
+    delete root.profile;
+}
+
 /** Handles both `{ "world": {...nested...} }` and `{ "worlds": [ {...nested...} ] }`. No-op for real exports. */
 export function flattenEmbeddedWorlds(root: AnyRecord): void {
     if (isPlainObject(root.world)) {
@@ -184,4 +201,25 @@ export function repairInvalidIds(root: AnyRecord): Map<string, string> {
 
     for (const key of Object.keys(root)) root[key] = rewriteIds(root[key], mapping);
     return mapping;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Output side: empty top-level lists are left out of JSON text (the importer reads "omitted" as empty).
+// ---------------------------------------------------------------------------------------------
+
+const OMITTABLE_MAP_KEYS = new Set(['interjectableActions', 'fileContents']);
+const OMITTABLE_ARRAY_KEYS = new Set<string>(EXPORT_ARRAY_KEYS);
+
+/**
+ * Shallow copy of an export envelope without its empty top-level arrays / maps. Never mutates the input
+ * and never looks inside entities, so the full in-memory export (summary counts, .lorepack writer) is unaffected.
+ */
+export function omitEmptyCollections<T extends object>(root: T): Partial<T> {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(root)) {
+        if (Array.isArray(value) && value.length === 0 && OMITTABLE_ARRAY_KEYS.has(key)) continue;
+        if (OMITTABLE_MAP_KEYS.has(key) && isPlainObject(value) && Object.keys(value).length === 0) continue;
+        out[key] = value;
+    }
+    return out as Partial<T>;
 }

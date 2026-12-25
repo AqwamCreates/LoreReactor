@@ -3,7 +3,7 @@
 import type React from 'react';
 import { useState, useMemo } from 'react';
 import type { LoreReactorExport, ExportSelection } from '../services/DataPortabilityEngine';
-import { exportSelectedData, exportLorePack } from '../services/DataPortabilityEngine';
+import { exportSelectedData, exportLorePack, serializeExportJson } from '../services/DataPortabilityEngine';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { EntitySelectList } from './EntitySelectList';
 import { entitySupersetIcons } from '../dictionaries/icons';
@@ -329,7 +329,7 @@ export function DataExporterModal() {
                 const data = await exportSelectedData(selection);
                 setSummary(data);
                 setExportedAssetCount(0);
-                const json = JSON.stringify(data, null, 2);
+                const json = serializeExportJson(data);
                 const blob = new Blob([json], { type: 'application/json' });
                 triggerBlobDownload(blob, `LoreReactor_Export_${timestamp}.json`);
             }
