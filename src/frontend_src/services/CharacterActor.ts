@@ -21,6 +21,7 @@ import { getLanguageModelStrategyEngine, type RequestMetadata } from './Language
 import { calculateRequestCost, type ModelPricing } from '../utilities/costCalculator';
 import { getEffectiveTools, initializeClothingWearingStatuses } from '../utilities/characterLogic';
 import { sentimentAnalysisEngine } from './SentimentAnalysisEngine';
+import { notSafeForWorkEngine } from './NotSafeForWorkEngine';
 import { getLanguageModelEngine, type StreamCallbacks } from './LanguageModelEngine';
 import { ToolInvocationParser, type ToolInvocation } from './ToolInvocationParser';
 import { defaultModelUsageData } from '../dictionaries/defaults';
@@ -59,6 +60,7 @@ export interface TurnResult {
     latencyMsPerToken: number;
     timeToFirstTokenMs: number;
     expression: string | null;
+    sexualAction: string | null;
     rawText: string;
     displayText: string;
     isCompleted: boolean;
@@ -76,6 +78,7 @@ export interface TurnStreamCallbacks {
     onLatency: (msPerToken: number) => void;
     onTimeToFirstToken: (ms: number) => void;
     onExpression: (expression: string) => void;
+    onSexualAction?: (sexualAction: string | null) => void;
 }
 
 export interface TurnExecutionParams {
@@ -368,6 +371,10 @@ export class CharacterActor {
         let latestTtft = 0;
         let latestExpression: string | null = null;
         let previousExpression: string | null = null;
+        let latestSexualAction: string | null = null;
+        let previousSexualAction: string | null | undefined = undefined;
+        let isAnalyzingSexualAction = false;
+        let lastAnalyzedSexualActionLen = 0;
         let lastIsCompleted = true;
 
         const isResuming = Boolean(resumingMessageId || (existingCharacterText && existingCharacterText.length > 0));
@@ -413,6 +420,14 @@ export class CharacterActor {
         const effectiveTimelineId = timelineId !== undefined ? timelineId : latestMsg?.timelineId;
         const filteredMessages = getFilteredTextMessages(dataForPrompt, character.id, allPromptBlocks, effectiveTimelineId);
         const knownCharacterNames = detectName(character, filteredMessages);
+
+        const speakerCurrentLocId = getCurrentLocationId(dataForPrompt, character, effectiveTimelineId) || 'global';
+        const recentCoLocatedContext = filteredMessages
+            .filter(m => (getCurrentLocationId(dataForPrompt, m.character, m.timelineId) || 'global') === speakerCurrentLocId)
+            .slice(-2)
+            .map(m => m.text)
+            .filter(Boolean)
+            .join('\n');
 
         const isToolMessage = latestMsg?.messageType === 'tool';
 
@@ -639,6 +654,42 @@ export class CharacterActor {
                                 callbacks?.onExpression(sentiment.topEmotion);
                             }
                         }).catch(() => {});
+                    }
+
+                    if (notSafeForWorkEngine.getIsEnabled() && newRaw.length > 12) {
+                        const fastAction = notSafeForWorkEngine.analyzeRegexFallback(newRaw);
+                        if (fastAction && fastAction !== previousSexualAction && !isAnalyzingSexualAction) {
+                            previousSexualAction = fastAction;
+                            latestSexualAction = fastAction;
+                            callbacks?.onSexualAction?.(fastAction);
+                        }
+
+                        const isClauseBoundary =
+                            /[.!?,;:\n*")]\s*$/.test(delta) ||
+                            (newRaw.length - lastAnalyzedSexualActionLen >= 120);
+
+                        if (
+                            !isAnalyzingSexualAction &&
+                            isClauseBoundary &&
+                            newRaw.length - lastAnalyzedSexualActionLen >= 24
+                        ) {
+                            isAnalyzingSexualAction = true;
+                            lastAnalyzedSexualActionLen = newRaw.length;
+                            const snapshotRaw = newRaw;
+                            notSafeForWorkEngine
+                                .analyze(snapshotRaw, recentCoLocatedContext || undefined, signal)
+                                .then((detectedAction) => {
+                                    if (!signal.aborted && detectedAction !== previousSexualAction) {
+                                        previousSexualAction = detectedAction;
+                                        latestSexualAction = detectedAction;
+                                        callbacks?.onSexualAction?.(detectedAction);
+                                    }
+                                })
+                                .catch(() => {})
+                                .finally(() => {
+                                    isAnalyzingSexualAction = false;
+                                });
+                        }
                     }
                 },
             });
@@ -888,6 +939,22 @@ export class CharacterActor {
                 }
             }
 
+            if (notSafeForWorkEngine.getIsEnabled() && !signal.aborted) {
+                const finalSexualAction = await notSafeForWorkEngine.analyze(
+                    rawText,
+                    recentCoLocatedContext || undefined,
+                    signal,
+                );
+                if (signal.aborted) {
+                    return { error: { message: 'Aborted', type: 'aborted' } };
+                }
+                latestSexualAction = finalSexualAction;
+                if (finalSexualAction !== previousSexualAction) {
+                    previousSexualAction = finalSexualAction;
+                    callbacks?.onSexualAction?.(finalSexualAction);
+                }
+            }
+
             const finalDisplayText = compileMessageDisplayText(
                 rawText,
                 character,
@@ -918,6 +985,13 @@ export class CharacterActor {
                         }
                         if (latestExpression) {
                             targetMsg.characterExpression = latestExpression;
+                        }
+                        if (notSafeForWorkEngine.getIsEnabled()) {
+                            if (latestSexualAction) {
+                                targetMsg.characterSexualAction = latestSexualAction;
+                            } else {
+                                delete targetMsg.characterSexualAction;
+                            }
                         }
                         if (workingState.pendingToolActions.length > 0) {
                             targetMsg.pendingToolActions = [
@@ -991,6 +1065,7 @@ export class CharacterActor {
                     inventory: hasInv ? workingState.inventory : undefined,
                     toolExecutionResults: allExecutionResults.length > 0 ? allExecutionResults : undefined,
                     characterExpression: latestExpression ?? undefined,
+                    characterSexualAction: latestSexualAction ?? undefined,
                     interactionData: dataForPrompt,
                     previousMessage: latestMsg,
                 });
@@ -1017,6 +1092,7 @@ export class CharacterActor {
                     latencyMsPerToken: latestLatency,
                     timeToFirstTokenMs: latestTtft,
                     expression: latestExpression,
+                    sexualAction: latestSexualAction,
                     rawText: rawText,
                     displayText: finalDisplayText,
                     isCompleted: lastIsCompleted,

@@ -1,4 +1,5 @@
 // src/frontend_src/hooks/useViewAssets.ts
+
 import { useState, useRef, useEffect, useMemo } from 'react';
 import type { Character, InteractionData, HistoryMessage, viewMode } from '../types';
 import { getCharacterImageUrl, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
@@ -11,6 +12,8 @@ import {
     getPerspectiveMessageHistory,
 } from '../utilities/timelineLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
+import { useGenerationStore } from './useGenerationStore';
+import { useNotSafeForWorkEnabled } from '../services/NotSafeForWorkEngine';
 
 interface UseViewAssetsOptions {
     viewMode: viewMode;
@@ -25,14 +28,33 @@ interface UseViewAssetsOptions {
     suppressAutoScrollRef: React.RefObject<boolean>;
 }
 
+interface ActiveLocationSexualActionEntry {
+    action: string;
+    actorId: string;
+    actorTimelineId?: number;
+}
+
+interface CharacterRenderSnapshot {
+    liveChar: Character;
+    appearanceChar: Character;
+    expression?: string;
+    timelineId?: number;
+}
+
 function resolvePortrait(
     characterId: string,
     images: Record<string, string> | undefined,
     expression?: string,
-    isMultiplayerChat?: boolean
+    isMultiplayerChat?: boolean,
+    sexualAction?: string | null,
+    isNsfwEnabled?: boolean,
 ): string | null {
+    const preferredAction = isNsfwEnabled && sexualAction ? sexualAction : null;
     const expr = expression || 'neutral';
-    const filename = images?.[expr] || images?.neutral;
+    const filename =
+        (preferredAction ? images?.[preferredAction] : undefined) ||
+        images?.[expr] ||
+        images?.neutral;
     if (!filename) return null;
 
     if (filename.startsWith('data:') || filename.startsWith('http://') || filename.startsWith('https://')) {
@@ -146,6 +168,10 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         suppressAutoScrollRef,
     } = options;
 
+    const currentCharacterSexualAction = useGenerationStore(s => s.currentCharacterSexualAction);
+    const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
+    const isNsfwEnabled = useNotSafeForWorkEnabled();
+
     const [centerAvatar, setCenterAvatar] = useState<Character | null>(null);
     const centerAvatarRef = useRef<Character | null>(null);
     const [currentFocusedMessageId, setCurrentFocusedMessageId] = useState<string | null>(focusedMessageId);
@@ -185,67 +211,265 @@ export function useViewAssets(options: UseViewAssetsOptions) {
     const portraitUrlCache = useMemo(() => {
         const cache = new Map<string, string | null>();
         const participantMap = new Map<string, Character>();
+        const msgLocationMap = new Map<string, string>();
+        const activeLocationSexualAction = new Map<string, ActiveLocationSexualActionEntry | null>();
+        const activeWhisperSexualAction = new Map<string, string | null>();
+        const latestInstanceSnapshots = new Map<string, CharacterRenderSnapshot>();
+        const latestBaseSnapshots = new Map<string, CharacterRenderSnapshot>();
 
         if (interactionData) {
             for (const participant of interactionData.participants) {
                 participantMap.set(participant.id, participant);
+                const maxTimelineId = getMaxCharacterTimelineId(interactionData, participant.id);
+                const initialSnapshot: CharacterRenderSnapshot = {
+                    liveChar: participant,
+                    appearanceChar: participant,
+                    expression: 'neutral',
+                    timelineId: maxTimelineId,
+                };
+                latestBaseSnapshots.set(participant.id, initialSnapshot);
+                latestInstanceSnapshots.set(getCharacterTimelineKey(participant.id, maxTimelineId), initialSnapshot);
+
                 const url = resolvePortrait(participant.id, participant.images, 'neutral', isMultiplayerChat);
                 cache.set(`${participant.id}`, url);
+            }
+
+            for (const [locId, msgs] of Object.entries(interactionData.interactionHistories || {})) {
+                for (const m of msgs) {
+                    msgLocationMap.set(m.id, locId);
+                }
             }
         }
 
         for (const msg of chatMessages) {
             if (!msg.character) continue;
             const liveChar = participantMap.get(msg.character.id) || msg.character;
-            
+
             // Use the transfigured appearance if present, otherwise fall back to the live character
             const appearanceChar = msg.characterAppearance || liveChar;
-            
-            const url = resolvePortrait(appearanceChar.id, appearanceChar.images, msg.characterExpression, isMultiplayerChat);
             const timelineKey = getCharacterTimelineKey(liveChar.id, msg.timelineId);
-            cache.set(timelineKey, url);
-            cache.set(`${liveChar.id}`, url);
+
+            const msgLocId =
+                msgLocationMap.get(msg.id) ||
+                (interactionData ? getCurrentLocationId(interactionData, liveChar, msg.timelineId) : undefined) ||
+                'global';
+
+            const isActivelyStreamingMsg = Boolean(streamingMessageId && msg.id === streamingMessageId);
+            const effectiveMsgOwnAction = isActivelyStreamingMsg
+                ? (currentCharacterSexualAction ?? msg.characterSexualAction ?? null)
+                : (msg.characterSexualAction ?? null);
+
+            let resolvedMsgSexualAction: string | null = null;
+
+            if (msg.messageType === 'whisper') {
+                if (effectiveMsgOwnAction) {
+                    activeWhisperSexualAction.set(liveChar.id, effectiveMsgOwnAction);
+                    for (const targetId of msg.targetCharacterIds || []) {
+                        activeWhisperSexualAction.set(targetId, effectiveMsgOwnAction);
+                    }
+                    resolvedMsgSexualAction = effectiveMsgOwnAction;
+                } else if (!isActivelyStreamingMsg) {
+                    activeWhisperSexualAction.delete(liveChar.id);
+                    for (const targetId of msg.targetCharacterIds || []) {
+                        activeWhisperSexualAction.delete(targetId);
+                    }
+                    resolvedMsgSexualAction = activeLocationSexualAction.get(msgLocId)?.action ?? null;
+                } else {
+                    resolvedMsgSexualAction =
+                        activeWhisperSexualAction.get(liveChar.id) ??
+                        activeLocationSexualAction.get(msgLocId)?.action ??
+                        null;
+                }
+            } else {
+                if (effectiveMsgOwnAction) {
+                    activeLocationSexualAction.set(msgLocId, {
+                        action: effectiveMsgOwnAction,
+                        actorId: liveChar.id,
+                        actorTimelineId: msg.timelineId,
+                    });
+                    activeWhisperSexualAction.delete(liveChar.id);
+                    resolvedMsgSexualAction = effectiveMsgOwnAction;
+                } else if (!isActivelyStreamingMsg) {
+                    activeLocationSexualAction.set(msgLocId, null);
+                    activeWhisperSexualAction.delete(liveChar.id);
+                    resolvedMsgSexualAction = null;
+                } else {
+                    resolvedMsgSexualAction = activeLocationSexualAction.get(msgLocId)?.action ?? null;
+                }
+            }
+
+            const snapshot: CharacterRenderSnapshot = {
+                liveChar,
+                appearanceChar,
+                expression: msg.characterExpression,
+                timelineId: msg.timelineId,
+            };
+            latestInstanceSnapshots.set(timelineKey, snapshot);
+            latestBaseSnapshots.set(liveChar.id, snapshot);
+
+            const url = resolvePortrait(
+                appearanceChar.id,
+                appearanceChar.images,
+                msg.characterExpression,
+                isMultiplayerChat,
+                resolvedMsgSexualAction,
+                isNsfwEnabled,
+            );
             cache.set(msg.id, url);
+        }
+
+        let streamingLocId: string | null = null;
+        let streamingTimelineId: number | undefined = undefined;
+        let liveStreamingChar: Character | null = null;
+        let streamingAppearanceChar: Character | null = null;
+
+        if (streamingCharacter) {
+            liveStreamingChar = participantMap.get(streamingCharacter.id) || streamingCharacter;
+            const streamingMsg = streamingMessageId
+                ? chatMessages.find(m => m.id === streamingMessageId)
+                : undefined;
+            streamingTimelineId = streamingMsg
+                ? streamingMsg.timelineId
+                : (interactionData ? getMaxCharacterTimelineId(interactionData, liveStreamingChar.id) : undefined);
+
+            // Inherit the latest transfigured appearance from the chat history if currently streaming
+            streamingAppearanceChar = liveStreamingChar;
+            for (let i = chatMessages.length - 1; i >= 0; i--) {
+                const m = chatMessages[i];
+                if (
+                    m.character?.id === liveStreamingChar.id &&
+                    normalizeTimelineId(m.timelineId) === normalizeTimelineId(streamingTimelineId) &&
+                    m.characterAppearance
+                ) {
+                    streamingAppearanceChar = m.characterAppearance;
+                    break;
+                }
+            }
+
+            streamingLocId =
+                (interactionData ? getCurrentLocationId(interactionData, liveStreamingChar, streamingTimelineId) : undefined) ||
+                'global';
+
+            if (currentCharacterSexualAction) {
+                activeLocationSexualAction.set(streamingLocId, {
+                    action: currentCharacterSexualAction,
+                    actorId: liveStreamingChar.id,
+                    actorTimelineId: streamingTimelineId,
+                });
+            }
+        }
+
+        const getLiveSexualActionForCharacter = (char: Character, timelineId?: number): string | null => {
+            const whisperAct = activeWhisperSexualAction.get(char.id);
+            if (whisperAct) return whisperAct;
+
+            const charLocId =
+                (interactionData ? getCurrentLocationId(interactionData, char, timelineId) : undefined) ||
+                'global';
+            const locEntry = activeLocationSexualAction.get(charLocId);
+            if (!locEntry) return null;
+
+            if (interactionData) {
+                const actorChar = participantMap.get(locEntry.actorId);
+                if (actorChar) {
+                    const actorCurrentLocId = getCurrentLocationId(interactionData, actorChar, locEntry.actorTimelineId) || 'global';
+                    if (actorCurrentLocId !== charLocId) {
+                        return null;
+                    }
+                }
+            }
+
+            return locEntry.action;
+        };
+
+        for (const [timelineKey, snap] of latestInstanceSnapshots.entries()) {
+            const liveAction = getLiveSexualActionForCharacter(snap.liveChar, snap.timelineId);
+            const url = resolvePortrait(
+                snap.appearanceChar.id,
+                snap.appearanceChar.images,
+                snap.expression,
+                isMultiplayerChat,
+                liveAction,
+                isNsfwEnabled,
+            );
+            cache.set(timelineKey, url);
+        }
+
+        for (const [charId, snap] of latestBaseSnapshots.entries()) {
+            const liveAction = getLiveSexualActionForCharacter(snap.liveChar, snap.timelineId);
+            const url = resolvePortrait(
+                snap.appearanceChar.id,
+                snap.appearanceChar.images,
+                snap.expression,
+                isMultiplayerChat,
+                liveAction,
+                isNsfwEnabled,
+            );
+            cache.set(`${charId}`, url);
         }
 
         if (centerAvatar) {
             const liveCenter = participantMap.get(centerAvatar.id) || centerAvatar;
-            
+
             // Inherit the latest transfigured appearance from the chat history for the center avatar
             let appearanceChar = liveCenter;
+            let centerExpr: string | undefined = 'neutral';
+            let centerTimelineId = interactionData ? getMaxCharacterTimelineId(interactionData, liveCenter.id) : undefined;
+
             for (let i = chatMessages.length - 1; i >= 0; i--) {
                 const m = chatMessages[i];
-                if (m.character?.id === liveCenter.id && m.characterAppearance) {
-                    appearanceChar = m.characterAppearance;
+                if (m.character?.id === liveCenter.id) {
+                    centerExpr = m.characterExpression || 'neutral';
+                    centerTimelineId = m.timelineId;
+                    if (m.characterAppearance) {
+                        appearanceChar = m.characterAppearance;
+                    }
                     break;
                 }
             }
-            
+
             if (!cache.has(`${liveCenter.id}`)) {
-                const url = resolvePortrait(appearanceChar.id, appearanceChar.images, 'neutral', isMultiplayerChat);
+                const liveAction = getLiveSexualActionForCharacter(liveCenter, centerTimelineId);
+                const url = resolvePortrait(
+                    appearanceChar.id,
+                    appearanceChar.images,
+                    centerExpr,
+                    isMultiplayerChat,
+                    liveAction,
+                    isNsfwEnabled,
+                );
                 cache.set(`${liveCenter.id}`, url);
             }
         }
 
-        if (streamingCharacter) {
-            const liveStreaming = participantMap.get(streamingCharacter.id) || streamingCharacter;
-            
-            // Inherit the latest transfigured appearance from the chat history if currently streaming
-            let appearanceChar = liveStreaming;
-            for (let i = chatMessages.length - 1; i >= 0; i--) {
-                const m = chatMessages[i];
-                if (m.character?.id === liveStreaming.id && m.characterAppearance) {
-                    appearanceChar = m.characterAppearance;
-                    break;
-                }
-            }
-            
-            const url = resolvePortrait(appearanceChar.id, appearanceChar.images, currentCharacterExpression, isMultiplayerChat);
-            cache.set(`${liveStreaming.id}`, url);
+        if (liveStreamingChar && streamingAppearanceChar) {
+            const liveAction =
+                currentCharacterSexualAction ??
+                (streamingLocId ? activeLocationSexualAction.get(streamingLocId)?.action ?? null : null);
+            const url = resolvePortrait(
+                streamingAppearanceChar.id,
+                streamingAppearanceChar.images,
+                currentCharacterExpression,
+                isMultiplayerChat,
+                liveAction,
+                isNsfwEnabled,
+            );
+            cache.set(`${liveStreamingChar.id}`, url);
+            cache.set(getCharacterTimelineKey(liveStreamingChar.id, streamingTimelineId), url);
         }
 
         return cache;
-    }, [chatMessages, centerAvatar, streamingCharacter, currentCharacterExpression, interactionData, isMultiplayerChat]);
+    }, [
+        chatMessages,
+        centerAvatar,
+        streamingCharacter,
+        streamingMessageId,
+        currentCharacterExpression,
+        currentCharacterSexualAction,
+        isNsfwEnabled,
+        interactionData,
+        isMultiplayerChat,
+    ]);
 
     const streamingPortraitUrl = useMemo(() => {
         if (!streamingCharacter) return null;
