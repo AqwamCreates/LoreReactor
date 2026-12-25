@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import type { Character, InteractionData, HistoryMessage, viewMode } from '../types';
 import {
     getCharacterImageUrlWithFallback,
+    getMultiplayerCharacterImageUrlWithFallback,
     getLocationImageUrl,
 } from '../storages/serverStorage';
 import { mediaCache, normalizeMediaCacheKey } from '../services/MediaCache';
@@ -61,7 +62,7 @@ function isDirectUrl(value: string): boolean {
     );
 }
 
-function getCachedCharacterPortrait(characterId: string, candidates: string[]): string | null {
+function getMultiplayerCachedCharacterPortrait(characterId: string, candidates: string[]): string | null {
     for (const candidate of candidates) {
         if (!candidate) continue;
         if (isDirectUrl(candidate)) return candidate;
@@ -106,21 +107,33 @@ async function resolveCandidatesWithFallback(
     isMultiplayerChat: boolean | undefined,
     pendingRemoteRequests: Map<string, number>,
 ): Promise<string | null> {
-    const cached = getCachedCharacterPortrait(characterId, candidates);
-    if (cached) return cached;
+    if (isMultiplayerChat) {
+        const cached = getMultiplayerCachedCharacterPortrait(characterId, candidates);
+        if (cached) return cached;
+    }
 
+    // Singleplayer / local character_images fallback
     for (const candidate of candidates) {
         if (!candidate) continue;
         if (isDirectUrl(candidate)) {
             return candidate;
         }
-        const resolved = await getCharacterImageUrlWithFallback(characterId, candidate);
-        if (resolved) {
-            return resolved;
+        const localResolved = await getCharacterImageUrlWithFallback(characterId, candidate);
+        if (localResolved) {
+            return localResolved;
         }
     }
 
+    // Isolated multiplayer_character_images + remote media request ONLY in multiplayer chat
     if (isMultiplayerChat) {
+        for (const candidate of candidates) {
+            if (!candidate || isDirectUrl(candidate)) continue;
+            const mpResolved = await getMultiplayerCharacterImageUrlWithFallback(characterId, candidate);
+            if (mpResolved) {
+                return mpResolved;
+            }
+        }
+
         const now = Date.now();
         for (const candidate of candidates) {
             if (!candidate || isDirectUrl(candidate)) continue;
@@ -143,6 +156,7 @@ async function resolveCandidatesWithFallback(
 function resolveLocationImage(
     locationId: string,
     filename: string,
+    isMultiplayerChat?: boolean,
 ): string | null {
     if (!filename) return null;
 
@@ -151,7 +165,7 @@ function resolveLocationImage(
     }
 
     const locUrl = getLocationImageUrl(locationId, filename);
-    if (locUrl) {
+    if (isMultiplayerChat && locUrl) {
         const cached = mediaCache.get(locUrl);
         if (cached) return cached;
     }
@@ -161,6 +175,7 @@ function resolveLocationImage(
 function resolveLocationBackgroundUrl(
     interactionData: InteractionData,
     localProtagonist: Character,
+    isMultiplayerChat?: boolean,
 ): string | null {
     const locations = interactionData.locations;
     if (!locations || locations.length === 0) return null;
@@ -205,7 +220,7 @@ function resolveLocationBackgroundUrl(
                 if (regex.test(lastUserText)) {
                     const idx = Number(idxStr);
                     if (idx >= 0 && idx < loc.images.length && loc.images[idx]) {
-                        return resolveLocationImage(loc.id, loc.images[idx]);
+                        return resolveLocationImage(loc.id, loc.images[idx], isMultiplayerChat);
                     }
                 }
             } catch {}
@@ -227,13 +242,13 @@ function resolveLocationBackgroundUrl(
             let randomValue = Math.random() * totalWeight;
             for (const entry of pool) {
                 randomValue -= entry.weight;
-                if (randomValue <= 0) return resolveLocationImage(loc.id, loc.images[entry.index]);
+                if (randomValue <= 0) return resolveLocationImage(loc.id, loc.images[entry.index], isMultiplayerChat);
             }
-            return resolveLocationImage(loc.id, loc.images[pool[pool.length - 1].index]);
+            return resolveLocationImage(loc.id, loc.images[pool[pool.length - 1].index], isMultiplayerChat);
         }
     }
 
-    if (loc.images[0]) return resolveLocationImage(loc.id, loc.images[0]);
+    if (loc.images[0]) return resolveLocationImage(loc.id, loc.images[0], isMultiplayerChat);
     return null;
 }
 
@@ -262,8 +277,10 @@ export function useViewAssets(options: UseViewAssetsOptions) {
 
     useEffect(() => { centerAvatarRef.current = centerAvatar; }, [centerAvatar]);
 
-    // Re-evaluate unresolved portraits whenever remote multiplayer assets arrive in MediaCache
+    // Only subscribe to remote MediaCache updates when in a multiplayer session
     useEffect(() => {
+        if (!isMultiplayerChat) return;
+
         return MultiplayerEvents.on('mediaCacheUpdated', (updatedPath: string) => {
             const key = normalizeMediaCacheKey(updatedPath);
             if (key) {
@@ -276,7 +293,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             }
             setFallbackRevision(r => r + 1);
         });
-    }, []);
+    }, [isMultiplayerChat]);
 
     // Preload parentInteractionDataId ancestor chain on mount / session switch so
     // past_time_travel cross-branch message threads render immediately without waiting for an LLM turn.
@@ -319,6 +336,8 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         const latestInstanceSnapshots = new Map<string, CharacterRenderSnapshot>();
         const latestBaseSnapshots = new Map<string, CharacterRenderSnapshot>();
 
+        const modePrefix = isMultiplayerChat ? 'mp' : 'sp';
+
         const resolvePortrait = (
             appearanceChar: Character,
             expression?: string,
@@ -337,12 +356,14 @@ export function useViewAssets(options: UseViewAssetsOptions) {
                 return primary;
             }
 
-            const fromMediaCache = getCachedCharacterPortrait(appearanceChar.id, candidates);
-            if (fromMediaCache) {
-                return fromMediaCache;
+            if (isMultiplayerChat) {
+                const fromMediaCache = getMultiplayerCachedCharacterPortrait(appearanceChar.id, candidates);
+                if (fromMediaCache) {
+                    return fromMediaCache;
+                }
             }
 
-            const lookupKey = `${appearanceChar.id}\u0000${appearanceChar.lastUpdatedTimestamp ?? 0}\u0000${candidates.join('\u0000')}`;
+            const lookupKey = `${modePrefix}\u0000${appearanceChar.id}\u0000${appearanceChar.lastUpdatedTimestamp ?? 0}\u0000${candidates.join('\u0000')}`;
             if (resolvedFallbackUrlsRef.current.has(lookupKey)) {
                 return resolvedFallbackUrlsRef.current.get(lookupKey) ?? null;
             }
@@ -595,7 +616,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         fallbackRevision,
     ]);
 
-    // Resolve local + multiplayer character image fallbacks asynchronously and cache verified URLs
+    // Resolve singleplayer vs. multiplayer character image fallbacks asynchronously
     useEffect(() => {
         if (pendingLookups.size === 0) return;
 
@@ -649,9 +670,9 @@ export function useViewAssets(options: UseViewAssetsOptions) {
     const locationBackgroundUrl = useMemo(() => {
         void fallbackRevision;
         return interactionData && localProtagonist
-            ? resolveLocationBackgroundUrl(interactionData, localProtagonist)
+            ? resolveLocationBackgroundUrl(interactionData, localProtagonist, isMultiplayerChat)
             : null;
-    }, [interactionData, localProtagonist, fallbackRevision]);
+    }, [interactionData, localProtagonist, isMultiplayerChat, fallbackRevision]);
 
     useEffect(() => {
         const chatHistoryElement = chatHistoryRef.current;

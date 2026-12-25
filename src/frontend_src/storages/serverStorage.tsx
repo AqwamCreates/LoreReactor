@@ -2994,18 +2994,12 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
 export async function getCharacterImageUrlWithFallback(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
 
-  const localExprUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, effectiveExpression));
-  if (localExprUrl) return localExprUrl;
-
-  const mpExprUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, effectiveExpression));
-  if (mpExprUrl) return mpExprUrl;
+  const exprUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, effectiveExpression));
+  if (exprUrl) return exprUrl;
 
   if (effectiveExpression !== 'neutral') {
     const localNeutralUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, 'neutral'));
     if (localNeutralUrl) return localNeutralUrl;
-
-    const mpNeutralUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, 'neutral'));
-    if (mpNeutralUrl) return mpNeutralUrl;
   }
 
   return null;
