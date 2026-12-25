@@ -2972,7 +2972,7 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
   return getURL('characterImages', characterId, characterExpression);
 }
 
-export async function getCharacterImageUrlWithFallBack(characterId: string, characterExpression?: string): Promise<string | null> {
+export async function getCharacterImageUrlWithFallback(characterId: string, characterExpression?: string): Promise<string | null> {
   const effectiveExpression = characterExpression || 'neutral';
   const characterImageUrl = getCharacterImageUrl(characterId, effectiveExpression);
 
@@ -3497,7 +3497,7 @@ export async function saveRawToolPermissions(data: ToolPermissions): Promise<voi
 
 export async function deleteToolPermissions(): Promise<void> {
   saveQueue.cancel(TOOL_PERMISSIONS_KEY);
-  preferencesCache.delete(MULTIPLAYER_JOIN_KEY === TOOL_PERMISSIONS_KEY ? '' : TOOL_PERMISSIONS_KEY);
+  preferencesCache.delete(TOOL_PERMISSIONS_KEY);
   try {
     await deletePreferences(TOOL_PERMISSIONS_KEY);
   } catch (error) {

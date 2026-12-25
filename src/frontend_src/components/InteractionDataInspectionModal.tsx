@@ -3,7 +3,7 @@
 import type React from 'react';
 import { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 import type { InteractionData, Location, Character, HistoryMessage } from '../types';
-import { getCharacterImageUrlWithFallBack } from '../storages/serverStorage';
+import { getCharacterImageUrlWithFallback } from '../storages/serverStorage';
 import { getCurrentLocation } from '../utilities/locationLogic';
 import {
     ReactFlow,
@@ -217,7 +217,7 @@ function useCharacterPortraits(characters: Character[], interactionData: Interac
                     let url: string | null;
                     
                     try {
-                        url = await getCharacterImageUrlWithFallBack(c.id, filename);
+                        url = await getCharacterImageUrlWithFallback(c.id, filename);
                     } catch {
                         url = null;
                     }
