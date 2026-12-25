@@ -346,7 +346,7 @@ Users can structure their chat sessions to have:
 
 ### User Interface
 
-Multiple view modes to match the atmosphere of your roleplay:
+8 view modes to match the atmosphere of your roleplay:
 
 | View Mode    | Description                                                                                                      |
 |--------------|------------------------------------------------------------------------------------------------------------------|
