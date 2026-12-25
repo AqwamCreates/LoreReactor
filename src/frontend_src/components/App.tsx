@@ -4,9 +4,15 @@ import type React from 'react';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow, availableMonitors } from '@tauri-apps/api/window';
+
 import { useToast } from '../contexts/ToastContext';
 import { EntitiesProvider } from '../contexts/EntitiesContext';
-import { saveRawInteractionData, loadRawInteractionData, flushSaveQueue, getCharacterImageUrl } from '../storages/serverStorage';
+import {
+    saveRawInteractionData,
+    loadRawInteractionData,
+    flushSaveQueue,
+    getCharacterImageUrlWithFallback,
+} from '../storages/serverStorage';
 import { addMessageToInteractionData } from '../utilities/interactionDataLogic';
 import { createMessage } from '../utilities/messageLogic';
 import {
@@ -28,6 +34,7 @@ import { buildModelLoadArguments, buildImageGenerationModelLoadArguments } from 
 import { localURL } from '../../configurations';
 import { cloudBackends } from '../dictionaries/languageModelInformation';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
+
 import type {
     Character, Context, Location, AudioTrack, Transport, Event, World,
     InteractionData, RawInteractionData,
@@ -35,6 +42,7 @@ import type {
     Account, MultiplayerData, ChatMessage, WhisperMessage,
     HistoryMessage, cloudBackend, TextMessage, viewMode, entityType, tool
 } from '../types';
+
 import { useChatStore } from '../hooks/useChatStore';
 import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useUIStore } from '../hooks/useUIStore';
@@ -110,11 +118,14 @@ import { ChatViewArea } from './views/ChatViewArea';
 import type { ViewModeProps } from './views/types';
 import { getViewModeDefinition } from './views/viewRegistry';
 import { ViewModeDropdown } from './ViewModeDropdown';
+
 import { defaultContextLength } from '../dictionaries/defaults';
 import { entityIcons } from '../dictionaries/icons';
+
 import '../main.css';
 
 // ─── Types & Helpers ─────────────────────────────────────────────────
+
 interface LoadStep { id: string; label: string; icon: string; done: boolean; }
 
 const TAKEOVER_TOOLS: ReadonlySet<tool> = new Set<tool>(['virtual_input', 'virtual_controller']);
@@ -123,6 +134,14 @@ const TAKEOVER_TOOL_ICONS: Partial<Record<tool, string>> = {
     virtual_input: '🖱️',
     virtual_controller: '🎮',
 };
+
+function isDirectPortraitUrl(value: string): boolean {
+    return (
+        value.startsWith('data:') ||
+        value.startsWith('http://') ||
+        value.startsWith('https://')
+    );
+}
 
 function formatRemainingPermissionTime(expirationTimestamp: number | undefined, now: number): string {
     if (expirationTimestamp === undefined) return 'Forever';
@@ -140,6 +159,7 @@ function formatRemainingPermissionTime(expirationTimestamp: number | undefined, 
     if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
     if (minutes > 0 && days === 0) parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
     if (seconds > 0 && days === 0 && hours === 0) parts.push(`${seconds} ${seconds === 1 ? 'second' : 'seconds'}`);
+
     return `${parts.join(' ')} remaining`;
 }
 
@@ -150,7 +170,6 @@ function deriveCurrentProtagonistId(
 ): string | null {
     if (!interactionData?.protagonistIds?.length) return null;
     if (!multiplayerData || !currentAccountId) return interactionData.protagonistIds[0] ?? null;
-
     const activeCharId = multiplayerData.multiplayerDataAccountConfigurations?.[currentAccountId]?.protagonistCharacterId;
     if (activeCharId) {
         const isProtagonist = interactionData.protagonistIds.includes(activeCharId);
@@ -163,7 +182,6 @@ function deriveCurrentProtagonistId(
 function dataUrlPayloadToFile(item: File | { name?: string; base64?: string }): File | null {
     if (item instanceof File) return item;
     if (!item || typeof item.base64 !== 'string') return null;
-
     try {
         const parts = item.base64.split(',');
         if (parts.length < 2) return null;
@@ -231,6 +249,7 @@ async function loadLocalModelEndpoint<T extends { id: string; name?: string; mod
 }
 
 // ─── App Component ───────────────────────────────────────────────────
+
 function App() {
     const { addToast } = useToast();
 
@@ -340,6 +359,7 @@ function App() {
     const selectedDecisionModelStrategyId = useChatStore((s: any) => s.selectedDecisionModelStrategyId);
     const viewMode = useChatStore((s) => s.viewMode);
     const setViewMode = useChatStore((s) => s.setViewMode);
+
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
     const currentCharacterNotSafeForWorkAction = useGenerationStore((s: any) => s.currentCharacterNotSafeForWorkAction);
@@ -436,6 +456,7 @@ function App() {
         const match = multiplayerDatas.multiplayerData.find(
             (m: MultiplayerData) => m.interactionDataIds.includes(interactionData.id!)
         ) ?? null;
+
         if (currentStoreMpData?.id !== match?.id) {
             useChatStore.setState({ multiplayerData: match });
         }
@@ -468,12 +489,10 @@ function App() {
         () => deriveCurrentProtagonistId(interactionData, mp.multiplayerData, mp.currentAccountId),
         [interactionData, mp.multiplayerData, mp.currentAccountId],
     );
-
     const localProtagonist = useMemo(
         () => localProtagonistId ? interactionData?.participants.find(p => p.id === localProtagonistId) ?? null : null,
         [localProtagonistId, interactionData]
     );
-
     const currentCharacter = mp.isMultiplayerClient && mp.joinProtagonist ? mp.joinProtagonist : localProtagonist;
 
     // ─── Entity Sync ─────────────────────────────────────────────────
@@ -958,8 +977,8 @@ function App() {
     const [isCursorIdle, setIsCursorIdle] = useState(false);
     const touchIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cursorIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const manuallyStoppedAutoRef = useRef(false);
 
+    const manuallyStoppedAutoRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const editTextAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -1017,6 +1036,7 @@ function App() {
         !Boolean(textToSpeechModels.selectedTextToSpeechModelId || selectedTextToSpeechModelStrategyId) ||
         !Boolean(interactionData?.profile?.narrateTexts && Object.values(interactionData.profile.narrateTexts).some(Boolean))
     );
+
     const isVideoChatMode = viewMode === 'video chat';
     const isCodeEditorMode = viewMode === 'code editor';
 
@@ -1082,6 +1102,7 @@ function App() {
     // tapping near top/bottom edges also wakes Header/Bottom Dock for 3.5s
     const handleContainerTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (!activeViewDef.autoHideChromeOnIdle) return;
+
         resetCursorIdleTimer(false);
 
         const touch = e.touches[0];
@@ -1125,6 +1146,7 @@ function App() {
     });
 
     const messageToolbar = useMessageToolbar({ chatHistoryRef });
+
     const displayNameCache = useDisplayNameCache(interactionData, localProtagonistId);
 
     useEffect(() => {
@@ -1154,6 +1176,7 @@ function App() {
     }, [editingId]);
 
     const canDelete = (!isMultiplayerChat || mp.multiplayerSync.isHost || mp.multiplayerSync.isAdministrator) && !isLoading;
+
     const safeMessages = useMemo(() => viewAssets.chatMessages || [], [viewAssets.chatMessages]);
 
     const maxContextTokens = useMemo(() => {
@@ -1210,7 +1233,6 @@ function App() {
 
     const timeUntilResetRef = useRef<number | undefined>(undefined);
     const [timeUntilReset, setTimeUntilReset] = useState<number | undefined>(undefined);
-
     useEffect(() => {
         if (!modelUsageData || !hasAnyActiveStrategy || modelUsageData.resetDuration <= 0) {
             timeUntilResetRef.current = undefined;
@@ -1276,16 +1298,13 @@ function App() {
     useEffect(() => {
         if (!isInitializing) return;
         if (!loadSteps.every((s: LoadStep) => s.done) || !activeChatRestored || !interactionData) return;
-
         const started = loadingStartedAtRef.current ?? Date.now();
         loadingStartedAtRef.current = started;
         const remaining = Math.max(0, 900 - (Date.now() - started));
-
         const timer = setTimeout(() => {
             setIsFadeOut(true);
             setTimeout(() => { setIsInitializing(false); setIsFadeOut(false); }, 300);
         }, remaining);
-
         return () => clearTimeout(timer);
     }, [loadSteps, isInitializing, activeChatRestored, interactionData]);
 
@@ -1319,6 +1338,7 @@ function App() {
     const handleSend = useCallback((overrideText?: string) => {
         const textToSend = overrideText !== undefined ? overrideText : inputText;
         const filesToSend = pendingFiles;
+
         if (!textToSend && !filesToSend.length) return;
         setFocusedMessageId(null);
         if (overrideText === undefined) {
@@ -1437,7 +1457,6 @@ function App() {
                 });
                 return;
             }
-
             const canReplaceManualRecording = isVideoChatMode && !stt.getIsAutoListening() && stt.getStatus() === 'recording';
             if (!manuallyStoppedAutoRef.current && (stt.getStatus() === 'idle' || canReplaceManualRecording)) {
                 startAutoSpeech().then((started) => {
@@ -1469,6 +1488,7 @@ function App() {
             stt.cancelRecording();
             return;
         }
+
         if (isRecording) {
             const wasAuto = stt.getIsAutoListening();
             if (wasAuto) {
@@ -1487,6 +1507,7 @@ function App() {
 
         const profile = interactionData?.profile;
         const isAuto = useChatStore.getState().viewMode === 'video chat' || (profile?.enableAutoSpeechDetection ?? false);
+
         if (isAuto) {
             manuallyStoppedAutoRef.current = false;
             const started = await startAutoSpeech();
@@ -1542,7 +1563,6 @@ function App() {
                 } catch {}
             }
         };
-
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isRunningInTauri]);
@@ -1707,8 +1727,8 @@ function App() {
         const loaded = (currentInteractionData?.id === id)
             ? currentInteractionData
             : await loadRawInteractionData(id);
-
         if (!loaded) { addToast('Chat not found.', 'error'); return; }
+
         const updated = { ...loaded, name, lastUpdatedTimestamp: Date.now() };
         await saveRawInteractionData(updated);
         interactionDatas.refresh();
@@ -1728,7 +1748,6 @@ function App() {
 
         const prevWorldIds: string[] = interactionData?.worldIds || [];
         const prevWorlds = worlds.worlds.filter((w: World) => prevWorldIds.includes(w.id));
-
         const prevWorldCharIds = new Set(prevWorlds.flatMap(w => w.characterIds || []));
         const prevWorldCtxIds = new Set(prevWorlds.flatMap(w => w.contextIds || []));
         const prevWorldLocIds = new Set(prevWorlds.flatMap(w => w.locationIds || []));
@@ -1748,11 +1767,9 @@ function App() {
             if (prevWorldCharIds.has(p.id)) return nextWorldCharIds.has(p.id);
             return true;
         });
-
         const existingParticipantIds = new Set(retainedParticipants.map(p => p.id));
         const missingWorldCharIds = Array.from(nextWorldCharIds)
             .filter(id => !existingParticipantIds.has(id));
-
         const newCharsToAdd = (await Promise.all(
             missingWorldCharIds.map(async id => {
                 const shell = characters.characters.find(c => c.id === id);
@@ -1760,7 +1777,6 @@ function App() {
                 return (await characters.loadFullCharacter(id)) || shell;
             })
         )).filter((c): c is Character => !!c);
-
         const mergedParticipants = [...retainedParticipants, ...newCharsToAdd];
 
         const retainedContexts = (interactionData.contexts || []).filter(c => {
@@ -1927,6 +1943,7 @@ function App() {
 
     const isTopManualHidden = activeViewDef.supportsManualChromeHide && isTopUiHidden;
     const isBottomManualHidden = activeViewDef.supportsManualChromeHide && isBottomUiHidden;
+
     const isHeaderAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockHeaderVisible && !isHeaderHovered;
     const isDockAutoHidden = activeViewDef.autoHideChromeOnIdle && !shouldLockDockVisible && !isDockHovered;
     const isCursorAutoHidden = activeViewDef.autoHideChromeOnIdle && isCursorIdle && isHeaderAutoHidden && isDockAutoHidden;
@@ -1944,15 +1961,29 @@ function App() {
     ].filter(Boolean).join(' ');
 
     // ─── Companion State Snapshot (Ordered by entityType in types.ts) ───
-    const getCompanionStateSnapshot = useCallback(() => {
+    const [companionFallbackUrls, setCompanionFallbackUrls] = useState<Map<string, string | null>>(
+        () => new Map(),
+    );
+    const inFlightCompanionLookupsRef = useRef<Map<string, Promise<string | null>>>(new Map());
+
+    useEffect(() => {
+        setCompanionFallbackUrls(new Map());
+        inFlightCompanionLookupsRef.current.clear();
+    }, [interactionData?.id]);
+
+    const companionPortraitState = useMemo(() => {
         const protagonistId = localProtagonist?.id ?? interactionData?.protagonistIds?.[0];
-        const companionChar = interactionData?.participants?.find((p: Character) => p.id !== protagonistId)
-            || interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id)
-            || null;
+        const companionChar =
+            interactionData?.participants?.find((p: Character) => p.id !== protagonistId) ||
+            interactionData?.participants?.find((p: Character) => p.id !== currentCharacter?.id) ||
+            null;
 
         let activeChar = companionChar;
+        let activeAppearanceChar: Character | null = null;
         let isUser = false;
         let activeMsgId: string | null = null;
+        let activeMsgExpression: string | undefined = undefined;
+        let activeMsgNsfwAction: string | undefined = undefined;
 
         if (isLoading && session.streamingCharacter) {
             activeChar = session.streamingCharacter;
@@ -1962,50 +1993,164 @@ function App() {
                 const msg = viewAssets.chatMessages[i];
                 if (msg.messageType === 'chat' || msg.messageType === 'whisper') {
                     activeChar = msg.character;
+                    activeAppearanceChar = msg.characterAppearance ?? null;
                     isUser = protagonistId ? msg.character.id === protagonistId : false;
                     activeMsgId = msg.id;
+                    activeMsgExpression = msg.characterExpression;
+                    activeMsgNsfwAction = msg.characterNotSafeForWorkAction;
                     break;
                 }
             }
         }
 
-        const avatarChar = (isLoading && session.streamingCharacter && session.streamingCharacter.id !== protagonistId)
+        const isStreamingCompanion = Boolean(
+            isLoading &&
+            session.streamingCharacter &&
+            session.streamingCharacter.id !== protagonistId,
+        );
+
+        const avatarChar = isStreamingCompanion
             ? session.streamingCharacter
-            : (!isUser && activeChar && activeChar.id !== protagonistId)
-            ? activeChar
-            : companionChar;
+            : !isUser && activeChar && activeChar.id !== protagonistId
+              ? activeChar
+              : companionChar;
+
+        const appearanceChar =
+            !isStreamingCompanion && activeAppearanceChar && avatarChar?.id === activeChar?.id
+                ? activeAppearanceChar
+                : avatarChar;
 
         let avatarUrl: string | null = null;
-        if (avatarChar && avatarChar.id !== protagonistId) {
+        let pendingLookup: { lookupKey: string; characterId: string; candidates: string[] } | null = null;
+
+        if (avatarChar && avatarChar.id !== protagonistId && appearanceChar) {
             const cache = viewAssets.portraitUrlCache;
-            if (activeMsgId && !isUser && cache.get(activeMsgId)) {
-                avatarUrl = cache.get(activeMsgId) ?? null;
-            } else if (cache.get(`${avatarChar.id}`)) {
-                avatarUrl = cache.get(`${avatarChar.id}`) ?? null;
-            } else if (avatarChar.images) {
-                const notSafeForWorkAct =
-                    isNsfwEnabled && avatarChar.id === session.streamingCharacter?.id
+            const fromMsgCache = activeMsgId && !isUser ? cache.get(activeMsgId) ?? null : null;
+            const fromCharCache = cache.get(`${avatarChar.id}`) ?? null;
+
+            if (fromMsgCache) {
+                avatarUrl = fromMsgCache;
+            } else if (fromCharCache) {
+                avatarUrl = fromCharCache;
+            } else {
+                const notSafeForWorkAct = isNsfwEnabled
+                    ? avatarChar.id === session.streamingCharacter?.id
                         ? currentCharacterNotSafeForWorkAction
-                        : null;
-                const expr = (avatarChar.id === session.streamingCharacter?.id ? currentCharacterExpression : undefined) || 'neutral';
-                const filename =
-                    (notSafeForWorkAct ? avatarChar.images[notSafeForWorkAct] : undefined) ||
-                    avatarChar.images[expr] ||
-                    avatarChar.images['neutral'] ||
-                    Object.values(avatarChar.images)[0];
-                if (filename) {
-                    avatarUrl = filename.startsWith('data:') || filename.startsWith('http')
-                        ? filename
-                        : getCharacterImageUrl(avatarChar.id, filename);
+                        : activeMsgNsfwAction ?? null
+                    : null;
+                const expr =
+                    (avatarChar.id === session.streamingCharacter?.id
+                        ? currentCharacterExpression
+                        : activeMsgExpression) || 'neutral';
+
+                const images = appearanceChar.images;
+                const candidates: string[] = [];
+                const pushCandidate = (val?: string) => {
+                    if (val && !candidates.includes(val)) candidates.push(val);
+                };
+
+                if (notSafeForWorkAct) {
+                    pushCandidate(images?.[notSafeForWorkAct]);
+                }
+                pushCandidate(images?.[expr]);
+                pushCandidate(images?.neutral);
+                if (images) {
+                    pushCandidate(Object.values(images)[0]);
+                }
+                pushCandidate(expr);
+                pushCandidate('neutral');
+
+                const directCandidate = candidates.find(isDirectPortraitUrl);
+                if (directCandidate) {
+                    avatarUrl = directCandidate;
+                } else {
+                    const lookupKey = `${appearanceChar.id}\u0000${appearanceChar.lastUpdatedTimestamp ?? 0}\u0000${candidates.join('\u0000')}`;
+                    if (companionFallbackUrls.has(lookupKey)) {
+                        avatarUrl = companionFallbackUrls.get(lookupKey) ?? null;
+                    } else if (candidates.length > 0) {
+                        pendingLookup = {
+                            lookupKey,
+                            characterId: appearanceChar.id,
+                            candidates,
+                        };
+                    }
                 }
             }
         }
 
+        return {
+            avatarUrl,
+            charName: activeChar?.name || companionChar?.name || 'Companion',
+            isUser,
+            activeMsgId,
+            pendingLookup,
+        };
+    }, [
+        localProtagonist,
+        interactionData,
+        currentCharacter,
+        isLoading,
+        session.streamingCharacter,
+        viewAssets.chatMessages,
+        viewAssets.portraitUrlCache,
+        isNsfwEnabled,
+        currentCharacterNotSafeForWorkAction,
+        currentCharacterExpression,
+        companionFallbackUrls,
+    ]);
+
+    useEffect(() => {
+        const pending = companionPortraitState.pendingLookup;
+        if (!pending || companionFallbackUrls.has(pending.lookupKey)) return;
+
+        let cancelled = false;
+        let promise = inFlightCompanionLookupsRef.current.get(pending.lookupKey);
+
+        if (!promise) {
+            promise = (async () => {
+                for (const candidate of pending.candidates) {
+                    if (isDirectPortraitUrl(candidate)) return candidate;
+                    try {
+                        const resolved = await getCharacterImageUrlWithFallback(
+                            pending.characterId,
+                            candidate,
+                        );
+                        if (resolved) return resolved;
+                    } catch {
+                        // Try next candidate
+                    }
+                }
+                return null;
+            })().finally(() => {
+                inFlightCompanionLookupsRef.current.delete(pending.lookupKey);
+            });
+            inFlightCompanionLookupsRef.current.set(pending.lookupKey, promise);
+        }
+
+        void promise.then((resolvedUrl) => {
+            if (cancelled) return;
+            setCompanionFallbackUrls((prev) => {
+                if (prev.has(pending.lookupKey) && prev.get(pending.lookupKey) === resolvedUrl) {
+                    return prev;
+                }
+                const next = new Map(prev);
+                next.set(pending.lookupKey, resolvedUrl);
+                return next;
+            });
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [companionPortraitState.pendingLookup, companionFallbackUrls]);
+
+    const getCompanionStateSnapshot = useCallback(() => {
+        const { avatarUrl, charName, isUser, activeMsgId } = companionPortraitState;
         const entitiesSnapshot = useEntitiesStore.getState();
 
         return {
             avatarUrl,
-            charName: activeChar?.name || companionChar?.name || 'Companion',
+            charName,
             isUser,
             isLoading,
             streamingText: streamingText || '',
@@ -2060,10 +2205,13 @@ function App() {
             lastMessageId: activeMsgId,
         };
     }, [
-        isLoading, session.streamingCharacter, streamingText, currentCharacterExpression,
-        currentCharacterNotSafeForWorkAction, isNsfwEnabled,
-        interactionData, localProtagonist, currentCharacter, viewAssets.chatMessages,
-        viewAssets.portraitUrlCache, viewAssets.locationBackgroundUrl,
+        companionPortraitState,
+        isLoading,
+        streamingText,
+        session.streamingCharacter,
+        viewAssets.locationBackgroundUrl,
+        interactionData,
+        localProtagonist,
         languageModels.selectedLanguageModelId,
         textToSpeechModels.selectedTextToSpeechModelId,
         speechToTextModels.selectedSpeechToTextModelId,
@@ -2071,8 +2219,12 @@ function App() {
         videoGenerationModels.selectedVideoGenerationModelId,
         decisionModels.selectedDecisionModelId,
         applicationProgrammingInterfaceKeyContainers.selectedApplicationProgrammingInterfaceKeyContainerId,
-        selectedLanguageModelStrategyId, selectedTextToSpeechModelStrategyId, selectedSpeechToTextModelStrategyId,
-        selectedImageGenerationModelStrategyId, selectedVideoGenerationModelStrategyId, selectedDecisionModelStrategyId,
+        selectedLanguageModelStrategyId,
+        selectedTextToSpeechModelStrategyId,
+        selectedSpeechToTextModelStrategyId,
+        selectedImageGenerationModelStrategyId,
+        selectedVideoGenerationModelStrategyId,
+        selectedDecisionModelStrategyId,
     ]);
 
     const companionChannelRef = useRef<BroadcastChannel | null>(null);
@@ -2244,6 +2396,7 @@ function App() {
     return (
         <EntitiesProvider>
             {isInitializing && <LoadingScreen steps={loadSteps} isFadeOut={isFadeOut} />}
+
             <div
                 className={containerClass}
                 style={
@@ -2290,6 +2443,7 @@ function App() {
                                             </>
                                         )}
                                     </div>
+
                                     <div className="header-toolbar pp-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', flex: '0 1 auto', minWidth: 0, overflow: 'visible' }}>
                                         {mp.multiplayerSync.isConnected && (
                                             <div className="peer-badge" title={`${peerCount} connected peer${peerCount !== 1 ? 's' : ''}`}>
@@ -2297,6 +2451,7 @@ function App() {
                                                 <span className="peer-badge-count">{peerCount}</span>
                                             </div>
                                         )}
+
                                         <button
                                             type="button"
                                             className={`view-mode-toggle header-icon-button ${isHistoryOpen ? 'active' : ''}`}
@@ -2308,6 +2463,7 @@ function App() {
                                             <span>🔍</span>
                                             <span className="view-mode-label">History</span>
                                         </button>
+
                                         <ViewModeDropdown
                                             currentMode={viewMode}
                                             onSelectMode={handleChangeViewMode}
@@ -2315,6 +2471,7 @@ function App() {
                                             onToggle={toggleViewMode}
                                             onClose={closeHeaderPanel}
                                         />
+
                                         {isRunningInTauri && (
                                             <button
                                                 type="button"
@@ -2325,6 +2482,7 @@ function App() {
                                                 <span>🪟</span>
                                             </button>
                                         )}
+
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2333,6 +2491,7 @@ function App() {
                                         >
                                             <span>⚙️</span>
                                         </button>
+
                                         <button
                                             type="button"
                                             className="view-mode-toggle header-icon-button"
@@ -2341,6 +2500,7 @@ function App() {
                                         >
                                             <span>🧩</span>
                                         </button>
+
                                         <ChatStatisticsBar
                                             numberOfMessages={interactionData?.numberOfMessages ?? safeMessages.length}
                                             maximumNumberOfTokens={maxContextLength}
@@ -2355,6 +2515,7 @@ function App() {
                                         />
                                     </div>
                                 </div>
+
                                 <ChatHistoryPanel
                                     displayNameCache={displayNameCache}
                                     containerRef={chatHistoryRef}
@@ -2369,6 +2530,7 @@ function App() {
                                 />
                             </div>
                         </header>
+
                         <ChatViewArea
                             viewMode={viewMode}
                             baseProps={baseViewProps}
@@ -2376,6 +2538,7 @@ function App() {
                             displayNameCache={displayNameCache}
                             isMultiplayerChat={isMultiplayerChat}
                         />
+
                         {isBottomManualHidden && (
                             <button
                                 type="button"
@@ -2386,6 +2549,7 @@ function App() {
                                 ▲
                             </button>
                         )}
+
                         {activeControlEntries.length > 0 && (
                             <div className="editor-section tool-permission-takeover-bar">
                                 {activeControlEntries.map((entry) => (
@@ -2419,7 +2583,9 @@ function App() {
                                 ))}
                             </div>
                         )}
+
                         <ContextBar viewMode={viewMode} />
+
                         <ChatInput
                             viewMode={viewMode}
                             inputText={inputText} setInputText={setInputText}
@@ -2445,6 +2611,7 @@ function App() {
                     </>
                 )}
             </div>
+
             <AppModals
                 isMultiplayerClient={mp.isMultiplayerClient}
                 onToggleParticipant={mpBroadcast.handleToggleParticipantAndBroadcast}
@@ -2496,6 +2663,7 @@ function App() {
                 onInjectFirstMessage={handleInjectFirst}
                 onImportComplete={handleImportComplete}
             />
+
             <ActionMenu
                 actionMenuTarget={actionMenu.actionMenuTarget} interactionDataExists={!!interactionData}
                 menuSearchQuery={actionMenu.menuSearchQuery} setMenuSearchQuery={actionMenu.setMenuSearchQuery}
