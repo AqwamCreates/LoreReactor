@@ -2501,41 +2501,37 @@ function buildMetaThinkText(ctx: PromptBuildContext): string {
   ].join('\n');
 }
 
-function buildThinkInstructionsText(hasEnabledTools: boolean, canEnterToolMessageMode: boolean): string {
-  const lines = ["I will begin my reply by thinking privately between {{draftStart}} and {{draftEnd}}, closing each marker I open."];
-  if (hasEnabledTools && canEnterToolMessageMode) lines.push("When I want to enter tool message mode, I will place the tool call ahead of my thoughts.");
-  const items: string[] = [
-    "Thinking about actions, tasks, memories, behaviours, knowledge, identities and many others.",
-    "Thinking about touching myself or others.",
-    "Thinking about non-verbal communication, hidden meanings and many others.",
-    "Thinking about to either escalate, deescalate or maintain things.",
-    "Thinking about to involve myself or others.",
-    "Thinking about bodies and senses.",
-    "Thinking about the observations.",
-    "Thinking about how to strictly stay within the assigned role.",
-    "Thinking about how much details, intensity and impact my response should be.",
-    "Thinking about how explicit the spoken language should be.",
-    "Thinking about how explicit the narrative and actions should be to match the desires and the language of others or escalate them while always mentioning the explicit objects instead of pronouns.",
-    "Thinking about how to show instead of telling.",
-    "Thinking about how to format actions.",
-    "Thinking about how to format narrations.",
-    "Thinking about how to format dialogues.",
-    ...(hasEnabledTools ? ["Thinking about to call tools or not."] : []),
-    "Thinking about if the conversation becomes repetitive by looking the whole conversation history. If it is, then decide if to expand or vary the current topic or create a new one in the next response.",
-    "Thinking about if the conversation have repetitive phrase, words or structural patterns and think about on how to mitigate or paraphrase them in the next response.",
-    "Thinking about if body descriptions, sentences, phrases and words are getting repetitive or have patterns by listing them.",
-    "Thinking about if text, descriptions, sentences, phrases and words outside of the internal thoughts are getting repetitive or have patterns by listing them.",
-    "Thinking about the answers inside the current internal thoughts are getting repetitive or have patterns by listing them.",
-    "Thinking about opportunities to break out from repetition and patterns by listing them.",
-    "Thinking about if I should redo the whole internal thoughts again under a separate {{draftStart}} and {{draftEnd}} placed after the previous {{draftEnd}} (never nested inside it) once the repetition or pattern is detected inside the current internal thought by listing them.",
-    "Thinking about to recall this thinking instructions."
+function buildThinkInstructionsText(
+  hasEnabledTools: boolean,
+  canEnterToolMessageMode: boolean,
+): string {
+  const lines: string[] = [
+    "Begin privately inside {{draftStart}}...{{draftEnd}} (always close markers; never nest) using terse telegraphic fragments (<=12 words per item), covering all items even if prior turns omit thoughts:",
   ];
-  const numberedItems = items
-    .map((item, idx) => `{{segmentMarkerStart}}${idx + 1}{{segmentMarkerEnd}} ${item}`)
-    .join('\n');
+
+  if (hasEnabledTools && canEnterToolMessageMode) {
+    lines.push(
+      "To enter tool message mode, emit the tool call before {{draftStart}}.",
+    );
+  }
+
+  const items: string[] = [
+    "Role & Continuity: identity, active tasks, memories, plausible knowledge limits, strict role boundaries.",
+    "Senses & Subtext: observations, unspoken/hidden cues, bodily sensations, self/other involvement and physical touch.",
+    "Trajectory & Explicitness: escalate, maintain, or de-escalate; calibrate detail, impact, and spoken/narrative explicitness to match or heighten others' desires and register; name explicit anatomy and objects directly instead of pronouns.",
+    "Craft & Format: show through concrete sensory action over telling; keep action, narration, and dialogue formatting distinct.",
+    "Anti-Loop Pivot: spot any repeated topic, syntax, or body/prose phrasing in history; state a fresh angle, beat, or phrasing instead of listing old words.",
+    hasEnabledTools
+      ? "Tools & Self-Check: whether to call tools; if this draft itself loops or stalls, close {{draftEnd}} and write one sharper {{draftStart}}...{{draftEnd}} after it."
+      : "Self-Check: if this draft itself loops or stalls, close {{draftEnd}} and write one sharper {{draftStart}}...{{draftEnd}} after it.",
+  ];
+
   lines.push(
-    `I will always start my internal thoughts with {{draftStart}} and must always end with {{draftEnd}} markers, where it contains a list of responses to each of these respective items separately and must contain all ${items.length} items (even though earlier replies in the conversation do not show the thoughts):\n${numberedItems}`
+    items
+      .map((item, idx) => `{{segmentMarkerStart}}${idx + 1}{{segmentMarkerEnd}} ${item}`)
+      .join('\n'),
   );
+
   return lines.join('\n');
 }
 
