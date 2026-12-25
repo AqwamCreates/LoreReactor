@@ -2,7 +2,14 @@
 
 import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import type { ViewModeProps } from './types';
-import type { Character, HistoryMessage, textType, TextMessage, NarrationMessage } from '../../types';
+import type {
+    Character,
+    HistoryMessage,
+    Scene,
+    textType,
+    TextMessage,
+    NarrationMessage,
+} from '../../types';
 import { MemoizedMessageText } from '../MemoizedMessageText';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useGenerationStore } from '../../hooks/useGenerationStore';
@@ -20,8 +27,8 @@ import { getMessageById } from '../../utilities/messageLogic';
 import {
     sceneEngine,
     groupMessagesIntoTurns,
-    findSceneForTurn,
     hasAnySceneGenerationCapability,
+    type TurnCluster,
 } from '../../services/SceneEngine';
 import {
     detectFormatSegments,
@@ -47,6 +54,19 @@ function resolveSceneMediaUrl(fileOrUrl: string | undefined): string | null {
         return fileOrUrl;
     }
     return getSceneFileUrl(fileOrUrl) || null;
+}
+
+interface InteractiveSceneStep {
+    /** Unique step identifier (`endMessageId` of the scene or active live turn) */
+    id: string;
+    scene: Scene | null;
+    sceneUrl: string | null;
+    /** Full TurnCluster span passed to SceneEngine for synthesis / regeneration */
+    turn: TurnCluster;
+    /** Observable display messages belonging specifically to this scene step */
+    stepMessages: (TextMessage | NarrationMessage)[];
+    startHistoryIdx: number;
+    endHistoryIdx: number;
 }
 
 const SCENE_BACKDROP_BASE_STYLE: React.CSSProperties = {
@@ -121,7 +141,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         });
     }, []);
 
-    // Deduplicate messages and group them into Protagonist-Triggered Conversation Turns
+    // Deduplicate display messages
     const uniqueMessages = useMemo(() => {
         const seen = new Set<string>();
         return displayMessages.filter(m => {
@@ -131,14 +151,31 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         });
     }, [displayMessages]);
 
-    const allHistoryMessages = useMemo(() => {
-        if (!interactionData?.interactionHistories) return [];
-        return Object.values(interactionData.interactionHistories)
+    const { allHistoryMessages, historyIndexById, locationByMessageId } = useMemo(() => {
+        const locMap = new Map<string, string>();
+        if (!interactionData?.interactionHistories) {
+            return {
+                allHistoryMessages: [] as HistoryMessage[],
+                historyIndexById: new Map<string, number>(),
+                locationByMessageId: locMap,
+            };
+        }
+        for (const [locId, msgs] of Object.entries(interactionData.interactionHistories)) {
+            for (const m of msgs) locMap.set(m.id, locId);
+        }
+        const sorted = Object.values(interactionData.interactionHistories)
             .flat()
             .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+        const idxMap = new Map<string, number>();
+        sorted.forEach((m, idx) => idxMap.set(m.id, idx));
+        return {
+            allHistoryMessages: sorted,
+            historyIndexById: idxMap,
+            locationByMessageId: locMap,
+        };
     }, [interactionData?.interactionHistories]);
 
-    const turns = useMemo(() => {
+    const allTurns = useMemo(() => {
         return groupMessagesIntoTurns(
             uniqueMessages,
             interactionData?.protagonistIds || [],
@@ -146,40 +183,198 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         );
     }, [uniqueMessages, interactionData?.protagonistIds, allHistoryMessages]);
 
-    // Resolve which Turn Cluster is currently viewed based on focusedMessageId
-    const viewedTurnIndex = useMemo(() => {
-        if (!focusedMessageId) return null;
-        const idx = turns.findIndex(t =>
-            t.messages.some(m => m.id === focusedMessageId),
-        );
-        return idx !== -1 ? idx : null;
-    }, [focusedMessageId, turns]);
+    // Track the tail message ID present when this session mounted in InteractiveView so historical
+    // un-scened turns are never traversed, while newly sent turns inside InteractiveView remain visible.
+    const mountedSessionTailRef = useRef<{ sessionId: string | undefined; tailEndId: string | null }>({
+        sessionId: undefined,
+        tailEndId: null,
+    });
+    if (mountedSessionTailRef.current.sessionId !== interactionData?.id) {
+        const latestAtMount = allTurns[allTurns.length - 1];
+        mountedSessionTailRef.current = {
+            sessionId: interactionData?.id,
+            tailEndId: latestAtMount?.endMessageId ?? null,
+        };
+    }
 
-    const prevTurnsLengthRef = useRef(turns.length);
+    // ── Build Strict Scene-Driven Navigation Steps ────────────────────
+    const sceneSteps = useMemo<InteractiveSceneStep[]>(() => {
+        const scenesMap = interactionData?.scenes || {};
+        const rawValidScenes: Array<{
+            endMessageId: string;
+            scene: Scene;
+            sceneUrl: string;
+            endHistoryIdx: number;
+        }> = [];
+
+        for (const [endMessageId, scene] of Object.entries(scenesMap)) {
+            if (!scene?.file) continue;
+            const endHistoryIdx = historyIndexById.get(endMessageId);
+            if (endHistoryIdx === undefined) continue;
+            const sceneUrl = resolveSceneMediaUrl(scene.file);
+            if (!sceneUrl) continue;
+            rawValidScenes.push({ endMessageId, scene, sceneUrl, endHistoryIdx });
+        }
+
+        rawValidScenes.sort((a, b) => a.endHistoryIdx - b.endHistoryIdx);
+
+        const steps: InteractiveSceneStep[] = [];
+        for (const item of rawValidScenes) {
+            const rawStartIdx = historyIndexById.get(item.scene.startMessageId) ?? item.endHistoryIdx;
+            const startHistoryIdx = Math.min(rawStartIdx, item.endHistoryIdx);
+            const rawHistorySlice = allHistoryMessages.slice(startHistoryIdx, item.endHistoryIdx + 1);
+            const spanIds = new Set(rawHistorySlice.map(m => m.id));
+            const turnMessages = uniqueMessages.filter(m => spanIds.has(m.id));
+            if (turnMessages.length === 0) continue;
+
+            const prevEndHistoryIdx = steps.length > 0 ? steps[steps.length - 1].endHistoryIdx : -1;
+            let stepMessages = turnMessages;
+            if (prevEndHistoryIdx >= startHistoryIdx) {
+                const trimmedSlice = allHistoryMessages.slice(prevEndHistoryIdx + 1, item.endHistoryIdx + 1);
+                const trimmedIds = new Set(trimmedSlice.map(m => m.id));
+                const filtered = turnMessages.filter(m => trimmedIds.has(m.id));
+                if (filtered.length > 0) stepMessages = filtered;
+            }
+
+            steps.push({
+                id: item.endMessageId,
+                scene: item.scene,
+                sceneUrl: item.sceneUrl,
+                turn: {
+                    startMessageId: item.scene.startMessageId || turnMessages[0].id,
+                    endMessageId: item.endMessageId,
+                    messages: turnMessages,
+                    rawHistorySlice,
+                },
+                stepMessages,
+                startHistoryIdx,
+                endHistoryIdx: item.endHistoryIdx,
+            });
+        }
+
+        // Only append the active latest turn when:
+        // 1) Zero scenes exist in the entire session yet (single non-traversable live step so the user can start/synthesize), OR
+        // 2) A new turn was actively created while mounted in InteractiveView (e.g. currently generating or scene synthesis failed).
+        const latestTurn = allTurns[allTurns.length - 1];
+        if (latestTurn) {
+            const lastSceneEndIdx = steps.length > 0 ? steps[steps.length - 1].endHistoryIdx : -1;
+            const latestEndIdx = historyIndexById.get(latestTurn.endMessageId) ?? -1;
+            const isUncoveredLatest = latestEndIdx > lastSceneEndIdx;
+            const wasCreatedLiveInView = latestTurn.endMessageId !== mountedSessionTailRef.current.tailEndId;
+
+            if (isUncoveredLatest && (steps.length === 0 || isBusy || isGeneratingScene || wasCreatedLiveInView)) {
+                const latestStartIdx = historyIndexById.get(latestTurn.startMessageId) ?? latestEndIdx;
+                let stepMessages = latestTurn.messages;
+                if (lastSceneEndIdx >= latestStartIdx) {
+                    const trimmedSlice = allHistoryMessages.slice(lastSceneEndIdx + 1, latestEndIdx + 1);
+                    const trimmedIds = new Set(trimmedSlice.map(m => m.id));
+                    const filtered = latestTurn.messages.filter(m => trimmedIds.has(m.id));
+                    if (filtered.length > 0) stepMessages = filtered;
+                }
+
+                steps.push({
+                    id: latestTurn.endMessageId,
+                    scene: null,
+                    sceneUrl: null,
+                    turn: latestTurn,
+                    stepMessages,
+                    startHistoryIdx: Math.min(latestStartIdx, latestEndIdx),
+                    endHistoryIdx: latestEndIdx,
+                });
+            }
+        }
+
+        return steps;
+    }, [
+        interactionData?.scenes,
+        historyIndexById,
+        allHistoryMessages,
+        uniqueMessages,
+        allTurns,
+        isBusy,
+        isGeneratingScene,
+    ]);
+
+    // Map focusedMessageId strictly onto sceneSteps (snapping any un-scened middle message to the nearest Scene)
+    const viewedStepIndex = useMemo(() => {
+        if (!focusedMessageId || sceneSteps.length === 0) return null;
+
+        const exactIdx = sceneSteps.findIndex(s => s.id === focusedMessageId);
+        if (exactIdx !== -1) return exactIdx;
+
+        const msgMatchIdx = sceneSteps.findIndex(s =>
+            s.stepMessages.some(m => m.id === focusedMessageId),
+        );
+        if (msgMatchIdx !== -1) return msgMatchIdx;
+
+        const targetHistoryIdx = historyIndexById.get(focusedMessageId);
+        if (targetHistoryIdx !== undefined) {
+            for (let i = sceneSteps.length - 1; i >= 0; i--) {
+                if (sceneSteps[i].startHistoryIdx <= targetHistoryIdx) {
+                    return i;
+                }
+            }
+            return 0;
+        }
+
+        return null;
+    }, [focusedMessageId, sceneSteps, historyIndexById]);
+
+    const prevStepsSessionRef = useRef<{ sessionId: string | undefined; count: number }>({
+        sessionId: interactionData?.id,
+        count: sceneSteps.length,
+    });
     useEffect(() => {
-        if (turns.length > prevTurnsLengthRef.current && focusedMessageId) {
+        if (prevStepsSessionRef.current.sessionId !== interactionData?.id) {
+            prevStepsSessionRef.current = {
+                sessionId: interactionData?.id,
+                count: sceneSteps.length,
+            };
+            return;
+        }
+        if (sceneSteps.length > prevStepsSessionRef.current.count && focusedMessageId) {
             setFocusedMessageId(null);
         }
-        prevTurnsLengthRef.current = turns.length;
-    }, [turns.length, focusedMessageId, setFocusedMessageId]);
+        prevStepsSessionRef.current.count = sceneSteps.length;
+    }, [interactionData?.id, sceneSteps.length, focusedMessageId, setFocusedMessageId]);
 
-    const currentTurnIndex = viewedTurnIndex !== null ? viewedTurnIndex : Math.max(0, turns.length - 1);
-    const currentTurn = turns[currentTurnIndex] ?? null;
+    const currentStepIndex = viewedStepIndex !== null ? viewedStepIndex : Math.max(0, sceneSteps.length - 1);
+    const currentStep = sceneSteps[currentStepIndex] ?? null;
+    const currentTurn = currentStep?.turn ?? null;
 
-    // ── Scene Inheritance (Fallback to Latest Available Previous Scene) ──
+    // Normalize focusedMessageId if the user loaded or jumped onto an un-scened message in the middle of history
+    useEffect(() => {
+        if (!focusedMessageId || !currentStep) return;
+        const isLatestStep = currentStepIndex === sceneSteps.length - 1;
+        const belongsToCurrentStep =
+            currentStep.id === focusedMessageId ||
+            currentStep.stepMessages.some(m => m.id === focusedMessageId);
+
+        if (!belongsToCurrentStep) {
+            setFocusedMessageId(isLatestStep ? null : currentStep.id);
+        }
+    }, [focusedMessageId, currentStep, currentStepIndex, sceneSteps.length, setFocusedMessageId]);
+
+    // ── Active Scene Resolution ───────────────────────────────────────
+    // Every recorded scene step uses its own exact Scene; an actively generating live step holds the
+    // previous scene frame only when in the same location so there is no visual flash mid-generation.
     const resolvedActiveScene = useMemo(() => {
-        if (!turns.length || currentTurnIndex < 0) return { scene: null, url: null };
-
-        for (let i = currentTurnIndex; i >= 0; i--) {
-            const t = turns[i];
-            const s = findSceneForTurn(interactionData?.scenes, t);
-            const url = resolveSceneMediaUrl(s?.file);
-            if (s && url) {
-                return { scene: s, url };
+        if (!currentStep) return { scene: null, url: null };
+        if (currentStep.scene && currentStep.sceneUrl) {
+            return { scene: currentStep.scene, url: currentStep.sceneUrl };
+        }
+        if ((isBusy || isGeneratingScene) && currentStepIndex > 0) {
+            const prevStep = sceneSteps[currentStepIndex - 1];
+            if (prevStep?.scene && prevStep.sceneUrl) {
+                const prevLoc = locationByMessageId.get(prevStep.id);
+                const currLoc = locationByMessageId.get(currentStep.id);
+                if (prevLoc === currLoc) {
+                    return { scene: prevStep.scene, url: prevStep.sceneUrl };
+                }
             }
         }
         return { scene: null, url: null };
-    }, [turns, currentTurnIndex, interactionData?.scenes]);
+    }, [currentStep, isBusy, isGeneratingScene, currentStepIndex, sceneSteps, locationByMessageId]);
 
     const currentScene = resolvedActiveScene.scene;
     const currentSceneUrl = resolvedActiveScene.url;
@@ -193,15 +388,22 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     const [imageDelayReady, setImageDelayReady] = useState(true);
     const [isVideoPlaying, setIsVideoPlaying] = useState(false);
     const lastSceneUrlRef = useRef<string | null>(null);
-    const initialSessionSceneRef = useRef<{ sessionId: string | undefined; url: string | null }>({
-        sessionId: undefined,
-        url: null,
-    });
 
-    if (initialSessionSceneRef.current.sessionId !== interactionData?.id) {
-        initialSessionSceneRef.current = {
+    // Record all scene URLs that already existed when this session loaded so navigating back (`◀`)
+    // to older scenes never falsely triggers newly-generated cutscene delays.
+    const knownInitialSceneUrlsRef = useRef<{ sessionId: string | undefined; urls: Set<string> }>({
+        sessionId: undefined,
+        urls: new Set(),
+    });
+    if (knownInitialSceneUrlsRef.current.sessionId !== interactionData?.id) {
+        const initialUrls = new Set<string>();
+        for (const s of Object.values(interactionData?.scenes || {})) {
+            const url = resolveSceneMediaUrl(s?.file);
+            if (url) initialUrls.add(url);
+        }
+        knownInitialSceneUrlsRef.current = {
             sessionId: interactionData?.id,
-            url: currentSceneUrl ?? null,
+            urls: initialUrls,
         };
     }
 
@@ -214,16 +416,19 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     } | null>(null);
     const suppressNextVideoClickRef = useRef(false);
 
+    const isViewingLatestTurn = sceneSteps.length === 0 || currentStepIndex === sceneSteps.length - 1;
+    const isViewingPastTurn = sceneSteps.length > 0 && currentStepIndex < sceneSteps.length - 1;
+
     const isNewlyGeneratedScene =
-        currentSceneUrl !== null && currentSceneUrl !== initialSessionSceneRef.current.url;
+        currentSceneUrl !== null && !knownInitialSceneUrlsRef.current.urls.has(currentSceneUrl);
     const shouldAutoPlayVideo = Boolean(
         isNewlyGeneratedScene &&
-        viewedTurnIndex === null &&
+        isViewingLatestTurn &&
         currentSceneUrl &&
         !completedVideos.has(currentSceneUrl),
     );
 
-    // Reset playing state and park video on final summary frame when navigating across turns
+    // Reset playing state and park video on final summary frame when navigating across scenes
     useEffect(() => {
         const video = videoRef.current;
         if (!video || !isVideoScene) {
@@ -238,12 +443,12 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 video.currentTime = Math.max(0.01, dur - 0.1);
             }
         }
-    }, [currentTurnIndex, currentSceneUrl, isVideoScene, shouldAutoPlayVideo]);
+    }, [currentStepIndex, currentSceneUrl, isVideoScene, shouldAutoPlayVideo]);
 
     useEffect(() => {
         if (currentSceneUrl !== lastSceneUrlRef.current) {
             lastSceneUrlRef.current = currentSceneUrl;
-            if (isImageScene && isNewlyGeneratedScene) {
+            if (isImageScene && isNewlyGeneratedScene && isViewingLatestTurn) {
                 setImageDelayReady(false);
                 const timer = setTimeout(() => {
                     setImageDelayReady(true);
@@ -253,7 +458,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 setImageDelayReady(true);
             }
         }
-    }, [currentSceneUrl, isImageScene, isNewlyGeneratedScene]);
+    }, [currentSceneUrl, isImageScene, isNewlyGeneratedScene, isViewingLatestTurn]);
 
     const videoEnded = !isNewlyGeneratedScene || (isVideoScene && currentSceneUrl ? completedVideos.has(currentSceneUrl) : true);
 
@@ -365,8 +570,6 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, []);
 
     // Sync active cutscene / admiration state to useUIStore for Option B auto-chrome hide
-    const isViewingLatestTurn = turns.length === 0 || currentTurnIndex === turns.length - 1;
-    const isViewingPastTurn = turns.length > 0 && currentTurnIndex < turns.length - 1;
     const isSettledMemory = isViewingPastTurn || !isNewlyGeneratedScene;
     const showMemoryFilter = isSettledMemory && !isVideoPlaying;
 
@@ -383,23 +586,19 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         return () => setIsCutsceneActive(false);
     }, [isCutscenePlaying, setIsCutsceneActive]);
 
-    // Compile all messages in the current conversation turn for the Image route dialogue box.
+    // Compile observable messages belonging to the current scene step (excluding active POV protagonist inputs)
     const compiledTurnMessages = useMemo(() => {
-        if (!currentTurn || currentTurn.messages.length === 0) return [];
+        if (!currentStep || currentStep.stepMessages.length === 0) return [];
 
-        const firstMsg = currentTurn.messages[0];
-
-        const isFirstMsgInitiatingProtagonist =
-            firstMsg.messageType !== 'narration' &&
-            Boolean(
+        const turnDialogueMessages = currentStep.stepMessages.filter(msg => {
+            if (msg.messageType === 'narration') return true;
+            const isActivePovProtagonist = Boolean(
                 localProtagonistId &&
-                firstMsg.character?.id === localProtagonistId &&
-                normalizeTimelineId(firstMsg.timelineId) === localProtagonistMaxTimelineId
+                msg.character?.id === localProtagonistId &&
+                normalizeTimelineId(msg.timelineId) === localProtagonistMaxTimelineId,
             );
-
-        const turnDialogueMessages = isFirstMsgInitiatingProtagonist
-            ? currentTurn.messages.slice(1)
-            : currentTurn.messages;
+            return !isActivePovProtagonist;
+        });
 
         return turnDialogueMessages.map(msg => {
             if (msg.messageType === 'narration') {
@@ -415,11 +614,11 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                 compiledText: compiled,
             };
         });
-    }, [currentTurn, interactionData, rawLocalProtagonistId, localProtagonistId, localProtagonistMaxTimelineId]);
+    }, [currentStep, localProtagonistId, localProtagonistMaxTimelineId]);
 
     const shouldShowDialogueBox = useMemo(() => {
-        if (turns.length > 0 && currentTurnIndex < turns.length - 1) {
-            return true;
+        if (isViewingPastTurn) {
+            return compiledTurnMessages.length > 0;
         }
         if (isLoading || isGeneratingScene) {
             return false;
@@ -434,7 +633,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             return false;
         }
         return true;
-    }, [turns.length, currentTurnIndex, isLoading, isGeneratingScene, compiledTurnMessages.length, isImageScene, imageDelayReady, isVideoScene, videoEnded]);
+    }, [isViewingPastTurn, isLoading, isGeneratingScene, compiledTurnMessages.length, isImageScene, imageDelayReady, isVideoScene, videoEnded]);
 
     const combinedTurnClipboardText = useMemo(() => {
         return compiledTurnMessages
@@ -443,45 +642,49 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
             .join('\n\n');
     }, [compiledTurnMessages]);
 
-    // Turn Navigation Handlers
-    const canGoBack = turns.length > 1 && currentTurnIndex > 0;
-    const canGoForward = viewedTurnIndex !== null && viewedTurnIndex < turns.length - 1;
+    // Strict Scene-to-Scene Navigation Handlers
+    const canGoBack = sceneSteps.length > 1 && currentStepIndex > 0;
+    const canGoForward = sceneSteps.length > 1 && currentStepIndex < sceneSteps.length - 1;
 
     const handleGoBack = useCallback(() => {
-        if (turns.length < 2) return;
-        const targetIdx = viewedTurnIndex === null ? turns.length - 2 : Math.max(0, viewedTurnIndex - 1);
-        const targetTurn = turns[targetIdx];
-        if (targetTurn) setFocusedMessageId(targetTurn.startMessageId);
-    }, [turns, viewedTurnIndex, setFocusedMessageId]);
+        if (sceneSteps.length < 2 || currentStepIndex <= 0) return;
+        const targetStep = sceneSteps[currentStepIndex - 1];
+        if (targetStep) setFocusedMessageId(targetStep.id);
+    }, [sceneSteps, currentStepIndex, setFocusedMessageId]);
 
     const handleGoForward = useCallback(() => {
-        if (viewedTurnIndex === null) return;
-        if (viewedTurnIndex < turns.length - 2) {
-            setFocusedMessageId(turns[viewedTurnIndex + 1].startMessageId);
+        if (currentStepIndex >= sceneSteps.length - 1) return;
+        if (currentStepIndex < sceneSteps.length - 2) {
+            setFocusedMessageId(sceneSteps[currentStepIndex + 1].id);
         } else {
             setFocusedMessageId(null);
         }
-    }, [viewedTurnIndex, turns, setFocusedMessageId]);
+    }, [currentStepIndex, sceneSteps, setFocusedMessageId]);
 
     const handleSkipToFirst = useCallback(() => {
-        if (turns.length > 0) {
-            setFocusedMessageId(turns[0].startMessageId);
+        if (sceneSteps.length > 0) {
+            setFocusedMessageId(sceneSteps[0].id);
         }
-    }, [turns, setFocusedMessageId]);
+    }, [sceneSteps, setFocusedMessageId]);
 
     const handleSkipToLatest = useCallback(() => {
         setFocusedMessageId(null);
     }, [setFocusedMessageId]);
 
     const handlePlayTurnVoices = useCallback(() => {
-        if (!currentTurn || !interactionData || compiledTurnMessages.length === 0) return;
+        if (!currentStep || !interactionData || compiledTurnMessages.length === 0) return;
         if (compiledTurnMessages.length === 1 && onPlayVoice && compiledTurnMessages[0].message.messageType !== 'narration') {
             const msg = compiledTurnMessages[0].message as TextMessage;
             onPlayVoice(msg.text, msg.character as Character);
             return;
         }
-        void sceneEngine.playTurnDialoguesTts(currentTurn, interactionData);
-    }, [currentTurn, interactionData, compiledTurnMessages, onPlayVoice]);
+        const stepTurnCluster: TurnCluster = {
+            ...currentStep.turn,
+            startMessageId: currentStep.stepMessages[0]?.id ?? currentStep.turn.startMessageId,
+            messages: currentStep.stepMessages,
+        };
+        void sceneEngine.playTurnDialoguesTts(stepTurnCluster, interactionData);
+    }, [currentStep, interactionData, compiledTurnMessages, onPlayVoice]);
 
     const handleRegenerateSceneMedia = useCallback(async () => {
         if (!currentTurn || !interactionData || isBusy || isGeneratingScene) return;
@@ -500,9 +703,9 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
 
     // Editing & Reformatting State
     const editingTurnMessage = useMemo(() => {
-        if (!editingId || !currentTurn) return null;
-        return currentTurn.messages.find(m => m.id === editingId) ?? null;
-    }, [editingId, currentTurn]);
+        if (!editingId || !currentStep) return null;
+        return currentStep.stepMessages.find(m => m.id === editingId) ?? null;
+    }, [editingId, currentStep]);
 
     const isEditingInCurrentTurn = editingTurnMessage !== null;
 
@@ -698,9 +901,10 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
     }, [isImageScene, currentSceneUrl, locationBackgroundUrl, showMemoryFilter]);
 
     const hasParentBranch = !!interactionData?.parentInteractionDataId;
-    const endMessage = currentTurn?.messages[currentTurn.messages.length - 1] ?? null;
+    const endMessage = currentStep?.stepMessages[currentStep.stepMessages.length - 1] ?? null;
+    const stepStartMessageId = currentStep?.stepMessages[0]?.id ?? currentTurn?.startMessageId ?? '';
     const isStemTurn = Boolean(endMessage && interactionData && !getMessageById(interactionData, endMessage.id));
-    const isMassDeletingTurn = massDeleteId !== null && currentTurn?.messages.some(m => m.id === massDeleteId);
+    const isMassDeletingTurn = massDeleteId !== null && Boolean(currentStep?.stepMessages.some(m => m.id === massDeleteId));
 
     const hasMessages = useMemo(() => {
         if (!interactionData?.interactionHistories) return false;
@@ -709,7 +913,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
         );
     }, [interactionData]);
 
-    if (hasMessages && turns.length === 0) {
+    if (hasMessages && sceneSteps.length === 0) {
         return (
             <>
                 <div
@@ -773,7 +977,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                         }}
                     />
                 )}
-                {/* Soft Memory Recall Vignette Overlay on Past Turns & Loaded Sessions */}
+                {/* Soft Memory Recall Vignette Overlay on Past Scenes & Loaded Sessions */}
                 <div
                     aria-hidden
                     style={{
@@ -831,16 +1035,16 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                     </div>
                 )}
 
-                {/* Turn-by-Turn Navigation Arrows (fades with mouse idle in CSS, stays usable even when dialogue box is hidden) */}
-                {turns.length > 1 && !isCutscenePlaying && (
+                {/* Strict Scene-by-Scene Navigation Arrows */}
+                {sceneSteps.length > 1 && !isCutscenePlaying && (
                     <div className="visual-novel-nav-arrows" style={{ zIndex: 25 }}>
                         <div className="visual-novel-nav-group">
                             <button
                                 type="button"
                                 className="visual-novel-nav-arrow"
                                 onClick={handleSkipToFirst}
-                                disabled={currentTurnIndex === 0}
-                                title="Skip to first scene turn"
+                                disabled={currentStepIndex === 0}
+                                title="Skip to first scene"
                             >
                                 <span>⏮</span>
                             </button>
@@ -849,7 +1053,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                 className="visual-novel-nav-arrow"
                                 onClick={handleGoBack}
                                 disabled={!canGoBack}
-                                title="Previous scene turn"
+                                title="Previous scene"
                             >
                                 <span>◀</span>
                             </button>
@@ -860,7 +1064,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                 className="visual-novel-nav-arrow"
                                 onClick={handleGoForward}
                                 disabled={!canGoForward}
-                                title={!canGoForward ? 'Already at latest scene' : 'Next scene turn'}
+                                title={!canGoForward ? 'Already at latest scene' : 'Next scene'}
                             >
                                 <span>▶</span>
                             </button>
@@ -908,7 +1112,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             type="button"
                                             className="visual-novel-toolbar-btn"
                                             onClick={() => copyToClipboard(combinedTurnClipboardText)}
-                                            title="Copy Turn Text"
+                                            title="Copy Scene Text"
                                         >
                                             📋
                                         </button>
@@ -916,7 +1120,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             type="button"
                                             className="visual-novel-toolbar-btn"
                                             onClick={handlePlayTurnVoices}
-                                            title="Narrate turn dialogues with character voices (TTS)"
+                                            title="Narrate scene dialogues with character voices (TTS)"
                                         >
                                             🔊
                                         </button>
@@ -929,7 +1133,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             type="button"
                                             className="visual-novel-toolbar-btn"
                                             onClick={() => copyToClipboard(combinedTurnClipboardText)}
-                                            title="Copy Turn Text"
+                                            title="Copy Scene Text"
                                         >
                                             📋
                                         </button>
@@ -938,7 +1142,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             type="button"
                                             className="visual-novel-toolbar-btn"
                                             onClick={handlePlayTurnVoices}
-                                            title="Narrate turn dialogues with character voices (TTS)"
+                                            title="Narrate scene dialogues with character voices (TTS)"
                                         >
                                             🔊
                                         </button>
@@ -950,7 +1154,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                 onClick={handleRegenerateSceneMedia}
                                                 disabled={isBusy || isGeneratingScene}
                                                 style={isBusy || isGeneratingScene ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                                title="Synthesize / Regenerate Scene Media for this Turn"
+                                                title="Synthesize / Regenerate Scene Media"
                                             >
                                                 🎬
                                             </button>
@@ -975,13 +1179,13 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             onClick={() => {
                                                 setFocusedMessageId(null);
                                                 onRegenerateFromMessage(
-                                                    currentTurn.startMessageId,
+                                                    stepStartMessageId,
                                                     interactionData?.protagonistIds || [],
                                                 );
                                             }}
                                             disabled={isBusy}
                                             style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                            title="Regenerate Conversation Turn"
+                                            title="Regenerate Scene Turn"
                                         >
                                             ↻
                                         </button>
@@ -991,7 +1195,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             className="visual-novel-toolbar-btn"
                                             onClick={() => onStartEditing(endMessage.id, endMessage.text)}
                                             disabled={isBusy}
-                                            title={isBusy ? 'Generation in progress...' : 'Edit Latest Message in Turn'}
+                                            title={isBusy ? 'Generation in progress...' : 'Edit Latest Message in Scene'}
                                             style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
                                         >
                                             ✎
@@ -1006,7 +1210,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             }}
                                             disabled={isBusy}
                                             style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                            title="Branch Timeline from Turn"
+                                            title="Branch Timeline from Scene"
                                         >
                                             🌿
                                         </button>
@@ -1016,7 +1220,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                             onClick={() => cloneChat(endMessage.id)}
                                             disabled={isBusy}
                                             style={isBusy ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
-                                            title="Clone Chat up to Turn"
+                                            title="Clone Chat up to Scene"
                                         >
                                             ⑂
                                         </button>
@@ -1026,7 +1230,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                 type="button"
                                                 className="visual-novel-toolbar-btn visual-novel-toolbar-danger"
                                                 onClick={() => deleteMessage(endMessage.id)}
-                                                title="Delete Latest Message in Turn"
+                                                title="Delete Latest Message in Scene"
                                             >
                                                 🗑
                                             </button>
@@ -1052,12 +1256,12 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                 </button>
                                             </>
                                         ) : (
-                                            canDelete && (
+                                            canDelete && stepStartMessageId && (
                                                 <button
                                                     type="button"
                                                     className="visual-novel-toolbar-btn visual-novel-toolbar-warn"
-                                                    onClick={() => onSetMassDelete(currentTurn.startMessageId)}
-                                                    title="Mass Delete From This Turn"
+                                                    onClick={() => onSetMassDelete(stepStartMessageId)}
+                                                    title="Mass Delete From This Scene"
                                                 >
                                                     🗑️↓
                                                 </button>
@@ -1118,7 +1322,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                                                         onDoubleClick={() => {
                                                             if (!isBusy && !isStemTurn) onStartEditing(message.id, message.text);
                                                         }}
-                                                        title={isStemTurn ? undefined : "Double-click to edit this message"}
+                                                        title={isStemTurn ? undefined : 'Double-click to edit this message'}
                                                     >
                                                         <MemoizedMessageText text={compiledText} />
                                                     </div>
@@ -1206,7 +1410,7 @@ export const InteractiveView = React.memo(function InteractiveView(props: ViewMo
                             </div>
 
                             <div className="visual-novel-message-counter">
-                                {turns.length > 0 ? `${currentTurnIndex + 1} / ${turns.length}` : '0 / 0'}
+                                {sceneSteps.length > 0 ? `${currentStepIndex + 1} / ${sceneSteps.length}` : '0 / 0'}
                             </div>
                         </div>
                     </div>
