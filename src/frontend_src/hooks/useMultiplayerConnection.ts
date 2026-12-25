@@ -1,7 +1,19 @@
 // src/frontend_src/hooks/useMultiplayerConnection.ts
+
 import { useState, useCallback, useRef, useEffect } from 'react';
 import Peer, { type DataConnection } from 'peerjs';
-import type { MultiplayerData, InteractionData, HistoryMessage, Character, Context, Location, AudioTrack, Profile } from '../types';
+import type {
+    MultiplayerData,
+    InteractionData,
+    HistoryMessage,
+    Character,
+    Context,
+    Location,
+    AudioTrack,
+    Transport,
+    Event,
+    Profile,
+} from '../types';
 
 // ─── Unified Multiplayer Protocol & Payloads ──────────────────────────
 export type MessageType =
@@ -36,8 +48,10 @@ export interface MultiplayerMessage {
 export interface ChatMessagePayload {
     messageId: string;
     characterId: string;
-    text: string;
-    messageType: 'chat' | 'interaction';
+    text?: string;
+    messageType: 'chat' | 'whisper' | 'interaction';
+    characterExpression?: string;
+    characterNotSafeForWorkAction?: string;
 }
 
 export interface JoinRequestPayload {
@@ -51,21 +65,26 @@ export interface JoinResponsePayload {
     accepted: boolean;
     reason?: string;
     initialState?: {
-        protagonists: Character[];
+        protagonistIds: string[];
         participants: Character[];
         contexts: Context[];
         locations: Location[];
         audioTracks: AudioTrack[];
+        transports?: Transport[];
+        events?: Event[];
+        scenes?: InteractionData['scenes'];
+        locationHistories?: InteractionData['locationHistories'];
+        transportHistories?: InteractionData['transportHistories'];
+        fileHistories?: InteractionData['fileHistories'];
         profile?: Profile;
+        worldIds?: string[];
     };
     assignedCharacter?: Character | null;
     sessionRules?: {
         canUseJoinerCharacterIds: boolean;
-        canUseHosterParticipantingCharacterId: boolean;
-        canUseHosterNonParticipantingCharacterId: boolean;
         joinerCharacterIdsRequiresHosterApproval: boolean;
-        hosterParticipantingCharacterIdRequiresHosterApproval: boolean;
-        hosterNonParticipantingCharacterIdRequiresHosterApproval: boolean;
+        sharedHosterCharacterIds: string[];
+        hosterCharacterIdsRequiresHosterApproval: boolean;
     };
 }
 
@@ -74,18 +93,28 @@ export interface JoinPendingPayload {
 }
 
 export interface StateSyncPayload {
-    participants?: Character[];
+    protagonistIds?: string[];
     protagonists?: Character[];
+    participants?: Character[];
     contexts?: Context[];
     locations?: Location[];
     audioTracks?: AudioTrack[];
-    profile?: Profile;
+    transports?: Transport[];
+    events?: Event[];
+    scenes?: InteractionData['scenes'];
+    interactionHistories?: InteractionData['interactionHistories'];
     interactionHistory?: HistoryMessage[];
+    locationHistories?: InteractionData['locationHistories'];
+    transportHistories?: InteractionData['transportHistories'];
+    fileHistories?: InteractionData['fileHistories'];
+    profile?: Profile;
+    worldIds?: string[];
 }
 
 export interface MessageEditPayload {
     messageId: string;
     newText: string;
+    characterNotSafeForWorkAction?: string | null;
 }
 
 export interface MessageDeletePayload {

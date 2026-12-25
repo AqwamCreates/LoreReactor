@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
     InteractionData, MultiplayerData, HistoryMessage, Character,
-    ChatMessage, InteractionMessage, WhisperMessage, LanguageModel,
+    ChatMessage, InteractionMessage, WhisperMessage, TextMessage, LanguageModel,
     backend
 } from '../types';
 import {
@@ -24,6 +24,7 @@ import {
 import { useChatStore } from './useChatStore';
 import { saveRawMultiplayerCharacter } from '../storages/serverStorage';
 import { MultiplayerEvents } from '../services/MultiplayerEvents';
+import { notSafeForWorkEngine } from '../services/NotSafeForWorkEngine';
 import { localURL } from '../../configurations';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import { resolveInitialCurrentTools } from '../utilities/messageLogic';
@@ -41,6 +42,7 @@ interface SyncChatMessagePayload {
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     locationId?: string;
     characterExpression?: string;
+    characterNotSafeForWorkAction?: string;
     inventory?: Record<string, string | number>;
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
@@ -64,6 +66,7 @@ interface SyncInteractionMessagePayload {
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     locationId?: string;
     characterExpression?: string;
+    characterNotSafeForWorkAction?: string;
     inventory?: Record<string, string | number>;
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
@@ -83,6 +86,7 @@ interface SyncWhisperMessagePayload {
     knownCharacterNames?: Record<string, Record<string, boolean>>;
     locationId?: string;
     characterExpression?: string;
+    characterNotSafeForWorkAction?: string;
     inventory?: Record<string, string | number>;
     physicalKeyIds?: string[];
     remoteKeyIds?: string[];
@@ -93,6 +97,10 @@ interface SyncWhisperMessagePayload {
     timelineId?: number;
     parentMessageId?: string | null;
 }
+
+type ExtendedMessageEditPayload = MessageEditPayload & {
+    characterNotSafeForWorkAction?: string | null;
+};
 
 interface BorrowModelResponsePayload {
     modelName: string;
@@ -136,6 +144,60 @@ function findMessageLocationId(data: InteractionData | null, messageId: string):
     return undefined;
 }
 
+function getRecentCoLocatedTextBeforeMessage(
+    data: InteractionData | null,
+    locationId: string,
+    messageId?: string,
+): string | undefined {
+    const locMessages = data?.interactionHistories?.[locationId];
+    if (!locMessages || locMessages.length === 0) return undefined;
+
+    const cutoffIndex = messageId
+        ? locMessages.findIndex(m => m.id === messageId)
+        : -1;
+    const sliceSource = cutoffIndex >= 0 ? locMessages.slice(0, cutoffIndex) : locMessages;
+
+    const recentText = sliceSource
+        .filter((m): m is TextMessage => m.messageType === 'chat' || m.messageType === 'whisper')
+        .slice(-2)
+        .map(m => m.text)
+        .filter(Boolean)
+        .join('\n');
+
+    return recentText || undefined;
+}
+
+function buildMediaCandidateUrls(pathOrFilename: string): string[] {
+    if (pathOrFilename.startsWith('http://') || pathOrFilename.startsWith('https://')) {
+        const urls = [pathOrFilename];
+        if (pathOrFilename.includes('/user_data/character_images/')) {
+            urls.push(pathOrFilename.replace('/user_data/character_images/', '/user_data/multiplayer_character_images/'));
+        } else if (pathOrFilename.includes('/user_data/multiplayer_character_images/')) {
+            urls.push(pathOrFilename.replace('/user_data/multiplayer_character_images/', '/user_data/character_images/'));
+        } else if (pathOrFilename.includes('/user_data/character_voices/')) {
+            urls.push(pathOrFilename.replace('/user_data/character_voices/', '/user_data/multiplayer_character_voices/'));
+        } else if (pathOrFilename.includes('/user_data/multiplayer_character_voices/')) {
+            urls.push(pathOrFilename.replace('/user_data/multiplayer_character_voices/', '/user_data/character_voices/'));
+        }
+        return urls;
+    }
+
+    const normalizedPath = pathOrFilename.startsWith('/') ? pathOrFilename : `/${pathOrFilename}`;
+    const candidatePaths = [normalizedPath];
+
+    if (normalizedPath.startsWith('/user_data/character_images/')) {
+        candidatePaths.push(normalizedPath.replace('/user_data/character_images/', '/user_data/multiplayer_character_images/'));
+    } else if (normalizedPath.startsWith('/user_data/multiplayer_character_images/')) {
+        candidatePaths.push(normalizedPath.replace('/user_data/multiplayer_character_images/', '/user_data/character_images/'));
+    } else if (normalizedPath.startsWith('/user_data/character_voices/')) {
+        candidatePaths.push(normalizedPath.replace('/user_data/character_voices/', '/user_data/multiplayer_character_voices/'));
+    } else if (normalizedPath.startsWith('/user_data/multiplayer_character_voices/')) {
+        candidatePaths.push(normalizedPath.replace('/user_data/multiplayer_character_voices/', '/user_data/character_voices/'));
+    }
+
+    return candidatePaths.map(p => `${localURL}${p}`);
+}
+
 // ─── Pure Payload Extractor (Hoisted to Module Scope) ────────────────
 function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncMessagePayload {
     const basePayload = {
@@ -146,6 +208,9 @@ function extractSyncPayload(message: HistoryMessage, locationId?: string): SyncM
         knownCharacterNames: message.knownCharacterNames,
         locationId: locationId,
         characterExpression: message.characterExpression,
+        ...(message.characterNotSafeForWorkAction !== undefined
+            ? { characterNotSafeForWorkAction: message.characterNotSafeForWorkAction }
+            : {}),
         inventory: message.inventory,
         ...(message.physicalKeyIds !== undefined ? { physicalKeyIds: [...message.physicalKeyIds] } : {}),
         ...(message.remoteKeyIds !== undefined ? { remoteKeyIds: [...message.remoteKeyIds] } : {}),
@@ -200,6 +265,7 @@ function findAccountConfiguration(
 ): { configuration: any; key: string } | undefined {
     if (!configurations) return undefined;
     if (configurations[accountId]) return { configuration: configurations[accountId], key: accountId };
+
     const sanitizedAccountId = accountId.replace(/[^A-Za-z0-9]/g, '');
     for (const [key, configuration] of Object.entries(configurations)) {
         if (key.replace(/[^A-Za-z0-9]/g, '') === sanitizedAccountId) {
@@ -225,10 +291,12 @@ class SharedModelTracker {
     selectNextUser(availableUsers: string[]): string | null {
         if (availableUsers.length === 0) return null;
         if (availableUsers.length === 1) return availableUsers[0];
+
         const usageCounts = availableUsers.map((id) => ({ id, count: this.usageMap.get(id)?.count ?? 0 }));
         const maximumCount = Math.max(...usageCounts.map((usage) => usage.count));
         const weights = usageCounts.map((usage) => ({ id: usage.id, weight: maximumCount - usage.count + 1 }));
         const totalWeight = weights.reduce((sum, weightItem) => sum + weightItem.weight, 0);
+
         let randomValue = Math.random() * totalWeight;
         for (const weightItem of weights) {
             randomValue -= weightItem.weight;
@@ -285,31 +353,43 @@ export function useMultiplayerSync({
 }: UseMultiplayerSyncOptions) {
     const interactionDataRef = useRef(interactionData);
     useEffect(() => { interactionDataRef.current = interactionData; }, [interactionData]);
+
     const multiplayerDataRef = useRef(multiplayerData);
     useEffect(() => { multiplayerDataRef.current = multiplayerData; }, [multiplayerData]);
+
     const joinPasswordRef = useRef(joinPassword);
     useEffect(() => { joinPasswordRef.current = joinPassword; }, [joinPassword]);
+
     const joinProtagonistRef = useRef(joinProtagonist);
     useEffect(() => { joinProtagonistRef.current = joinProtagonist; }, [joinProtagonist]);
+
     const onJoinAcceptedRef = useRef(onJoinAccepted);
     useEffect(() => { onJoinAcceptedRef.current = onJoinAccepted; }, [onJoinAccepted]);
+
     const onJoinRejectedRef = useRef(onJoinRejected);
     useEffect(() => { onJoinRejectedRef.current = onJoinRejected; }, [onJoinRejected]);
+
     const onJoinPendingRef = useRef(onJoinPending);
     useEffect(() => { onJoinPendingRef.current = onJoinPending; }, [onJoinPending]);
+
     const onPeerChatMessageRef = useRef(onPeerChatMessage);
     useEffect(() => { onPeerChatMessageRef.current = onPeerChatMessage; }, [onPeerChatMessage]);
+
     const onSaveMultiplayerDataRef = useRef(onSaveMultiplayerData);
     useEffect(() => { onSaveMultiplayerDataRef.current = onSaveMultiplayerData; }, [onSaveMultiplayerData]);
+
     const onHostMigrationRef = useRef(onHostMigration);
     useEffect(() => { onHostMigrationRef.current = onHostMigration; }, [onHostMigration]);
+
     const onBorrowModelRequestRef = useRef(onBorrowModelRequest);
     useEffect(() => { onBorrowModelRequestRef.current = onBorrowModelRequest; }, [onBorrowModelRequest]);
+
     const onCharacterSelectionRequiredRef = useRef(onCharacterSelectionRequired);
     useEffect(() => { onCharacterSelectionRequiredRef.current = onCharacterSelectionRequired; }, [onCharacterSelectionRequired]);
 
     const [joinCompletedSessionId, setJoinCompletedSessionId] = useState<string | null>(null);
     const joinCompleted = joinCompletedSessionId === joinSessionId && joinSessionId != null;
+
     const [pendingJoinRequests, setPendingJoinRequests] = useState<PendingJoinRequest[]>([]);
 
     const isHost = !!multiplayerData && !joinSessionId;
@@ -345,24 +425,105 @@ export function useMultiplayerSync({
 
     const peerCharacterMapRef = useRef<Map<string, string>>(new Map());
     const characterMapRef = useRef<Map<string, Character>>(new Map());
+    const hostLibraryCharacterIdsRef = useRef<Set<string>>(new Set());
     const peerJoinTimesRef = useRef<Map<string, number>>(new Map());
     const pendingBorrowRequestsRef = useRef<Map<string, (model: LanguageModel | null) => void>>(new Map());
     const activeInferenceStreamsRef = useRef<Map<string, { onToken: (token: string) => void; resolve: () => void; reject: (err: Error) => void }>>(new Map());
 
     useEffect(() => {
         const map = new Map<string, Character>();
-        for (const character of allCharacters) map.set(character.id, character);
+        const hostIds = new Set<string>();
+        for (const character of allCharacters) {
+            map.set(character.id, character);
+            hostIds.add(character.id);
+        }
+        for (const participant of interactionDataRef.current?.participants || []) {
+            if (!map.has(participant.id)) {
+                map.set(participant.id, participant);
+            }
+        }
         characterMapRef.current = map;
+        hostLibraryCharacterIdsRef.current = hostIds;
     }, [allCharacters]);
 
     const sendToRef = useRef<(accountId: string, msg: Omit<MultiplayerMessage, 'senderAccountId' | 'timestamp'>) => void>(() => {});
     const broadcastRef = useRef<(msg: Omit<MultiplayerMessage, 'senderAccountId' | 'timestamp'>) => void>(() => {});
+
+    const applyRefinedNotSafeForWorkActionToMessage = useCallback((
+        messageId: string,
+        expectedText: string,
+        action: string | null,
+        rebroadcastType?: 'chat_message' | 'message_edit',
+    ) => {
+        const latestData = useChatStore.getState().interactionData ?? interactionDataRef.current;
+        if (!latestData) return;
+
+        const updatedHistories = { ...latestData.interactionHistories };
+        let mutatedMessage: HistoryMessage | null = null;
+        let mutatedLocationId: string | undefined = undefined;
+
+        for (const [locId, messages] of Object.entries(updatedHistories)) {
+            const idx = messages.findIndex(m => m.id === messageId);
+            if (idx === -1) continue;
+
+            const target = messages[idx];
+            if (target.messageType !== 'chat' && target.messageType !== 'whisper') return;
+            if (target.text !== expectedText) return;
+
+            const currentAct = target.characterNotSafeForWorkAction ?? null;
+            if (currentAct === action) return;
+
+            const nextMsg: TextMessage = {
+                ...target,
+                lastUpdatedTimestamp: Date.now(),
+            };
+            if (action) {
+                nextMsg.characterNotSafeForWorkAction = action;
+            } else {
+                delete nextMsg.characterNotSafeForWorkAction;
+            }
+
+            const clonedLocMessages = [...messages];
+            clonedLocMessages[idx] = nextMsg;
+            updatedHistories[locId] = clonedLocMessages;
+            mutatedMessage = nextMsg;
+            mutatedLocationId = locId;
+            break;
+        }
+
+        if (!mutatedMessage) return;
+
+        const nextData: InteractionData = {
+            ...latestData,
+            interactionHistories: updatedHistories,
+            lastUpdatedTimestamp: Date.now(),
+        };
+        interactionDataRef.current = nextData;
+        setInteractionData(nextData);
+
+        if (isHost && rebroadcastType === 'chat_message') {
+            broadcastRef.current({
+                type: 'chat_message',
+                payload: extractSyncPayload(mutatedMessage, mutatedLocationId),
+            });
+        } else if (isHost && rebroadcastType === 'message_edit') {
+            broadcastRef.current({
+                type: 'message_edit',
+                payload: {
+                    messageId,
+                    newText: expectedText,
+                    characterNotSafeForWorkAction: action,
+                } satisfies ExtendedMessageEditPayload,
+            });
+        }
+    }, [isHost, setInteractionData]);
 
     const handleReceiveMessage = useCallback((msg: MultiplayerMessage) => {
         switch (msg.type) {
             case 'chat_message': {
                 const currentData = interactionDataRef.current;
                 if (!currentData) return;
+
                 const payload = msg.payload as SyncMessagePayload;
                 if (msg.senderAccountId === currentAccountId) return;
 
@@ -370,6 +531,7 @@ export function useMultiplayerSync({
                     const currentMultiplayerData = multiplayerDataRef.current;
                     const foundAccount = findAccountConfiguration(currentMultiplayerData?.multiplayerDataAccountConfigurations, msg.senderAccountId);
                     const isSenderAdministrator = foundAccount?.configuration?.isAdministrator;
+
                     const boundCharacterId = peerCharacterMapRef.current.get(msg.senderAccountId)
                         || foundAccount?.configuration?.protagonistCharacterId;
 
@@ -387,11 +549,28 @@ export function useMultiplayerSync({
                     return;
                 }
 
+                const targetLocationId = payload.locationId || getCurrentLocationId(currentData, character) || 'default';
+
                 const resolvedCurrentTools = payload.currentTools
                     ? { ...payload.currentTools }
                     : resolveInitialCurrentTools(character, currentData.profile);
 
+                const isTextPayload = payload.messageType === 'chat' || payload.messageType === 'whisper';
+                const incomingText = isTextPayload ? payload.text : '';
+                const shouldEvaluateLocalNsfw =
+                    payload.characterNotSafeForWorkAction === undefined &&
+                    isTextPayload &&
+                    Boolean(incomingText.trim()) &&
+                    notSafeForWorkEngine.getIsEnabled();
+
+                const initialNotSafeForWorkAction =
+                    payload.characterNotSafeForWorkAction ??
+                    (shouldEvaluateLocalNsfw
+                        ? (notSafeForWorkEngine.analyzeRegexFallback(incomingText) ?? undefined)
+                        : undefined);
+
                 let newMessage: HistoryMessage;
+
                 if (payload.messageType === 'whisper') {
                     const whisperPayload = payload as SyncWhisperMessagePayload;
                     newMessage = {
@@ -409,6 +588,9 @@ export function useMultiplayerSync({
                         remainingActionStamina: whisperPayload.remainingActionStamina,
                         knownCharacterNames: whisperPayload.knownCharacterNames,
                         characterExpression: whisperPayload.characterExpression,
+                        ...(initialNotSafeForWorkAction !== undefined
+                            ? { characterNotSafeForWorkAction: initialNotSafeForWorkAction }
+                            : {}),
                         inventory: whisperPayload.inventory,
                         ...(whisperPayload.physicalKeyIds !== undefined ? { physicalKeyIds: [...whisperPayload.physicalKeyIds] } : {}),
                         ...(whisperPayload.remoteKeyIds !== undefined ? { remoteKeyIds: [...whisperPayload.remoteKeyIds] } : {}),
@@ -439,6 +621,9 @@ export function useMultiplayerSync({
                         remainingActionStamina: chatPayload.remainingActionStamina,
                         knownCharacterNames: chatPayload.knownCharacterNames,
                         characterExpression: chatPayload.characterExpression,
+                        ...(initialNotSafeForWorkAction !== undefined
+                            ? { characterNotSafeForWorkAction: initialNotSafeForWorkAction }
+                            : {}),
                         inventory: chatPayload.inventory,
                         ...(chatPayload.physicalKeyIds !== undefined ? { physicalKeyIds: [...chatPayload.physicalKeyIds] } : {}),
                         ...(chatPayload.remoteKeyIds !== undefined ? { remoteKeyIds: [...chatPayload.remoteKeyIds] } : {}),
@@ -464,6 +649,9 @@ export function useMultiplayerSync({
                         remainingActionStamina: interactionPayload.remainingActionStamina,
                         knownCharacterNames: interactionPayload.knownCharacterNames,
                         characterExpression: interactionPayload.characterExpression,
+                        ...(interactionPayload.characterNotSafeForWorkAction !== undefined
+                            ? { characterNotSafeForWorkAction: interactionPayload.characterNotSafeForWorkAction }
+                            : {}),
                         inventory: interactionPayload.inventory,
                         ...(interactionPayload.physicalKeyIds !== undefined ? { physicalKeyIds: [...interactionPayload.physicalKeyIds] } : {}),
                         ...(interactionPayload.remoteKeyIds !== undefined ? { remoteKeyIds: [...interactionPayload.remoteKeyIds] } : {}),
@@ -475,7 +663,10 @@ export function useMultiplayerSync({
                     } satisfies InteractionMessage;
                 }
 
-                const targetLocationId = payload.locationId || getCurrentLocationId(currentData, character) || 'default';
+                const recentCoLocatedText = shouldEvaluateLocalNsfw
+                    ? getRecentCoLocatedTextBeforeMessage(currentData, targetLocationId, payload.messageId)
+                    : undefined;
+
                 const updatedHistories = { ...currentData.interactionHistories };
                 const locationMessages = updatedHistories[targetLocationId] ? [...updatedHistories[targetLocationId]] : [];
                 const existingIndex = locationMessages.findIndex((m) => m.id === payload.messageId);
@@ -486,13 +677,16 @@ export function useMultiplayerSync({
                 } else {
                     locationMessages.push(newMessage);
                 }
+
                 updatedHistories[targetLocationId] = locationMessages;
 
-                setInteractionData({
+                const nextInteractionData: InteractionData = {
                     ...currentData,
                     interactionHistories: updatedHistories,
                     lastUpdatedTimestamp: Date.now(),
-                });
+                };
+                interactionDataRef.current = nextInteractionData;
+                setInteractionData(nextInteractionData);
 
                 if (isHost) {
                     broadcastRef.current({
@@ -502,9 +696,10 @@ export function useMultiplayerSync({
 
                     if (isNewMessage) {
                         const allProtagonistIds = new Set(currentData.protagonistIds || []);
+
                         if (payload.messageType === 'chat') {
                             const chatPayload = payload as SyncChatMessagePayload;
-                            if (chatPayload.doNotRespond) {
+                            if (!chatPayload.doNotRespond) {
                                 MultiplayerEvents.emit('peerMessageReceived', newMessage as ChatMessage);
                             }
                         } else if (payload.messageType === 'whisper') {
@@ -515,6 +710,20 @@ export function useMultiplayerSync({
                             }
                         }
                     }
+                }
+
+                if (shouldEvaluateLocalNsfw) {
+                    void notSafeForWorkEngine
+                        .analyze(incomingText, recentCoLocatedText)
+                        .then((detected) => {
+                            applyRefinedNotSafeForWorkActionToMessage(
+                                payload.messageId,
+                                incomingText,
+                                detected,
+                                'chat_message',
+                            );
+                        })
+                        .catch(() => {});
                 }
                 break;
             }
@@ -539,6 +748,12 @@ export function useMultiplayerSync({
                     }
                 }
 
+                if (payload.participants) {
+                    for (const p of payload.participants) {
+                        characterMapRef.current.set(p.id, p);
+                    }
+                }
+
                 const updatedData: InteractionData = {
                     ...currentData,
                     ...(payload.participants !== undefined ? { participants: payload.participants } : {}),
@@ -558,7 +773,10 @@ export function useMultiplayerSync({
                     ...(payload.profile !== undefined ? { profile: payload.profile } : {}),
                     lastUpdatedTimestamp: Date.now(),
                 };
+
+                interactionDataRef.current = updatedData;
                 setInteractionData(updatedData);
+
                 if (isHost) {
                     broadcastRef.current({
                         type: 'state_sync',
@@ -572,14 +790,27 @@ export function useMultiplayerSync({
                 if (!isHost) return;
                 const payload = msg.payload as MediaRequestPayload;
                 const requestingAccountId = msg.senderAccountId;
+
                 (async () => {
                     try {
-                        const targetUrl = payload.pathOrFilename.startsWith('http')
-                            ? payload.pathOrFilename
-                            : `${localURL}${payload.pathOrFilename.startsWith('/') ? '' : '/'}${payload.pathOrFilename}`;
-                        const res = await fetch(targetUrl);
-                        if (!res.ok) return;
-                        const blob = await res.blob();
+                        const candidateUrls = buildMediaCandidateUrls(payload.pathOrFilename);
+                        let matchedResponse: Response | null = null;
+
+                        for (const targetUrl of candidateUrls) {
+                            try {
+                                const res = await fetch(targetUrl);
+                                if (res.ok) {
+                                    matchedResponse = res;
+                                    break;
+                                }
+                            } catch {
+                                // Try next fallback path
+                            }
+                        }
+
+                        if (!matchedResponse) return;
+
+                        const blob = await matchedResponse.blob();
                         const reader = new FileReader();
                         reader.onload = () => {
                             const base64Data = reader.result as string;
@@ -671,25 +902,31 @@ export function useMultiplayerSync({
                 if (!isHost) {
                     const payload = msg.payload as BorrowInferenceRequestPayload;
                     const hostAccountId = msg.senderAccountId;
+
                     (async () => {
                         try {
                             const statusResponse = await fetch(`${localURL}//status`);
                             const statusData = await statusResponse.json();
                             const activeModel = statusData.activeModels?.[0];
+
                             if (!activeModel || !activeModel.port) {
                                 throw new Error('No active local model running on joiner machine');
                             }
+
                             const targetUrl = `http://127.0.0.1:${activeModel.port}/v1/chat/completions`;
                             const response = await fetch(targetUrl, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify(payload.promptOrMessages)
                             });
+
                             if (!response.ok || !response.body) {
                                 throw new Error('Failed to run inference on peer model');
                             }
+
                             const reader = response.body.getReader();
                             const decoder = new TextDecoder();
+
                             while (true) {
                                 const { done, value } = await reader.read();
                                 if (done) break;
@@ -699,6 +936,7 @@ export function useMultiplayerSync({
                                     payload: { requestId: payload.requestId, token: chunkText, done: false } satisfies BorrowInferenceChunkPayload
                                 });
                             }
+
                             sendToRef.current(hostAccountId, {
                                 type: 'borrow_inference_chunk',
                                 payload: { requestId: payload.requestId, done: true } satisfies BorrowInferenceChunkPayload
@@ -738,46 +976,110 @@ export function useMultiplayerSync({
             }
 
             case 'message_edit': {
-                const payload = msg.payload as MessageEditPayload;
+                const payload = msg.payload as ExtendedMessageEditPayload;
                 const currentData = interactionDataRef.current;
                 if (!currentData) break;
 
-                if (isHost && msg.senderAccountId !== currentAccountId) {
+                if (msg.senderAccountId === currentAccountId) break;
+
+                if (isHost) {
                     const currentMultiplayerData = multiplayerDataRef.current;
                     const foundAccount = findAccountConfiguration(currentMultiplayerData?.multiplayerDataAccountConfigurations, msg.senderAccountId);
                     const isSenderAdministrator = foundAccount?.configuration?.isAdministrator;
                     const senderCharacterId = peerCharacterMapRef.current.get(msg.senderAccountId) || foundAccount?.configuration?.protagonistCharacterId;
+
                     let targetMessage: HistoryMessage | undefined;
                     for (const messages of Object.values(currentData.interactionHistories || {})) {
                         const found = messages.find(m => m.id === payload.messageId);
                         if (found) { targetMessage = found; break; }
                     }
+
                     if (!isSenderAdministrator && (!targetMessage || targetMessage.character.id !== senderCharacterId)) {
                         console.warn(`[MP Security] Blocked unauthorized edit from ${msg.senderAccountId} on message ${payload.messageId}`);
                         break;
                     }
                 }
 
+                const shouldEvaluateLocalEditNsfw =
+                    payload.characterNotSafeForWorkAction === undefined &&
+                    notSafeForWorkEngine.getIsEnabled();
+
                 const updatedHistories = { ...currentData.interactionHistories };
                 let found = false;
+                let editedLocId: string | undefined = undefined;
+                let broadcastPayload: ExtendedMessageEditPayload = payload;
+
                 for (const [locId, messages] of Object.entries(updatedHistories)) {
                     const msgIndex = messages.findIndex(m => m.id === payload.messageId);
                     if (msgIndex !== -1) {
                         const updatedMessages = [...messages];
-                        const msg = updatedMessages[msgIndex];
-                        if (msg.messageType === 'chat') {
-                            updatedMessages[msgIndex] = { ...msg, text: payload.newText, lastUpdatedTimestamp: Date.now() } as ChatMessage;
+                        const targetMsg = updatedMessages[msgIndex];
+                        if (targetMsg.messageType === 'chat' || targetMsg.messageType === 'whisper') {
+                            const nextMsg: TextMessage = {
+                                ...targetMsg,
+                                text: payload.newText,
+                                lastUpdatedTimestamp: Date.now(),
+                            };
+
+                            if (payload.characterNotSafeForWorkAction !== undefined) {
+                                if (payload.characterNotSafeForWorkAction) {
+                                    nextMsg.characterNotSafeForWorkAction = payload.characterNotSafeForWorkAction;
+                                } else {
+                                    delete nextMsg.characterNotSafeForWorkAction;
+                                }
+                            } else if (shouldEvaluateLocalEditNsfw) {
+                                const fastAct = notSafeForWorkEngine.analyzeRegexFallback(payload.newText);
+                                if (fastAct) {
+                                    nextMsg.characterNotSafeForWorkAction = fastAct;
+                                } else {
+                                    delete nextMsg.characterNotSafeForWorkAction;
+                                }
+                                broadcastPayload = {
+                                    ...payload,
+                                    characterNotSafeForWorkAction: fastAct,
+                                };
+                            }
+
+                            updatedMessages[msgIndex] = nextMsg;
                             updatedHistories[locId] = updatedMessages;
+                            editedLocId = locId;
                             found = true;
                             break;
                         }
                     }
                 }
+
                 if (found) {
-                    setInteractionData({ ...currentData, interactionHistories: updatedHistories, lastUpdatedTimestamp: Date.now() });
+                    const nextData: InteractionData = {
+                        ...currentData,
+                        interactionHistories: updatedHistories,
+                        lastUpdatedTimestamp: Date.now(),
+                    };
+                    interactionDataRef.current = nextData;
+                    setInteractionData(nextData);
                 }
+
                 if (isHost) {
-                    broadcastRef.current({ type: 'message_edit', payload });
+                    broadcastRef.current({ type: 'message_edit', payload: broadcastPayload });
+                }
+
+                if (found && shouldEvaluateLocalEditNsfw && editedLocId) {
+                    const recentCoLocatedText = getRecentCoLocatedTextBeforeMessage(
+                        currentData,
+                        editedLocId,
+                        payload.messageId,
+                    );
+                    void notSafeForWorkEngine
+                        .analyze(payload.newText, recentCoLocatedText)
+                        .then((detected) => {
+                            applyRefinedNotSafeForWorkActionToMessage(
+                                payload.messageId,
+                                payload.newText,
+                                detected,
+                                'message_edit',
+                            );
+                        })
+                        .catch(() => {});
                 }
                 break;
             }
@@ -792,11 +1094,13 @@ export function useMultiplayerSync({
                     const foundAccount = findAccountConfiguration(currentMultiplayerData?.multiplayerDataAccountConfigurations, msg.senderAccountId);
                     const isSenderAdministrator = foundAccount?.configuration?.isAdministrator;
                     const senderCharacterId = peerCharacterMapRef.current.get(msg.senderAccountId) || foundAccount?.configuration?.protagonistCharacterId;
+
                     let targetMessage: HistoryMessage | undefined;
                     for (const messages of Object.values(currentData.interactionHistories || {})) {
                         const found = messages.find(m => m.id === payload.messageId);
                         if (found) { targetMessage = found; break; }
                     }
+
                     if (!isSenderAdministrator && (!targetMessage || targetMessage.character.id !== senderCharacterId)) {
                         console.warn(`[MP Security] Blocked unauthorized delete from ${msg.senderAccountId} on message ${payload.messageId}`);
                         break;
@@ -805,6 +1109,7 @@ export function useMultiplayerSync({
 
                 const updatedHistories = { ...currentData.interactionHistories };
                 let found = false;
+
                 for (const [locId, messages] of Object.entries(updatedHistories)) {
                     if (messages.some(m => m.id === payload.messageId)) {
                         updatedHistories[locId] = messages.filter(m => m.id !== payload.messageId);
@@ -812,9 +1117,11 @@ export function useMultiplayerSync({
                         break;
                     }
                 }
+
                 if (found) {
                     setInteractionData({ ...currentData, interactionHistories: updatedHistories, lastUpdatedTimestamp: Date.now() });
                 }
+
                 if (isHost) {
                     broadcastRef.current({ type: 'message_delete', payload });
                 }
@@ -906,6 +1213,7 @@ export function useMultiplayerSync({
 
                 if (assignedCharacter) {
                     peerCharacterMapRef.current.set(requestingAccountId, assignedCharacter.id);
+                    characterMapRef.current.set(assignedCharacter.id, assignedCharacter);
                 }
 
                 const updatedMultiplayerData = {
@@ -954,9 +1262,11 @@ export function useMultiplayerSync({
 
                 if (payload.requestedCharacterData && currentData && assignedCharacter) {
                     const characterToSave = assignedCharacter;
+                    if (!hostLibraryCharacterIdsRef.current.has(characterToSave.id)) {
+                        saveRawMultiplayerCharacter(characterToSave).catch((error) => console.error('Failed to save uploaded multiplayer character:', error));
+                    }
                     const isAlreadyParticipantInSession = currentData.participants.some((participant) => participant.id === characterToSave.id);
                     if (!isAlreadyParticipantInSession) {
-                        saveRawMultiplayerCharacter(characterToSave).catch((error) => console.error('Failed to save uploaded multiplayer character:', error));
                         setInteractionData({
                             ...currentData,
                             participants: [...currentData.participants, characterToSave],
@@ -972,7 +1282,15 @@ export function useMultiplayerSync({
                 const payload = msg.payload as JoinResponsePayload;
                 if (payload.accepted) {
                     setJoinCompletedSessionId(joinSessionId ?? null);
+
                     if (payload.initialState) {
+                        for (const p of payload.initialState.participants || []) {
+                            characterMapRef.current.set(p.id, p);
+                        }
+                        if (payload.assignedCharacter) {
+                            characterMapRef.current.set(payload.assignedCharacter.id, payload.assignedCharacter);
+                        }
+
                         const freshData = interactionDataRef.current;
                         const fallbackData: InteractionData = {
                             ...createEmptyInteractionData(),
@@ -980,12 +1298,14 @@ export function useMultiplayerSync({
                             name: 'Multiplayer Session',
                         };
                         const baseData = freshData ?? fallbackData;
+
                         setInteractionData({
                             ...baseData,
                             ...payload.initialState,
                             interactionHistories: {},
                             lastUpdatedTimestamp: Date.now(),
                         });
+
                         if (payload.assignedCharacter) {
                             onJoinAcceptedRef.current?.(payload.assignedCharacter);
                         } else {
@@ -1007,6 +1327,7 @@ export function useMultiplayerSync({
             case 'set_protagonist': {
                 const currentData = interactionDataRef.current;
                 if (!currentData) return;
+
                 const payload = msg.payload as SetProtagonistPayload;
                 const character = payload.character;
                 const senderAccountId = msg.senderAccountId;
@@ -1040,6 +1361,7 @@ export function useMultiplayerSync({
                         }
                         const isCharacterShared = currentMultiplayerData.sharedHosterCharacterIds?.includes(character.id);
                         const requiresApproval = currentMultiplayerData.hosterCharacterIdsRequiresHosterApproval;
+
                         if (!isUserAdministrator && !isCharacterWhitelisted && (!isCharacterShared || requiresApproval)) {
                             console.warn(`[MP Security] Blocked set_protagonist: ${senderAccountId} not allowed to use host characters.`);
                             return;
@@ -1049,6 +1371,12 @@ export function useMultiplayerSync({
                             console.warn(`[MP Security] Blocked set_protagonist: ${senderAccountId} not allowed to use custom characters.`);
                             return;
                         }
+                    }
+
+                    if (!hostLibraryCharacterIdsRef.current.has(character.id)) {
+                        saveRawMultiplayerCharacter(character).catch((error) =>
+                            console.error('Failed to save multiplayer protagonist character:', error)
+                        );
                     }
 
                     peerCharacterMapRef.current.set(senderAccountId, character.id);
@@ -1065,6 +1393,7 @@ export function useMultiplayerSync({
                             },
                             lastUpdatedTimestamp: Date.now(),
                         };
+
                         multiplayerDataRef.current = updatedMultiplayerData;
                         setTimeout(() => {
                             useChatStore.setState({ multiplayerData: updatedMultiplayerData });
@@ -1108,7 +1437,7 @@ export function useMultiplayerSync({
             case 'leave':
                 break;
         }
-    }, [currentAccountId, isHost, joinSessionId, setInteractionData]);
+    }, [applyRefinedNotSafeForWorkActionToMessage, currentAccountId, isHost, joinSessionId, setInteractionData]);
 
     const handlePeerConnected = useCallback((accountId: string) => {
         if (isHost) {
@@ -1122,6 +1451,7 @@ export function useMultiplayerSync({
         if (characterId) {
             peerCharacterMapRef.current.delete(accountId);
             peerJoinTimesRef.current.delete(accountId);
+
             const currentData = interactionDataRef.current;
             if (currentData) {
                 let hasSpoken = false;
@@ -1131,9 +1461,11 @@ export function useMultiplayerSync({
                         break;
                     }
                 }
+
                 if (!hasSpoken) {
                     const updatedParticipants = currentData.participants.filter((participant) => participant.id !== characterId);
                     const updatedProtagonistIds = (currentData.protagonistIds || []).filter((id) => id !== characterId);
+
                     setInteractionData({
                         ...currentData,
                         participants: updatedParticipants,
@@ -1221,6 +1553,7 @@ export function useMultiplayerSync({
                 eligiblePeers.push(accountId);
             }
         }
+
         if (eligiblePeers.length === 0) return null;
 
         const selectedPeer = sharedModelTracker.selectNextUser(eligiblePeers);
@@ -1253,6 +1586,7 @@ export function useMultiplayerSync({
     ): Promise<void> => {
         return new Promise((resolve, reject) => {
             const requestId = `inf-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
             activeInferenceStreamsRef.current.set(requestId, { onToken, resolve, reject });
 
             signal?.addEventListener('abort', () => {
@@ -1281,7 +1615,9 @@ export function useMultiplayerSync({
 
                 if (pendingJoinRequest.requestedCharacterData) {
                     assignedCharacter = pendingJoinRequest.requestedCharacterData;
-                    saveRawMultiplayerCharacter(assignedCharacter).catch((error) => console.error('Failed to save uploaded multiplayer character:', error));
+                    if (!hostLibraryCharacterIdsRef.current.has(assignedCharacter.id)) {
+                        saveRawMultiplayerCharacter(assignedCharacter).catch((error) => console.error('Failed to save uploaded multiplayer character:', error));
+                    }
                 } else if (pendingJoinRequest.requestedCharacterId && currentData) {
                     assignedCharacter = currentData.participants.find((participant) => participant.id === pendingJoinRequest.requestedCharacterId) || null;
                 }
@@ -1289,6 +1625,7 @@ export function useMultiplayerSync({
                 if (assignedCharacter) {
                     peerCharacterMapRef.current.set(accountId, assignedCharacter.id);
                     peerCharacterMapRef.current.set(accountId.replace(/[^A-Za-z0-9]/g, ''), assignedCharacter.id);
+                    characterMapRef.current.set(assignedCharacter.id, assignedCharacter);
                 }
 
                 const foundAccount = findAccountConfiguration(multiplayerData.multiplayerDataAccountConfigurations, accountId);
@@ -1306,6 +1643,7 @@ export function useMultiplayerSync({
                 };
 
                 const matchedConfigurationKey = foundAccount?.key || accountId;
+
                 const updatedMultiplayerData: MultiplayerData = {
                     ...multiplayerData,
                     multiplayerDataAccountConfigurations: {
@@ -1320,7 +1658,6 @@ export function useMultiplayerSync({
                     pendingAccountIds: multiplayerData.pendingAccountIds.filter((id) => id !== accountId && id !== matchedConfigurationKey),
                     lastUpdatedTimestamp: Date.now(),
                 };
-
                 multiplayerDataRef.current = updatedMultiplayerData;
                 useChatStore.setState({ multiplayerData: updatedMultiplayerData });
                 onSaveMultiplayerDataRef.current?.(updatedMultiplayerData);
@@ -1358,7 +1695,6 @@ export function useMultiplayerSync({
                     const characterToSave = assignedCharacter;
                     const isAlreadyParticipantInSession = currentData.participants.some((participant) => participant.id === characterToSave.id);
                     if (!isAlreadyParticipantInSession) {
-                        saveRawMultiplayerCharacter(characterToSave).catch((error) => console.error('Failed to save uploaded multiplayer character:', error));
                         setInteractionData({
                             ...currentData,
                             participants: [...currentData.participants, characterToSave],
@@ -1389,7 +1725,6 @@ export function useMultiplayerSync({
                 type: 'join_response',
                 payload: { accepted: false, reason: 'Request rejected by host' } satisfies JoinResponsePayload,
             });
-
             return previousRequests.filter((request) => request.accountId !== accountId);
         });
     }, [multiplayerData]);
@@ -1403,33 +1738,92 @@ export function useMultiplayerSync({
     }, [broadcast]);
 
     const broadcastMessageEdit = useCallback((messageId: string, newText: string) => {
-        broadcast({
-            type: 'message_edit',
-            payload: { messageId, newText } satisfies MessageEditPayload,
-        });
+        const currentData = useChatStore.getState().interactionData ?? interactionDataRef.current;
+        const isNsfwActive = notSafeForWorkEngine.getIsEnabled();
+        let editedAction: string | null | undefined = undefined;
+        let targetLocId: string | undefined = undefined;
 
-        const currentData = interactionDataRef.current;
         if (currentData) {
             const updatedHistories = { ...currentData.interactionHistories };
             let found = false;
+
             for (const [locId, messages] of Object.entries(updatedHistories)) {
                 const msgIndex = messages.findIndex(m => m.id === messageId);
                 if (msgIndex !== -1) {
                     const updatedMessages = [...messages];
                     const msg = updatedMessages[msgIndex];
-                    if (msg.messageType === 'chat') {
-                        updatedMessages[msgIndex] = { ...msg, text: newText, lastUpdatedTimestamp: Date.now() } as ChatMessage;
+                    if (msg.messageType === 'chat' || msg.messageType === 'whisper') {
+                        targetLocId = locId;
+
+                        if (isNsfwActive) {
+                            editedAction = msg.text === newText
+                                ? (msg.characterNotSafeForWorkAction ?? null)
+                                : notSafeForWorkEngine.analyzeRegexFallback(newText);
+                        }
+
+                        const nextMsg: TextMessage = {
+                            ...msg,
+                            text: newText,
+                            lastUpdatedTimestamp: Date.now(),
+                        };
+                        if (editedAction !== undefined) {
+                            if (editedAction) {
+                                nextMsg.characterNotSafeForWorkAction = editedAction;
+                            } else {
+                                delete nextMsg.characterNotSafeForWorkAction;
+                            }
+                        }
+
+                        updatedMessages[msgIndex] = nextMsg;
                         updatedHistories[locId] = updatedMessages;
                         found = true;
                         break;
                     }
                 }
             }
+
             if (found) {
-                setInteractionData({ ...currentData, interactionHistories: updatedHistories, lastUpdatedTimestamp: Date.now() });
+                const nextData: InteractionData = {
+                    ...currentData,
+                    interactionHistories: updatedHistories,
+                    lastUpdatedTimestamp: Date.now(),
+                };
+                interactionDataRef.current = nextData;
+                setInteractionData(nextData);
             }
         }
-    }, [broadcast, setInteractionData]);
+
+        const editPayload: ExtendedMessageEditPayload = {
+            messageId,
+            newText,
+            ...(editedAction !== undefined ? { characterNotSafeForWorkAction: editedAction } : {}),
+        };
+
+        broadcast({
+            type: 'message_edit',
+            payload: editPayload,
+        });
+
+        if (isNsfwActive && currentData && targetLocId) {
+            const recentCoLocatedText = getRecentCoLocatedTextBeforeMessage(currentData, targetLocId, messageId);
+            void notSafeForWorkEngine
+                .analyze(newText, recentCoLocatedText)
+                .then((detected) => {
+                    if (detected !== editedAction) {
+                        applyRefinedNotSafeForWorkActionToMessage(messageId, newText, detected);
+                        broadcast({
+                            type: 'message_edit',
+                            payload: {
+                                messageId,
+                                newText,
+                                characterNotSafeForWorkAction: detected,
+                            } satisfies ExtendedMessageEditPayload,
+                        });
+                    }
+                })
+                .catch(() => {});
+        }
+    }, [applyRefinedNotSafeForWorkActionToMessage, broadcast, setInteractionData]);
 
     const broadcastMessageDelete = useCallback((messageId: string) => {
         broadcast({
@@ -1441,6 +1835,7 @@ export function useMultiplayerSync({
         if (currentData) {
             const updatedHistories = { ...currentData.interactionHistories };
             let found = false;
+
             for (const [locId, messages] of Object.entries(updatedHistories)) {
                 if (messages.some(m => m.id === messageId)) {
                     updatedHistories[locId] = messages.filter(m => m.id !== payloadMessageIdFix(messageId));
@@ -1448,6 +1843,7 @@ export function useMultiplayerSync({
                     break;
                 }
             }
+
             if (found) {
                 setInteractionData({ ...currentData, interactionHistories: updatedHistories, lastUpdatedTimestamp: Date.now() });
             }
@@ -1462,6 +1858,7 @@ export function useMultiplayerSync({
         if (isHost) {
             let oldestPeerId: string | null = null;
             let oldestTime = Number.POSITIVE_INFINITY;
+
             peerJoinTimesRef.current.forEach((time, id) => {
                 if (time < oldestTime) {
                     oldestTime = time;
