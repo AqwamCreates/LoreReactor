@@ -69,6 +69,7 @@ import {
     getLiveChatStaminaRatio,
     countParagraphs,
     STEVENS_SOUND_PRESSURE_EXPONENT,
+    HELDNER_VOICELESS_STOP_SILENCE_MS,
     JEFFERSON_CONVERSATIONAL_LAPSE_MS,
     computeRealismEventSensoryPoints,
     stepOrnsteinUhlenbeckSensoryScore,
@@ -244,6 +245,9 @@ class ChatSessionCoordinator {
     private pendingSkipText: string | null = null;
     private activeMessageId: string | null = null;
     private activeTurnStartedAt = 0;
+    private perceptualFloorReadyAt = 0;
+    private activeSceneMediaUntil = 0;
+    private sceneMediaTimer: ReturnType<typeof setTimeout> | null = null;
     private lastFaceMotionCheckAt = 0;
     private lastAudioEventCheckAt = 0;
     private lastVisualShutterCheckAt = 0;
@@ -287,6 +291,8 @@ class ChatSessionCoordinator {
             },
             onConfirmedSpeechStart: () => this.handleConfirmedSpeechStart(),
             onSpeechRecordingStart: () => {
+                this.clearSceneMediaTimer();
+                this.syncPerceptionSuppression(true);
                 if (this.isGenerating || this.backgroundVoiceTracker) {
                     this.handleVoiceInterruption();
                 }
@@ -333,21 +339,98 @@ class ChatSessionCoordinator {
         return stt.getIsRecording() || stt.getIsTranscribing();
     }
 
+    private clearSceneMediaTimer(): void {
+        this.activeSceneMediaUntil = 0;
+        if (this.sceneMediaTimer !== null) {
+            clearTimeout(this.sceneMediaTimer);
+            this.sceneMediaTimer = null;
+        }
+    }
+
+    private scheduleSceneMediaCompletion(durationMs: number, expectedSessionId: string): void {
+        this.clearSceneMediaTimer();
+        if (!(durationMs > 0)) return;
+
+        const now = Date.now();
+        this.activeSceneMediaUntil = now + durationMs;
+        this.syncPerceptionSuppression(true);
+
+        this.sceneMediaTimer = setTimeout(() => {
+            this.sceneMediaTimer = null;
+            this.activeSceneMediaUntil = 0;
+            this.syncPerceptionSuppression();
+            if (this.isSessionActive(expectedSessionId) && !this.isPerceptualOutputActive()) {
+                this.resetAutonomousPacing();
+            }
+        }, durationMs);
+    }
+
     /**
-     * True whenever ANY AI output or user speech capture is still perceptually in flight:
+     * True whenever ANY AI output, scene video playback, or user speech capture is perceptually in flight:
      * - LLM turn generation (`this.isGenerating`)
      * - User speech recording or transcription (`this.isUserSpeechBusy()`)
      * - Foreground, `'continue'` background, or Scene-deferred WebAudio TTS playback (`isNarrating`)
      * - Active image/video scene synthesis (`sceneEngine.getIsGeneratingScene()`)
+     * - Active generated scene video playback (`now < this.activeSceneMediaUntil`)
      */
-    private isPerceptualOutputActive(): boolean {
+    private isPerceptualOutputActive(now = Date.now()): boolean {
         return (
             this.isGenerating ||
             this.isUserSpeechBusy() ||
             Boolean(this.backgroundVoiceTracker) ||
             useGenerationStore.getState().isNarrating ||
-            sceneEngine.getIsGeneratingScene()
+            sceneEngine.getIsGeneratingScene() ||
+            now < this.activeSceneMediaUntil
         );
+    }
+
+    private isPerceptionTriggerBlocked(now = Date.now()): boolean {
+        return this.isPerceptualOutputActive(now) || now < this.perceptualFloorReadyAt;
+    }
+
+    private syncPerceptionSuppression(forceSuppressed?: boolean): void {
+        const suppressed = forceSuppressed ?? this.isPerceptualOutputActive();
+        visualPerceptionEngine.setTriggerSuppressed(suppressed);
+        audioPerceptionEngine.setTriggerSuppressed(suppressed);
+        screenPerceptionEngine.setTriggerSuppressed(suppressed);
+    }
+
+    /**
+     * Synchronizes perceptual floor hold-off and clean baseline re-seeding across
+     * VisualPerceptionEngine, AudioPerceptionEngine, ScreenPerceptionEngine, and coordinator cooldowns.
+     */
+    private anchorPerceptualFloorState(
+        holdOffMs: number,
+        options?: { forceReset?: boolean; hadAudioOutput?: boolean },
+    ): void {
+        if (options?.forceReset) {
+            this.perceptualFloorReadyAt = 0;
+            this.lastFaceMotionCheckAt = 0;
+            this.lastAudioEventCheckAt = 0;
+            this.lastVisualShutterCheckAt = 0;
+            this.lastScreenDeltaCheckAt = 0;
+            this.lastScreenShutterCheckAt = 0;
+            visualPerceptionEngine.anchorPerceptualFloor(0);
+            audioPerceptionEngine.anchorPerceptualFloor(0);
+            screenPerceptionEngine.anchorPerceptualFloor(0);
+            return;
+        }
+
+        const now = Date.now();
+        const extra = Number.isFinite(holdOffMs) && holdOffMs > 0 ? holdOffMs : 0;
+        const audioExtra = options?.hadAudioOutput
+            ? (extra > HELDNER_VOICELESS_STOP_SILENCE_MS ? extra : HELDNER_VOICELESS_STOP_SILENCE_MS)
+            : extra;
+        const effectiveExtra = audioExtra > extra ? audioExtra : extra;
+        const readyAt = now + effectiveExtra;
+
+        if (readyAt > this.perceptualFloorReadyAt) {
+            this.perceptualFloorReadyAt = readyAt;
+        }
+
+        visualPerceptionEngine.anchorPerceptualFloor(extra);
+        audioPerceptionEngine.anchorPerceptualFloor(audioExtra);
+        screenPerceptionEngine.anchorPerceptualFloor(extra);
     }
 
     private abortAuxiliaryModelEngines(): void {
@@ -446,7 +529,7 @@ class ChatSessionCoordinator {
     /**
      * Invoked by SpeechToTextModelEngine the exact moment a barge-in utterance finishes transcribing
      * or is discarded. If `sentMessage === false` (e.g. throat-clear, sigh, empty transcription),
-     * we now anchor the interrupted AI character's next response time at `Date.now()`.
+     * anchors the perceptual floor and the interrupted AI character's next check-up time at `Date.now()`.
      */
     private handleBargeInUtteranceSettled(sentMessage: boolean): void {
         const interrupted = this.pendingInterruptedCheckUp;
@@ -454,9 +537,16 @@ class ChatSessionCoordinator {
 
         if (sentMessage) return;
 
+        this.anchorPerceptualFloorState(HELDNER_VOICELESS_STOP_SILENCE_MS, {
+            hadAudioOutput: true,
+        });
+        this.syncPerceptionSuppression();
+
         const latestData = useChatStore.getState().interactionData;
         if (!interrupted || !latestData || latestData.id !== interrupted.sessionId) {
-            this.resetAutonomousPacing();
+            if (!this.isPerceptualOutputActive()) {
+                this.resetAutonomousPacing();
+            }
             return;
         }
 
@@ -466,6 +556,7 @@ class ChatSessionCoordinator {
             interrupted.messageId,
             settledAt,
         );
+
         if (stampedData !== latestData) {
             useChatStore.setState({ interactionData: stampedData });
             saveRawInteractionData(stampedData).catch(console.warn);
@@ -509,6 +600,7 @@ class ChatSessionCoordinator {
 
         if (!hasAudioStartedPlaying) {
             this.setStreamingSuspensionActive(false);
+            this.syncPerceptionSuppression(true);
             this.captureInterruptedTurnContext(data, '', false);
             this.stopGeneration(true, '');
             return true;
@@ -957,6 +1049,8 @@ class ChatSessionCoordinator {
         }
 
         this.setStreamingSuspensionActive(false);
+        this.clearSceneMediaTimer();
+        this.syncPerceptionSuppression(true);
         this.captureInterruptedTurnContext(state.interactionData, truncatedSpokenText, hadSpokenAudio);
 
         if (!this.isGenerating && this.backgroundVoiceTracker && state.interactionData) {
@@ -975,6 +1069,7 @@ class ChatSessionCoordinator {
                 useChatStore.setState({ interactionData: updated });
                 saveRawInteractionData(updated).catch(console.warn);
             }
+            this.syncPerceptionSuppression();
             return;
         }
 
@@ -985,7 +1080,7 @@ class ChatSessionCoordinator {
     /**
      * Acquires the turn generation lock.
      * When isRealTime is true (autonomous or perception tick), refuses to acquire the lock
-     * while any perceptual output (TTS narration, scene synthesis, or user speech/transcription) is active.
+     * while any perceptual output or post-delivery comprehension hold-off is active.
      */
     private acquireLock(isRealTime = false): boolean {
         if (this.isGenerating) return false;
@@ -999,9 +1094,7 @@ class ChatSessionCoordinator {
         this.pendingSkipText = null;
         this.abortController = new AbortController();
 
-        visualPerceptionEngine.setPaused(true);
-        audioPerceptionEngine.setPaused(true);
-        screenPerceptionEngine.setPaused(true);
+        this.syncPerceptionSuppression(true);
 
         useGenerationStore.setState({
             isTurnActive: !isRealTime,
@@ -1015,6 +1108,8 @@ class ChatSessionCoordinator {
     }
 
     public prepareForSessionSwitch(): void {
+        this.clearSceneMediaTimer();
+        this.perceptualFloorReadyAt = 0;
         this.pendingInterruptedCheckUp = null;
         this.backgroundVoiceMeta = null;
         this.deps?.cancelPendingToolPermission?.();
@@ -1028,12 +1123,14 @@ class ChatSessionCoordinator {
         screenPerceptionEngine.clearBufferedFrames();
         visualPerceptionEngine.resetBaseline();
         audioPerceptionEngine.resetAccumulatedAudio();
+        this.syncPerceptionSuppression(false);
     }
 
     private preemptRealTimeLockIfNeeded(): void {
         if (!this.isGenerating || !this.isRealTimeTurn) return;
 
         this.wasStopped = true;
+        this.clearSceneMediaTimer();
         this.backgroundVoiceMeta = null;
         this.deps?.cancelPendingToolPermission?.();
         this.characterSoul.abortCurrentTurn();
@@ -1124,21 +1221,7 @@ class ChatSessionCoordinator {
             currentCharacterNotSafeForWorkAction: null,
         });
 
-        const genState = useGenerationStore.getState();
-        const modals = useEntitiesStore.getState().modals;
-        const stillBusy = Boolean(
-            genState.isNarrating ||
-            sceneEngine.getIsGeneratingScene() ||
-            modals?.interactionDataList?.isOpen ||
-            modals?.alternateTimelines?.isOpen ||
-            modals?.superSearch?.isOpen
-        );
-
-        if (!stillBusy) {
-            visualPerceptionEngine.setPaused(false);
-            audioPerceptionEngine.setPaused(false);
-            screenPerceptionEngine.setPaused(false);
-        }
+        this.syncPerceptionSuppression();
     }
 
     private releaseLockIfCurrent(epoch: number): void {
@@ -1287,6 +1370,7 @@ class ChatSessionCoordinator {
         this.lastCheckUpDelayMs = {};
         this.nextAllowedAutonomousCheckUpAt = {};
         this.lastRealTimeSequenceEndAt = 0;
+        this.perceptualFloorReadyAt = 0;
     }
 
     private getEffectiveThreshold(charKey: string, now: number): number {
@@ -1731,17 +1815,19 @@ class ChatSessionCoordinator {
         // Deduct wall-clock time already spent querying the Decision Model after delivery ended
         const remainingDelayMs = sampledDelayMs > dmElapsedMs ? sampledDelayMs - dmElapsedMs : 0;
         const anchorNow = Date.now();
+        const sensoryClockStart =
+            this.perceptualFloorReadyAt > anchorNow ? this.perceptualFloorReadyAt : anchorNow;
 
         this.triggerScoreThresholds[charKey] = 1.0 + newThresholdExcess;
         this.sensoryScores[charKey] = 0;
-        this.lastSensoryUpdateAt[charKey] = anchorNow;
+        this.lastSensoryUpdateAt[charKey] = sensoryClockStart;
 
         this.lastResponseEndAt[charKey] = turnEndedAt;
         this.lastCheckUpDelayMs[charKey] = sampledDelayMs;
         this.nextAllowedAutonomousCheckUpAt[charKey] = turnEndedAt + sampledDelayMs;
         this.lastRealTimeSequenceEndAt =
             anchorNow + remainingDelayMs > this.lastRealTimeSequenceEndAt
-                ? anchorNow
+                ? sensoryClockStart
                 : this.lastRealTimeSequenceEndAt;
     }
 
@@ -1810,9 +1896,11 @@ class ChatSessionCoordinator {
 
         if (!hasLocations) {
             const prevRealTimeEnd = this.lastRealTimeSequenceEndAt;
+            const prevFloorReadyAt = this.perceptualFloorReadyAt;
             this.clearSessionPerceptionState();
             if (!clearCooldown) {
                 this.lastRealTimeSequenceEndAt = prevRealTimeEnd;
+                this.perceptualFloorReadyAt = prevFloorReadyAt;
             }
             return;
         }
@@ -1843,6 +1931,8 @@ class ChatSessionCoordinator {
     }
 
     public onProtagonistMessageSent(protagonist: Character, data: InteractionData): void {
+        this.clearSceneMediaTimer();
+        this.anchorPerceptualFloorState(0, { forceReset: true });
         this.resetCoLocatedCheckUpState(protagonist, data, true);
     }
 
@@ -1910,10 +2000,10 @@ class ChatSessionCoordinator {
         currentData: InteractionData,
         modality: 'visual' | 'audio'
     ): { character: Character; timelineId: number | undefined; sensitivity: number } | null {
-        if (this.isPerceptualOutputActive()) return null;
+        const now = Date.now();
+        if (this.isPerceptionTriggerBlocked(now)) return null;
 
         this.syncSession(currentData.id);
-        const now = Date.now();
         const baseFloorMs = resolveRealTimeIntervalMs(currentData.profile?.realTimeInteractionIntervalMs);
         if (now - this.lastRealTimeSequenceEndAt < baseFloorMs) {
             return null;
@@ -2002,6 +2092,7 @@ class ChatSessionCoordinator {
                             this.activeSpeaker = tracker ? speaker : null;
                             this.activeSpeakerTimelineId = tracker ? timelineId : undefined;
                             this.activeMessageId = tracker ? messageId : null;
+                            this.syncPerceptionSuppression(Boolean(tracker) || this.isGenerating);
                         },
                         onToast: this.deps.addToast,
                     },
@@ -2027,6 +2118,32 @@ class ChatSessionCoordinator {
                     this.activeSpeakerTimelineId = undefined;
                     this.activeMessageId = null;
                 }
+            }
+        }
+
+        if (!isSuperseded()) {
+            if (sceneVideoDurationMs > 0) {
+                this.scheduleSceneMediaCompletion(sceneVideoDurationMs, expectedSessionId);
+                this.anchorPerceptualFloorState(
+                    sceneVideoDurationMs + HELDNER_VOICELESS_STOP_SILENCE_MS,
+                    { hadAudioOutput: true },
+                );
+            } else if (scenePlayedTts) {
+                this.anchorPerceptualFloorState(HELDNER_VOICELESS_STOP_SILENCE_MS, {
+                    hadAudioOutput: true,
+                });
+            } else if (deferredCheckUps.length > 0) {
+                const totalSilentReadingMs = deferredCheckUps.reduce((sum, item) => {
+                    const clean = sanitizeToolSyntax(
+                        sanitizeThinkingSyntax(item.responseText),
+                        undefined,
+                        true,
+                    ).trim();
+                    return sum + computeSilentReadingDurationMs(clean);
+                }, 0);
+                this.anchorPerceptualFloorState(totalSilentReadingMs, {
+                    hadAudioOutput: false,
+                });
             }
         }
 
@@ -2229,7 +2346,13 @@ class ChatSessionCoordinator {
             const applied = await this.applyAllPendingToolActions(updatedData, signal, expectedEpoch);
             updatedData = applied.updatedData;
 
-            if (!signal.aborted && this.currentLockEpoch === expectedEpoch && !this.wasStopped && turnRes.producedResponse) {
+            if (
+                !signal.aborted &&
+                this.currentLockEpoch === expectedEpoch &&
+                !this.wasStopped &&
+                turnRes.producedResponse &&
+                (turnRes.deferredSceneCheckUp !== null || (sceneEngine.getIsEnabled() && hasAnySceneGenerationCapability()))
+            ) {
                 updatedData = await this.runPostSequenceSceneAndCheckUps(
                     updatedData,
                     turnRes.deferredSceneCheckUp ? [turnRes.deferredSceneCheckUp] : [],
@@ -2242,7 +2365,9 @@ class ChatSessionCoordinator {
             audioPerceptionEngine.resetAccumulatedAudio();
             screenPerceptionEngine.resetAccumulatedScreen();
 
-            this.lastRealTimeSequenceEndAt = Date.now();
+            const endNow = Date.now();
+            this.lastRealTimeSequenceEndAt =
+                this.perceptualFloorReadyAt > endNow ? this.perceptualFloorReadyAt : endNow;
 
             return {
                 interactionData: updatedData,
@@ -2922,6 +3047,7 @@ class ChatSessionCoordinator {
                         this.backgroundVoiceMeta = bgRecord;
                         this.voiceTracker = null;
                         handedOffVoiceTrackerToContinue = true;
+                        this.syncPerceptionSuppression(true);
 
                         void trackerToFlush
                             .flushAndStop()
@@ -2941,6 +3067,12 @@ class ChatSessionCoordinator {
                                     !this.isUserSpeechBusy()
                                 ) {
                                     const bgEndedAt = Date.now();
+                                    this.anchorPerceptualFloorState(
+                                        HELDNER_VOICELESS_STOP_SILENCE_MS,
+                                        { hadAudioOutput: true },
+                                    );
+                                    this.syncPerceptionSuppression();
+
                                     const latestStoreData = useChatStore.getState().interactionData;
                                     if (latestStoreData && latestStoreData.id === completedMeta.sessionId) {
                                         const stamped = this.stampMessageCompletionTimestamp(
@@ -2970,6 +3102,8 @@ class ChatSessionCoordinator {
                                             }
                                         });
                                     }
+                                } else {
+                                    this.syncPerceptionSuppression();
                                 }
                             });
                     }
@@ -3038,6 +3172,19 @@ class ChatSessionCoordinator {
                     };
                 } else if (!handedOffVoiceTrackerToContinue) {
                     const deliveredAt = Date.now();
+                    const cleanObservable = sanitizeToolSyntax(
+                        sanitizeThinkingSyntax(currentExistingText),
+                        undefined,
+                        true,
+                    ).trim();
+                    const holdOffMs = turnWasVoiced
+                        ? HELDNER_VOICELESS_STOP_SILENCE_MS
+                        : computeSilentReadingDurationMs(cleanObservable);
+
+                    this.anchorPerceptualFloorState(holdOffMs, {
+                        hadAudioOutput: turnWasVoiced,
+                    });
+
                     activeData = this.stampMessageCompletionTimestamp(
                         activeData,
                         resumingMessageId,
@@ -3231,7 +3378,9 @@ class ChatSessionCoordinator {
         }
 
         if (!isSuperseded()) {
-            this.lastRealTimeSequenceEndAt = Date.now();
+            const endNow = Date.now();
+            this.lastRealTimeSequenceEndAt =
+                this.perceptualFloorReadyAt > endNow ? this.perceptualFloorReadyAt : endNow;
         }
 
         return currentData;
@@ -3334,6 +3483,11 @@ class ChatSessionCoordinator {
                     useChatStore.setState({ interactionData: updatedData });
                 }
                 await new Promise(r => setTimeout(r, 20));
+            }
+            if (!isSuperseded() && finalText.trim()) {
+                this.anchorPerceptualFloorState(computeSilentReadingDurationMs(finalText), {
+                    hadAudioOutput: false,
+                });
             }
         } finally {
             if (expectedEpoch === undefined || this.currentLockEpoch === expectedEpoch) {
@@ -3766,7 +3920,8 @@ class ChatSessionCoordinator {
             );
 
             if (
-                resumeRes.deferredSceneCheckUp &&
+                resumeRes.producedResponse &&
+                (resumeRes.deferredSceneCheckUp !== null || (sceneEngine.getIsEnabled() && hasAnySceneGenerationCapability())) &&
                 this.currentLockEpoch === lockEpoch &&
                 !this.wasStopped &&
                 this.isSessionActive(freshData.id) &&
@@ -3774,7 +3929,7 @@ class ChatSessionCoordinator {
             ) {
                 await this.runPostSequenceSceneAndCheckUps(
                     resumeRes.data,
-                    [resumeRes.deferredSceneCheckUp],
+                    resumeRes.deferredSceneCheckUp ? [resumeRes.deferredSceneCheckUp] : [],
                     this.abortController.signal,
                     lockEpoch,
                 );
@@ -3808,6 +3963,8 @@ class ChatSessionCoordinator {
 
         try {
             const turnSignal = this.abortController!.signal;
+            this.clearSceneMediaTimer();
+            this.anchorPerceptualFloorState(0, { forceReset: true });
             this.syncSession(freshData.id);
             this.clearSessionPerceptionState();
 
@@ -3989,6 +4146,7 @@ class ChatSessionCoordinator {
         this.wasStopped = true;
         this.isSkippingThinking = false;
         this.pendingSkipText = null;
+        this.clearSceneMediaTimer();
         this.backgroundVoiceMeta = null;
         this.deps?.cancelPendingToolPermission?.();
         this.characterSoul.abortCurrentTurn();
@@ -4095,6 +4253,15 @@ class ChatSessionCoordinator {
 
         if (!skipAutonomousRestart) {
             this.pendingInterruptedCheckUp = null;
+            this.anchorPerceptualFloorState(
+                hadActiveVoice ? HELDNER_VOICELESS_STOP_SILENCE_MS : 0,
+                {
+                    forceReset: !hadActiveVoice,
+                    hadAudioOutput: hadActiveVoice,
+                },
+            );
+            this.syncPerceptionSuppression();
+
             if (stoppedSpeaker && latestUpdatedData) {
                 const sessionIdAtStop = latestUpdatedData.id;
                 void this.recordCheckUpState({
@@ -4162,7 +4329,8 @@ class ChatSessionCoordinator {
 
     public handleFacePresenceChange(isDetected: boolean): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
-        if (this.isPerceptualOutputActive()) return;
+        const now = Date.now();
+        if (this.isPerceptionTriggerBlocked(now)) return;
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
@@ -4180,7 +4348,6 @@ class ChatSessionCoordinator {
         const sampled = this.sampleRealTimeObserver(currentData, 'visual');
         if (!sampled) return;
 
-        const now = Date.now();
         const gaze = visualPerceptionEngine.getGazeState();
         const isFreshGaze = gaze.updatedAt > 0 && (now - gaze.updatedAt <= 5000);
         const hasScreenshotPerception = Boolean(currentData.profile.enableScreenPerception);
@@ -4238,7 +4405,8 @@ class ChatSessionCoordinator {
 
     public handleFaceMotion(accumulatedMotion: number): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
-        if (this.isPerceptualOutputActive()) return;
+        const now = Date.now();
+        if (this.isPerceptionTriggerBlocked(now)) return;
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
@@ -4253,7 +4421,6 @@ class ChatSessionCoordinator {
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
-        const now = Date.now();
         const minCooldown = resolveRealTimeIntervalMs(currentData.profile.realTimeInteractionIntervalMs);
         if (now - this.lastFaceMotionCheckAt < minCooldown) return;
         this.lastFaceMotionCheckAt = now;
@@ -4317,7 +4484,8 @@ class ChatSessionCoordinator {
 
     public handleVisualShutter(shutterType: VisualShutterType): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
-        if (this.isPerceptualOutputActive()) return;
+        const now = Date.now();
+        if (this.isPerceptionTriggerBlocked(now)) return;
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
@@ -4332,7 +4500,6 @@ class ChatSessionCoordinator {
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
-        const now = Date.now();
         const minCooldown = resolveRealTimeIntervalMs(currentData.profile.realTimeInteractionIntervalMs);
         if (now - this.lastVisualShutterCheckAt < minCooldown) return;
         this.lastVisualShutterCheckAt = now;
@@ -4399,7 +4566,8 @@ class ChatSessionCoordinator {
 
     public handleAudioSpike(detectedEvent: string, eventConfidence = 1.0): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
-        if (this.isPerceptualOutputActive()) return;
+        const now = Date.now();
+        if (this.isPerceptionTriggerBlocked(now)) return;
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
@@ -4414,7 +4582,6 @@ class ChatSessionCoordinator {
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
-        const now = Date.now();
         const minCooldown = resolveRealTimeIntervalMs(currentData.profile.realTimeInteractionIntervalMs);
         if (now - this.lastAudioEventCheckAt < minCooldown) return;
         this.lastAudioEventCheckAt = now;
@@ -4489,7 +4656,8 @@ class ChatSessionCoordinator {
         isSaccadicPanning?: boolean,
     ): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
-        if (this.isPerceptualOutputActive()) return;
+        const now = Date.now();
+        if (this.isPerceptionTriggerBlocked(now)) return;
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
@@ -4504,7 +4672,6 @@ class ChatSessionCoordinator {
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
-        const now = Date.now();
         const minCooldown = resolveRealTimeIntervalMs(currentData.profile.realTimeInteractionIntervalMs);
         if (now - this.lastScreenDeltaCheckAt < minCooldown) return;
         this.lastScreenDeltaCheckAt = now;
@@ -4568,7 +4735,8 @@ class ChatSessionCoordinator {
 
     public handleScreenShutter(shutterType: ScreenShutterType, delta = 1.0): void {
         if (!this.deps || this.deps.isMultiplayerClient) return;
-        if (this.isPerceptualOutputActive()) return;
+        const now = Date.now();
+        if (this.isPerceptionTriggerBlocked(now)) return;
 
         const state = useChatStore.getState();
         const currentData = state.interactionData;
@@ -4583,7 +4751,6 @@ class ChatSessionCoordinator {
         const hasActiveModel = Boolean(state.selectedLanguageModel || state.activeLanguageModelStrategy);
         if (!hasActiveModel) return;
 
-        const now = Date.now();
         const minCooldown = resolveRealTimeIntervalMs(currentData.profile.realTimeInteractionIntervalMs);
         if (now - this.lastScreenShutterCheckAt < minCooldown) return;
         this.lastScreenShutterCheckAt = now;

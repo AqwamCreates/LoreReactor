@@ -23,6 +23,7 @@ import { getDecisionModelStrategyEngine } from '../services/DecisionModelStrateg
 import { visualPerceptionEngine } from '../services/VisualPerceptionEngine';
 import { audioPerceptionEngine } from '../services/AudioPerceptionEngine';
 import { screenPerceptionEngine } from '../services/ScreenPerceptionEngine';
+import { sceneEngine } from '../services/SceneEngine';
 import { frontCameraEngine } from '../services/FrontCameraEngine';
 import { loadRawModelUsageData } from '../storages/serverStorage';
 import { getGlobalMessageHistory } from '../utilities/timelineLogic';
@@ -247,7 +248,6 @@ export function useChatSession(options: UseChatSessionOptions) {
     const activeChatId = interactionData?.id;
     const autonomousMode = Boolean(interactionData?.profile?.autonomousMode);
 
-    // Cancel any pending tool permission prompt if the active chat session changes or unmounts
     useEffect(() => {
         return () => {
             cancelPendingToolPermission();
@@ -483,7 +483,7 @@ export function useChatSession(options: UseChatSessionOptions) {
     const selectedTextToSpeechModelStrategyId = useChatStore(s => (s as any).selectedTextToSpeechModelStrategyId ?? null);
     const selectedSpeechToTextModelStrategyId = useChatStore(s => (s as any).selectedSpeechToTextModelStrategyId ?? null);
     const selectedImageGenerationModelStrategyId = useChatStore(s => s.selectedImageGenerationModelStrategyId);
-    const selectedVideoGenerationModelStrategyId = useChatStore(s => s.selectedVideoGenerationModelStrategyId);
+    const selectedVideoGenerationModelStrategyId = useChatStore(s => (s as any).selectedVideoGenerationModelStrategyId);
     const selectedDecisionModelStrategyId = useChatStore(s => s.selectedDecisionModelStrategyId);
 
     // Text to Speech Model Context & Running State Syncing
@@ -540,6 +540,25 @@ export function useChatSession(options: UseChatSessionOptions) {
 
     const isNarrating = useGenerationStore(s => s.isNarrating);
 
+    const [isSttBusy, setIsSttBusy] = useState(() =>
+        sttEngine.getIsRecording() || sttEngine.getIsTranscribing(),
+    );
+    const [isGeneratingScene, setIsGeneratingScene] = useState(() =>
+        sceneEngine.getIsGeneratingScene(),
+    );
+
+    useEffect(() => {
+        return sttEngine.onStatusChange((status) => {
+            setIsSttBusy(status === 'recording' || status === 'transcribing');
+        });
+    }, [sttEngine]);
+
+    useEffect(() => {
+        return sceneEngine.subscribe(() => {
+            setIsGeneratingScene(sceneEngine.getIsGeneratingScene());
+        });
+    }, []);
+
     const isSessionModalOpen = Boolean(
         modals?.interactionDataList?.isOpen ||
         modals?.alternateTimelines?.isOpen ||
@@ -547,13 +566,23 @@ export function useChatSession(options: UseChatSessionOptions) {
         pendingToolPermissionRequest
     );
 
-    // Pause visual, audio & screen perception during AI generation, TTS playback, or when browsing session modals
+    // 1. Hard inference pause ONLY when full-screen session/search/permission modals are open
     useEffect(() => {
-        const shouldPausePerception = isLoading || isNarrating || isSessionModalOpen;
-        visualPerceptionEngine.setPaused(shouldPausePerception);
-        audioPerceptionEngine.setPaused(shouldPausePerception);
-        screenPerceptionEngine.setPaused(shouldPausePerception);
-    }, [isLoading, isNarrating, isSessionModalOpen]);
+        visualPerceptionEngine.setPaused(isSessionModalOpen);
+        audioPerceptionEngine.setPaused(isSessionModalOpen);
+        screenPerceptionEngine.setPaused(isSessionModalOpen);
+    }, [isSessionModalOpen]);
+
+    // 2. Suppress outward visual/audio/screen triggers throughout AI text generation,
+    //    foreground/background/scene TTS playback, scene synthesis, and user speech recording/transcription,
+    //    while keeping live gaze estimation active during TTS so voice barge-in knows eye contact!
+    useEffect(() => {
+        const shouldSuppressTriggers =
+            isLoading || isNarrating || isGeneratingScene || isSttBusy;
+        visualPerceptionEngine.setTriggerSuppressed(shouldSuppressTriggers);
+        audioPerceptionEngine.setTriggerSuppressed(shouldSuppressTriggers);
+        screenPerceptionEngine.setTriggerSuppressed(shouldSuppressTriggers);
+    }, [isLoading, isNarrating, isGeneratingScene, isSttBusy]);
 
     const currentCharacterExpression = useGenerationStore(s => s.currentCharacterExpression);
     const streamingCharacter = useGenerationStore(s => s.streamingCharacter);

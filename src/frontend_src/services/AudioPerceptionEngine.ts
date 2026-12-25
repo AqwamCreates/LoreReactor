@@ -2,36 +2,53 @@
 
 import * as ort from 'onnxruntime-web';
 import type { deviceType } from '../types';
-import { syncLiveAudioRealismState } from '../utilities/characterRealismLogic';
+import {
+    HELDNER_VOICELESS_STOP_SILENCE_MS,
+    JEFFERSON_CONVERSATIONAL_LAPSE_MS,
+    syncLiveAudioRealismState,
+} from '../utilities/characterRealismLogic';
 
 // YAMNet AudioSet 521-class classifier converted to ONNX (Apache-2.0 Licensed)
 const YAMNET_MODEL_URL = 'https://huggingface.co/audiomagic/yamnet-onnx/resolve/main/yamnet.onnx';
 
 const SAMPLE_RATE = 16000;
-const BUFFER_LENGTH_SAMPLES = 15600; // ~0.975 seconds of audio required by YAMNet
-const DEFAULT_INTERVAL_MS = 1000;
-const SILENCE_RMS_THRESHOLD = 0.012; // Skips neural net during silence to save 100% CPU
-const CONFIDENCE_THRESHOLD = 0.35; // Calibrated acoustic threshold
-const IDLE_UNLOAD_MS = 3 * 60 * 1000; // 3 minutes
+const BUFFER_LENGTH_SAMPLES = 15600; // 0.975s physical input tensor dimension of YAMNet
+const SILENCE_RMS_THRESHOLD = 0.012;
+const CONFIDENCE_THRESHOLD = 0.35;
+const IDLE_UNLOAD_MS = 3 * 60 * 1000;
+
+/** Carandini & Heeger (2012) asymptotic divisive saturation capacity for acoustic excitation */
+const AUDIO_SATURATION_CAPACITY = 5.0;
 
 export type AudioPerceptionStatus = 'idle' | 'loading' | 'monitoring';
 
-// AudioSet class indices for real-world non-verbal triggers
 export const TARGET_ACOUSTIC_CLASSES: Record<string, number[]> = {
-    sigh: [23, 33],                   // Sigh, Groan (audible yawn / physical exhaustion)
-    laughter: [13, 14, 15, 16, 17, 18],   // Laughter, Giggle, Snicker, Belly laugh, Chuckle
-    gasp: [39, 40],                   // Gasp, Pant (shock, surprise)
-    crying: [19, 21, 22],                 // Crying/sobbing, Whimper, Wail/moan
-    cough: [42, 43],                      // Cough, Throat clearing
-    sneeze: [44],                         // Sneeze
-    snore: [38],                          // Snoring (asleep at desk)
-    shout: [6, 9, 11],                    // Shout, Yell, Screaming
+    sigh: [23, 33],
+    laughter: [13, 14, 15, 16, 17, 18],
+    gasp: [39, 40],
+    crying: [19, 21, 22],
+    cough: [42, 43],
+    sneeze: [44],
+    snore: [38],
+    shout: [6, 9, 11],
 };
 
 export interface AudioPerceptionMonitorOptions {
     onAudioEvent: (eventType: string, confidence: number) => void;
     intervalMs?: number;
     devicePreference?: deviceType;
+}
+
+function divisivelyNormalize(energy: number, capacity: number): number {
+    if (!(energy > 0) || !(capacity > 0)) return 0;
+    return (capacity * energy) / (capacity + energy);
+}
+
+function resolveAudioIntervalMs(ms?: number): number {
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) {
+        return JEFFERSON_CONVERSATIONAL_LAPSE_MS;
+    }
+    return ms > HELDNER_VOICELESS_STOP_SILENCE_MS ? ms : HELDNER_VOICELESS_STOP_SILENCE_MS;
 }
 
 async function isWebGpuAvailable(): Promise<boolean> {
@@ -55,31 +72,29 @@ class AudioPerceptionEngine {
 
     private currentDevicePreference: deviceType = 'auto';
 
-    // Web Audio Pipeline
     private audioContext: AudioContext | null = null;
     private mediaStream: MediaStream | null = null;
     private sourceNode: MediaStreamAudioSourceNode | null = null;
     private processorNode: ScriptProcessorNode | null = null;
-    
-    // Circular waveform buffer at 16kHz
+
     private circularBuffer = new Float32Array(SAMPLE_RATE * 2);
     private writeIndex = 0;
     private totalSamplesReceived = 0;
 
-    // Acoustic Excitation Accumulator (0.0 to 5.0)
     private accumulatedAudio = 0;
 
-    // State
     private status: AudioPerceptionStatus = 'idle';
     private statusListeners = new Set<(status: AudioPerceptionStatus) => void>();
     private monitoringActive = false;
     private isPaused = false;
+    private isTriggerSuppressed = false;
+    private perceptualFloorReadyAt = 0;
     private monitorEpoch = 0;
     private tickTimer: ReturnType<typeof setTimeout> | null = null;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
     private onAudioEvent: ((eventType: string, confidence: number) => void) | null = null;
-    private intervalMs = DEFAULT_INTERVAL_MS;
+    private intervalMs = JEFFERSON_CONVERSATIONAL_LAPSE_MS;
 
     constructor() {
         if (!ort.env.wasm.wasmPaths) {
@@ -108,9 +123,12 @@ class AudioPerceptionEngine {
         return this.status;
     }
 
-    /** Returns current accumulated acoustic excitation (0.0 to 5.0) */
     getAccumulatedAudio(): number {
         return this.accumulatedAudio;
+    }
+
+    private isInputBlocked(now = Date.now()): boolean {
+        return this.isPaused || this.isTriggerSuppressed || now < this.perceptualFloorReadyAt;
     }
 
     /**
@@ -126,10 +144,34 @@ class AudioPerceptionEngine {
         this.totalSamplesReceived = 0;
     }
 
-    /** Prevents the AI's own TTS speaker playback or modal navigation from triggering YAMNet */
     setPaused(paused: boolean): void {
         if (this.isPaused === paused) return;
         this.isPaused = paused;
+        this.resetAccumulatedAudio();
+    }
+
+    /**
+     * Suppresses sample ingestion & YAMNet triggers during AI TTS playback, scene synthesis,
+     * or active user speech recording/transcription.
+     */
+    setTriggerSuppressed(suppressed: boolean): void {
+        if (this.isTriggerSuppressed === suppressed) return;
+        this.isTriggerSuppressed = suppressed;
+        this.resetAccumulatedAudio();
+    }
+
+    /**
+     * Flushes the acoustic ring buffer and holds off sample ingestion until `Date.now() + holdOffMs`
+     * (e.g., Heldner 180ms room-reverb tail after TTS finishes, or video scene duration, or silent reading horizon).
+     * Requires a brand-new 0.975s (15,600-sample) post-holdoff window before YAMNet can fire.
+     */
+    anchorPerceptualFloor(holdOffMs = HELDNER_VOICELESS_STOP_SILENCE_MS): void {
+        const now = Date.now();
+        const extra = Number.isFinite(holdOffMs) && holdOffMs > 0 ? holdOffMs : 0;
+        const targetReadyAt = now + extra;
+        if (targetReadyAt > this.perceptualFloorReadyAt || extra === 0) {
+            this.perceptualFloorReadyAt = targetReadyAt;
+        }
         this.resetAccumulatedAudio();
     }
 
@@ -268,7 +310,14 @@ class AudioPerceptionEngine {
             this.processorNode = this.audioContext.createScriptProcessor(4096, 1, 1);
 
             this.processorNode.onaudioprocess = (e) => {
-                if (this.isPaused) return;
+                if (this.isInputBlocked()) {
+                    if (this.totalSamplesReceived > 0) {
+                        this.writeIndex = 0;
+                        this.totalSamplesReceived = 0;
+                    }
+                    return;
+                }
+
                 const inputData = e.inputBuffer.getChannelData(0);
                 const bufLen = this.circularBuffer.length;
 
@@ -336,13 +385,12 @@ class AudioPerceptionEngine {
     }
 
     async detectFromBuffer(): Promise<boolean> {
-        if (this.isPaused || !this.session) return false;
+        if (this.isInputBlocked() || !this.session) return false;
         if (this.inferPromise) return this.inferPromise;
 
         const samples = this.getLatestSampleWindow();
         if (!samples) return false;
 
-        // ─── NOISE GATE: 0% CPU WASTE ON SILENCE ───
         const rms = this.computeRms(samples);
         if (rms < SILENCE_RMS_THRESHOLD) return false;
 
@@ -358,7 +406,11 @@ class AudioPerceptionEngine {
                 inputTensor = new ort.Tensor('float32', samples, [samples.length]);
                 results = await this.session!.run({ [inputName]: inputTensor });
 
-                if (runEpoch !== this.sessionEpoch || myInferEpoch !== this.inferEpoch || this.isPaused) {
+                if (
+                    runEpoch !== this.sessionEpoch ||
+                    myInferEpoch !== this.inferEpoch ||
+                    this.isInputBlocked()
+                ) {
                     return false;
                 }
 
@@ -369,6 +421,7 @@ class AudioPerceptionEngine {
                 const scoresData = outputTensor.data as Float32Array;
                 const numClasses = 521;
                 const numFrames = Math.floor(scoresData.length / numClasses);
+                const normDivisor = numFrames > 0 ? numFrames : 1;
 
                 const meanScores = new Float32Array(numClasses);
                 for (let f = 0; f < numFrames; f++) {
@@ -378,7 +431,7 @@ class AudioPerceptionEngine {
                     }
                 }
                 for (let c = 0; c < numClasses; c++) {
-                    meanScores[c] /= Math.max(1, numFrames);
+                    meanScores[c] /= normDivisor;
                 }
 
                 let bestClass: string | null = null;
@@ -395,7 +448,10 @@ class AudioPerceptionEngine {
                 }
 
                 if (bestClass && maxConfidence > 0) {
-                    this.accumulatedAudio = Math.min(5.0, (this.accumulatedAudio * 0.80) + (maxConfidence * 2.5));
+                    this.accumulatedAudio = divisivelyNormalize(
+                        (this.accumulatedAudio * 0.80) + (maxConfidence * 2.5),
+                        AUDIO_SATURATION_CAPACITY,
+                    );
                     syncLiveAudioRealismState(this.accumulatedAudio);
                     console.log(`[AudioPerceptionEngine] Detected acoustic cue: ${bestClass} (${(maxConfidence * 100).toFixed(1)}%)`);
                     this.onAudioEvent?.(bestClass, maxConfidence);
@@ -457,7 +513,8 @@ class AudioPerceptionEngine {
         }
 
         this.onAudioEvent = options.onAudioEvent;
-        this.intervalMs = Math.max(250, options.intervalMs || DEFAULT_INTERVAL_MS);
+        this.intervalMs = resolveAudioIntervalMs(options.intervalMs);
+        this.perceptualFloorReadyAt = 0;
         this.resetAccumulatedAudio();
 
         if (options.devicePreference) {
@@ -493,7 +550,7 @@ class AudioPerceptionEngine {
         if (options.onAudioEvent) this.onAudioEvent = options.onAudioEvent;
         if (options.devicePreference !== undefined) this.setDevicePreference(options.devicePreference);
         if (options.intervalMs !== undefined) {
-            const next = Math.max(250, options.intervalMs);
+            const next = resolveAudioIntervalMs(options.intervalMs);
             if (next !== this.intervalMs) {
                 this.intervalMs = next;
                 if (this.monitoringActive && this.tickTimer !== null) {
@@ -508,6 +565,7 @@ class AudioPerceptionEngine {
     stopMonitoring(scheduleIdleUnload = true): void {
         this.monitorEpoch++;
         this.monitoringActive = false;
+        this.perceptualFloorReadyAt = 0;
 
         if (this.tickTimer !== null) {
             clearTimeout(this.tickTimer);
@@ -571,10 +629,10 @@ class AudioPerceptionEngine {
         const start = performance.now();
 
         try {
-            if (!this.isPaused) {
+            if (!this.isInputBlocked()) {
                 const detectedThisTick = await this.detectFromBuffer();
                 if (!detectedThisTick) {
-                    this.accumulatedAudio = this.accumulatedAudio < 0.01 ? 0 : this.accumulatedAudio * 0.80;
+                    this.accumulatedAudio *= 0.80;
                     syncLiveAudioRealismState(this.accumulatedAudio);
                 }
             }
@@ -583,7 +641,10 @@ class AudioPerceptionEngine {
         } finally {
             if (this.monitoringActive && epoch === this.monitorEpoch) {
                 const elapsed = performance.now() - start;
-                const nextDelay = Math.max(100, this.intervalMs - elapsed);
+                const nextDelay =
+                    this.intervalMs > elapsed + HELDNER_VOICELESS_STOP_SILENCE_MS
+                        ? this.intervalMs - elapsed
+                        : HELDNER_VOICELESS_STOP_SILENCE_MS;
                 this.scheduleNextTick(epoch, nextDelay);
             }
         }

@@ -4,6 +4,7 @@ import type { deviceType, SpeechToTextModel } from '../types';
 import { voiceActivityDetectionEngine } from './VoiceActivityDetectionEngine';
 import { getSpeechToTextModelStrategyEngine } from './SpeechToTextModelStrategyEngine';
 import { useChatStore } from '../hooks/useChatStore';
+import { HELDNER_VOICELESS_STOP_SILENCE_MS } from '../utilities/characterRealismLogic';
 import {
     cloudEndpoints,
     openAiCompatibleLocalBackends,
@@ -266,6 +267,7 @@ export class SpeechToTextModelEngine {
     private isBargeInMode = false;
     private hasWonBargeInRoll = false;
     private pendingInterruptedTurnSettlement = false;
+    private postBargeInTailHoldUntil = 0;
     private isCandidateSuspended = false;
     private isDuckingActive = false;
     private bargeInCallbacks: BargeInCallbacks | null = null;
@@ -293,14 +295,24 @@ export class SpeechToTextModelEngine {
                 this.isDuckingActive = false;
                 this.bargeInCallbacks?.onDuckChange(false, 1.0);
             }
-            // If AI turn ended naturally while the user was making un-won barge-in sounds,
-            // clear the un-won barge-in capture so stale backchannels don't auto-send.
-            if (this.hasDetectedSpeech && !this.hasWonBargeInRoll) {
-                this.clearSilenceCountdown();
-                this.hasDetectedSpeech = false;
-                this.isSpeechConfirmed = false;
-                this.confirmedSpeechFrames = 0;
-                this.audioChunks = [];
+
+            if (!this.hasWonBargeInRoll) {
+                if (this.hasDetectedSpeech) {
+                    this.clearSilenceCountdown();
+                    this.hasDetectedSpeech = false;
+                    this.isSpeechConfirmed = false;
+                    this.confirmedSpeechFrames = 0;
+                    this.audioChunks = [];
+                }
+                // Flush pre-roll & VAD remainder and hold off across Heldner (2010) 180ms
+                // acoustic cessation tail so speaker reverb from finished TTS never false-triggers STT.
+                this.preRollChunks = [];
+                this.preRollSampleCount = 0;
+                this.vadRemainder = new Float32Array(0);
+                this.postBargeInTailHoldUntil = Date.now() + HELDNER_VOICELESS_STOP_SILENCE_MS;
+                voiceActivityDetectionEngine.resetState?.();
+                this.lastVadResetTime = Date.now();
+
                 if (this.isStreamActive && this.isAutoListening && !this.isTranscribingNow) {
                     this.setStatus('listening');
                 }
@@ -315,7 +327,8 @@ export class SpeechToTextModelEngine {
 
     private getDuckGainRatio(): number {
         if (this.activationRmsThreshold <= 0) return 1.0;
-        return Math.max(0, Math.min(1, this.silenceRmsThreshold / this.activationRmsThreshold));
+        const ratio = this.silenceRmsThreshold / this.activationRmsThreshold;
+        return ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
     }
 
     public disposePipeline(): void {
@@ -367,8 +380,6 @@ export class SpeechToTextModelEngine {
                 ((this.model.parameters as Record<string, unknown> | undefined)?._runtimePort as number | undefined);
         }
     }
-
-    // ─── CORS Bypass Helper (Multipart FormData Support) ──────────────
 
     private applyCorsBypassIfNeeded(
         backendName: string | undefined,
@@ -448,11 +459,6 @@ export class SpeechToTextModelEngine {
             });
     }
 
-    /**
-     * Immediately discards any buffered speech or in-flight auto-send transcription
-     * when switching or creating a chat session, while keeping the audio stream warm
-     * if hands-free auto-listening is active.
-     */
     discardPendingUtterance(): void {
         this.captureEpoch++;
         this.clearSilenceCountdown();
@@ -461,6 +467,7 @@ export class SpeechToTextModelEngine {
         this.confirmedSpeechFrames = 0;
         this.hasWonBargeInRoll = false;
         this.pendingInterruptedTurnSettlement = false;
+        this.postBargeInTailHoldUntil = 0;
         if (this.isCandidateSuspended) {
             this.isCandidateSuspended = false;
             this.bargeInCallbacks?.onCandidateSpeechChange(false);
@@ -512,6 +519,7 @@ export class SpeechToTextModelEngine {
                     this.setStatus('listening');
                 }
             } else {
+                this.postBargeInTailHoldUntil = Date.now() + HELDNER_VOICELESS_STOP_SILENCE_MS;
                 voiceActivityDetectionEngine.resetState?.();
                 this.lastVadResetTime = Date.now();
                 if (this.isStreamActive) {
@@ -850,7 +858,6 @@ export class SpeechToTextModelEngine {
         const interruptedActiveTurn = this.isBargeInMode;
         this.pendingInterruptedTurnSettlement = interruptedActiveTurn;
 
-        // Notify coordinator immediately to halt any in-flight generation
         this.bargeInCallbacks?.onSpeechRecordingStart();
 
         const myEpoch = ++this.captureEpoch;
@@ -1010,7 +1017,6 @@ export class SpeechToTextModelEngine {
             }
         }
 
-        // ─── Barge-In Pre-Text Cancellation & Active TTS Hazard Roll ────
         if (this.isBargeInMode && this.isSpeechConfirmed && !this.hasWonBargeInRoll) {
             if (!wasConfirmedBefore) {
                 const cancelledPreText = this.bargeInCallbacks?.onConfirmedSpeechStart() ?? false;
@@ -1125,7 +1131,8 @@ export class SpeechToTextModelEngine {
             return;
         }
 
-        if (this.isPaused) {
+        const now = Date.now();
+        if (this.isPaused || (!this.isBargeInMode && !this.hasDetectedSpeech && now < this.postBargeInTailHoldUntil)) {
             this.preRollChunks = [];
             this.preRollSampleCount = 0;
             this.vadRemainder = new Float32Array(0);
@@ -1139,9 +1146,9 @@ export class SpeechToTextModelEngine {
         }
 
         if (!this.hasDetectedSpeech && this.isAutoListening) {
-            if (Date.now() - this.lastVadResetTime >= this.silenceThresholdMs) {
+            if (now - this.lastVadResetTime >= this.silenceThresholdMs) {
                 voiceActivityDetectionEngine.resetState?.();
-                this.lastVadResetTime = Date.now();
+                this.lastVadResetTime = now;
             }
         }
 
@@ -1678,11 +1685,9 @@ export class SpeechToTextModelEngine {
 let instance: SpeechToTextModelEngine | null = null;
 
 export function getSpeechToTextModelEngine(): SpeechToTextModelEngine {
-    if (!instance) instance = new TextToSpeechSafeSttSingleton();
+    if (!instance) instance = new SpeechToTextModelEngine();
     return instance;
 }
-
-class TextToSpeechSafeSttSingleton extends SpeechToTextModelEngine {}
 
 export function resetSpeechToTextModelEngine(): void {
     instance?.disposePipeline();

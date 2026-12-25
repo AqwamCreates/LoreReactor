@@ -5,6 +5,7 @@ import type { deviceType } from '../types';
 import {
     WebcamSocialRealismTracker,
     DEFAULT_WEBCAM_REALISM_SNAPSHOT,
+    JEFFERSON_CONVERSATIONAL_LAPSE_MS,
     syncLiveVisualRealismState,
     type WebcamRealismSnapshot,
 } from '../utilities/characterRealismLogic';
@@ -12,13 +13,13 @@ import {
 // ─── Permissive Open-Source Models (Zero Copyleft) ───
 // 1. UltraFace RFB-640 (MIT)
 const FACE_MODEL_URL = 'https://huggingface.co/onnxmodelzoo/version-RFB-640/resolve/main/version-RFB-640.onnx';
-// 2. MobileGaze MobileOne-S0 (MIT, 4.8 MB)- yaw/pitch gaze estimation
+// 2. MobileGaze MobileOne-S0 (MIT, 4.8 MB) - yaw/pitch gaze estimation
 const GAZE_MODEL_URL = 'https://huggingface.co/yakhyo/uniface-weights/resolve/main/gaze_mobileone_s0.onnx';
-// 3. MoveNet SinglePose Lightning (Apache-2.0, 9.4 MB)- 17-keypoint upper-body tracking
+// 3. MoveNet SinglePose Lightning (Apache-2.0, 9.4 MB) - 17-keypoint upper-body tracking
 const POSE_MODEL_URL = 'https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/main/onnx/model.onnx';
-// 4. MediaPipe Palm Detector (Apache-2.0)- 192x192 full-frame 2016-anchor palm & 7-keypoint detector
+// 4. MediaPipe Palm Detector (Apache-2.0) - 192x192 full-frame 2016-anchor palm & 7-keypoint detector
 const PALM_DETECTOR_MODEL_URL = 'https://huggingface.co/anira-project/mediapipe-gesture-recognizer/resolve/main/onnx/hand_detector.onnx';
-// 5. MediaPipe Hand Landmarks Detector (Apache-2.0, 4.1 MB)- 21-keypoint 3D hand & finger tracking
+// 5. MediaPipe Hand Landmarks Detector (Apache-2.0, 4.1 MB) - 21-keypoint 3D hand & finger tracking
 const HAND_LANDMARKS_MODEL_URL = 'https://huggingface.co/anira-project/mediapipe-gesture-recognizer/resolve/main/onnx/hand_landmarks_detector.onnx';
 
 const MODEL_INPUT_WIDTH = 640;
@@ -27,40 +28,46 @@ const GAZE_INPUT_SIZE = 448;
 const POSE_INPUT_SIZE = 192;
 const PALM_INPUT_SIZE = 192;
 const HAND_INPUT_SIZE = 224;
-const DEFAULT_INTERVAL_MS = 100;
-const DEFAULT_PROBABILITY_THRESHOLD = 0.8; // Internal calibrated baseline
-const IDLE_UNLOAD_MS = 3 * 60 * 1000; // 3 minutes
+
+/** Rayner (1998, Psychological Bulletin): ~225 ms mean oculomotor fixation interval */
+const RAYNER_FIXATION_INTERVAL_MS = 225;
+const DEFAULT_PROBABILITY_THRESHOLD = 0.8;
+const IDLE_UNLOAD_MS = 3 * 60 * 1000;
 const DEPARTURE_MIN_LUMA_DIFF = 0.018;
 
+/** Carandini & Heeger (2012) asymptotic divisive saturation capacity for visual motion energy */
+const MOTION_SATURATION_CAPACITY = 5.0;
+const KINEMATIC_PULSE_CAPACITY = 1.5;
+
 // ─── Visual Shutter Thresholds & Cooldowns ───
-const DOZING_OFF_SUSTAINED_MS = 1500;       // Eyes closed > 1.5s filters natural blinks
+const DOZING_OFF_SUSTAINED_MS = 1500;
 const DOZING_OFF_COOLDOWN_MS = 15000;
 
-const LOOMING_FREEZE_HOLD_MS = 450;         // Object held steady > 450ms
+const LOOMING_FREEZE_HOLD_MS = 450;
 const LOOMING_FREEZE_COOLDOWN_MS = 12000;
 
-const GAZE_AWAY_SUSTAINED_MS = 2500;        // Gaze locked away / down at phone > 2.5s
+const GAZE_AWAY_SUSTAINED_MS = 2500;
 const GAZE_AWAY_COOLDOWN_MS = 15000;
-const GAZE_YAW_THRESHOLD_DEG = 26;          // Looking left/right away from monitor
-const GAZE_PITCH_THRESHOLD_DEG = 24;        // Looking down at phone / away
-const GAZE_LOOKING_DOWN_PITCH_DEG = -18;    // Focused down on desk / keyboard / phone
+const GAZE_YAW_THRESHOLD_DEG = 26;
+const GAZE_PITCH_THRESHOLD_DEG = 24;
+const GAZE_LOOKING_DOWN_PITCH_DEG = -18;
 
-const EYE_CONTACT_YAW_DEG = 14;             // Centered horizontally toward camera/screen
-const EYE_CONTACT_PITCH_MIN_DEG = -12;      // Allows webcam mounted above screen
+const EYE_CONTACT_YAW_DEG = 14;
+const EYE_CONTACT_PITCH_MIN_DEG = -12;
 const EYE_CONTACT_PITCH_MAX_DEG = 15;
-const EYE_CONTACT_HOLD_MS = 650;            // Sustained steady eye contact after shift
+const EYE_CONTACT_HOLD_MS = 650;
 const EYE_CONTACT_COOLDOWN_MS = 15000;
-const EYE_CONTACT_MIN_SHIFT_DELTA = 0.035;  // Genuine shift of movement (ignores blinks/breathing)
-const EYE_CONTACT_SHIFT_WINDOW_MS = 3500;   // Max gap between movement shift and settling into eye contact
+const EYE_CONTACT_MIN_SHIFT_DELTA = 0.035;
+const EYE_CONTACT_SHIFT_WINDOW_MS = 3500;
 
-const WRIST_STRETCH_HOLD_MS = 350;          // Raised hand / wave / stretch > 350ms
+const WRIST_STRETCH_HOLD_MS = 350;
 const WRIST_STRETCH_COOLDOWN_MS = 12000;
 
-const PALM_SCORE_THRESHOLD = 0.50;          // Sigmoid score threshold for full-frame palm detection
-const HAND_PRESENCE_THRESHOLD = 0.48;       // Presence threshold for 21-point hand landmark tracking
-const HAND_GESTURE_HOLD_MS = 300;           // Categorical hand pose held > 300ms
+const PALM_SCORE_THRESHOLD = 0.50;
+const HAND_PRESENCE_THRESHOLD = 0.48;
+const HAND_GESTURE_HOLD_MS = 300;
 const HAND_GESTURE_COOLDOWN_MS = 10000;
-const FINGER_MOVEMENT_MIN_DELTA = 0.14;     // Scale-normalized fingertip articulation delta
+const FINGER_MOVEMENT_MIN_DELTA = 0.14;
 const FINGER_MOVEMENT_SUSTAINED_MS = 200;
 const FINGER_MOVEMENT_COOLDOWN_MS = 8000;
 const HAND_WAVE_MIN_AMPLITUDE = 0.055;
@@ -140,11 +147,8 @@ export interface HandGestureState {
 }
 
 interface HandRoiRect {
-    /** Center X in video pixel coordinates */
     cxPx: number;
-    /** Center Y in video pixel coordinates */
     cyPx: number;
-    /** Square crop size in video pixel coordinates derived from detected hand points */
     sizePx: number;
 }
 
@@ -200,15 +204,15 @@ export interface FaceDetectionMonitorOptions {
     devicePreference?: deviceType;
 }
 
-/**
- * Generates the exact 2016 SSD anchors for MediaPipe's 192x192 Palm Detector
- * (SsdAnchorsCalculator: 24x24x2 + 12x12x6 = 2016 anchors).
- */
+function divisivelyNormalize(energy: number, capacity: number): number {
+    if (!(energy > 0) || !(capacity > 0)) return 0;
+    return (capacity * energy) / (capacity + energy);
+}
+
 function generatePalmDetectorAnchors(): Float32Array {
     const anchors = new Float32Array(2016 * 2);
     let idx = 0;
 
-    // Layer 0: stride 8 (24x24 grid, 2 anchors per cell = 1152 anchors)
     const grid0 = 24;
     for (let y = 0; y < grid0; y++) {
         const cy = (y + 0.5) / grid0;
@@ -221,7 +225,6 @@ function generatePalmDetectorAnchors(): Float32Array {
         }
     }
 
-    // Layers 1..3: stride 16 merged (12x12 grid, 6 anchors per cell = 864 anchors)
     const grid1 = 12;
     for (let y = 0; y < grid1; y++) {
         const cy = (y + 0.5) / grid1;
@@ -250,7 +253,9 @@ async function isWebGpuAvailable(): Promise<boolean> {
 }
 
 function resolveInterval(ms?: number): number {
-    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return DEFAULT_INTERVAL_MS;
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) {
+        return RAYNER_FIXATION_INTERVAL_MS;
+    }
     return Math.round(ms);
 }
 
@@ -271,7 +276,6 @@ class VisualPerceptionEngine {
     private inferPromise: Promise<number> | null = null;
     private currentDevicePreference: deviceType = 'auto';
 
-    // Reusable preprocessing buffers to avoid per-tick GC allocations
     private canvas: HTMLCanvasElement | null = null;
     private ctx: CanvasRenderingContext2D | null = null;
     private inputBuffer: Float32Array | null = null;
@@ -291,13 +295,11 @@ class VisualPerceptionEngine {
     private handCtx: CanvasRenderingContext2D | null = null;
     private handBuffer: Float32Array | null = null;
 
-    // Unified Character Realism Tracker (100% acyclic, direct instantiation)
     private socialRealism = new WebcamSocialRealismTracker();
     private latestSocialSnapshot: WebcamRealismSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
     private previousPoseJoints: PoseJointSnapshot | null = null;
     private previousBioVelocity = 0;
 
-    // Head Movement, Full-Frame Scene Delta & Motion Accumulator State
     private previousBox: { cx: number; cy: number; area: number } | null = null;
     private previousLumaSample: Float32Array | null = null;
     private ambientLumaBaseline: Float32Array | null = null;
@@ -311,14 +313,12 @@ class VisualPerceptionEngine {
     private lastTickAt = 0;
     private onMotionSpike: ((accumulatedMotion: number) => void) | null = null;
 
-    // ─── Gaze, Trajectory & Pre-Eye-Contact Movement Shift State ───
     private currentGaze: GazeState = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
     private lastMovementShiftAt = 0;
     private eyeContactShiftConsumed = true;
     private trajectoryBuffer: MotionTrajectorySample[] = [];
     private baselineBoxArea: number | null = null;
 
-    // ─── 2-Stage Hand Detector + 21-Point Landmark ROI Feedback State ───
     private trackedHandRoi: HandRoiRect | null = null;
     private currentHandGesture: HandGestureState = {
         gesture: 'none',
@@ -335,7 +335,6 @@ class VisualPerceptionEngine {
     private lastHandGestureTriggerAt: Record<string, number> = {};
     private lastFingerMovementTriggerAt = 0;
 
-    // ─── Visual Moment Shutter States ───
     private onVisualShutter: ((shutterType: VisualShutterType) => void) | null = null;
     private eyesClosedStartTime: number | null = null;
     private lastDozingOffTriggerAt = 0;
@@ -352,17 +351,25 @@ class VisualPerceptionEngine {
     private lastHeadNodTriggerAt = 0;
     private lastHeadShakeTriggerAt = 0;
 
-    // Monitoring state
     private status: FaceDetectionStatus = 'idle';
     private statusListeners = new Set<(status: FaceDetectionStatus) => void>();
     private monitoringActive = false;
     private isPaused = false;
+
+    // ─── Perceptual Floor Gating State ───
+    // Keeps gaze estimation alive during AI voice playback (so barge-in hazard knows eye contact),
+    // while strictly blocking outward motion/shutter/presence triggers until perceptual output
+    // AND post-delivery reading/video comprehension settle.
+    private isTriggerSuppressed = false;
+    private perceptualFloorReadyAt = 0;
+    private needsBaselineReanchor = true;
+
     private monitorEpoch = 0;
     private tickTimer: ReturnType<typeof setTimeout> | null = null;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
     private getVideoElement: (() => Promise<HTMLVideoElement | null> | HTMLVideoElement | null) | null = null;
     private onPresenceChange: ((isDetected: boolean, probability: number) => void) | null = null;
-    private intervalMs = DEFAULT_INTERVAL_MS;
+    private intervalMs = RAYNER_FIXATION_INTERVAL_MS;
     private readonly probabilityThreshold = DEFAULT_PROBABILITY_THRESHOLD;
     private lastDetectedStatus: boolean | null = null;
 
@@ -401,20 +408,76 @@ class VisualPerceptionEngine {
         return { ...this.currentHandGesture };
     }
 
-    /** Returns the latest front-camera social realism snapshot (Laws 19–23) */
     getSocialRealismSnapshot(): WebcamRealismSnapshot {
         return { ...this.latestSocialSnapshot };
     }
 
-    /** Pauses visual perception ticks & resets pending shutters during generation or session modal navigation */
+    private isTriggerGateClosed(now: number): boolean {
+        return this.isPaused || this.isTriggerSuppressed || now < this.perceptualFloorReadyAt;
+    }
+
+    private clearShutterDwellClocks(): void {
+        this.activeCandidateGesture = 'none';
+        this.candidateGestureStartTime = null;
+        this.fingerMovementStartTime = null;
+        this.lastMovementShiftAt = 0;
+        this.eyeContactShiftConsumed = true;
+        this.trajectoryBuffer = [];
+        this.wristTrajectoryBuffer = [];
+        this.eyesClosedStartTime = null;
+        this.loomingFreezeStartTime = null;
+        this.gazeAwayStartTime = null;
+        this.eyeContactStartTime = null;
+        this.wristStretchStartTime = null;
+        this.leanInStartTime = null;
+    }
+
+    /**
+     * Pauses/unpauses inference completely (e.g., when browsing full-screen entity/session modals).
+     */
     setPaused(paused: boolean): void {
         if (this.isPaused === paused) return;
         this.isPaused = paused;
         if (paused) {
             this.resetAccumulatedMotion();
+            this.needsBaselineReanchor = true;
         } else {
             this.lastTickAt = Date.now();
+            this.needsBaselineReanchor = true;
         }
+    }
+
+    /**
+     * Suppresses outward visual triggers (presence/motion/shutters) during AI generation, TTS playback,
+     * scene synthesis, or user speech/transcription while keeping live gaze inference running for barge-in.
+     */
+    setTriggerSuppressed(suppressed: boolean): void {
+        if (this.isTriggerSuppressed === suppressed) return;
+        this.isTriggerSuppressed = suppressed;
+        if (suppressed) {
+            this.resetAccumulatedMotion();
+            this.needsBaselineReanchor = true;
+        } else {
+            this.needsBaselineReanchor = true;
+            this.lastTickAt = Date.now();
+        }
+    }
+
+    /**
+     * Anchors the perceptual floor at `Date.now() + holdOffMs` right when AI voice finishes playing,
+     * voice barge-in settles, or full text finishes generating (with silent reading holdOffMs).
+     * Forces the first post-holdoff frame to re-seed luma/box baselines cleanly with zero diff spikes.
+     */
+    anchorPerceptualFloor(holdOffMs = 0): void {
+        const now = Date.now();
+        const extra = Number.isFinite(holdOffMs) && holdOffMs > 0 ? holdOffMs : 0;
+        const targetReadyAt = now + extra;
+        if (targetReadyAt > this.perceptualFloorReadyAt || extra === 0) {
+            this.perceptualFloorReadyAt = targetReadyAt;
+        }
+        this.resetAccumulatedMotion();
+        this.needsBaselineReanchor = true;
+        this.lastTickAt = now;
     }
 
     setDevicePreference(preference: deviceType): void {
@@ -549,7 +612,6 @@ class VisualPerceptionEngine {
 
         this.loading = (async () => {
             try {
-                // Load UltraFace, MobileGaze, MoveNet, PalmDetector (Stage 1), and HandLandmarks (Stage 2) in parallel
                 const [faceCreated, gazeCreated, poseCreated, palmCreated, handCreated] = await Promise.all([
                     this.createSessionWithFallback(FACE_MODEL_URL, 'UltraFace-640'),
                     this.createSessionWithFallback(GAZE_MODEL_URL, 'MobileGaze-S0'),
@@ -673,45 +735,7 @@ class VisualPerceptionEngine {
         this.handCanvas = null;
         this.handCtx = null;
         this.handBuffer = null;
-        this.socialRealism.reset();
-        this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
-        this.previousPoseJoints = null;
-        this.previousBioVelocity = 0;
-        this.previousBox = null;
-        this.previousLumaSample = null;
-        this.ambientLumaBaseline = null;
-        this.accumulatedMotion = 0;
-        this.lastMotionDelta = 0;
-        this.previousMotionDelta = 0;
-        this.lastSceneLumaDiff = 0;
-        this.previousSceneLumaDiff = 0;
-        this.lastPoseDetected = false;
-        this.lastHandDetected = false;
-        this.lastTickAt = 0;
-        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
-        this.trackedHandRoi = null;
-        this.currentHandGesture = { gesture: 'none', confidence: 0, fingerMotionDelta: 0, handedness: 'unknown', updatedAt: 0 };
-        this.previousNormalizedFingerTips = null;
-        this.wristTrajectoryBuffer = [];
-        this.activeCandidateGesture = 'none';
-        this.candidateGestureStartTime = null;
-        this.fingerMovementStartTime = null;
-        this.lastMovementShiftAt = 0;
-        this.eyeContactShiftConsumed = true;
-        this.trajectoryBuffer = [];
-        this.baselineBoxArea = null;
-        this.eyesClosedStartTime = null;
-        this.loomingFreezeStartTime = null;
-        this.gazeAwayStartTime = null;
-        this.eyeContactStartTime = null;
-        this.wristStretchStartTime = null;
-        this.leanInStartTime = null;
-        syncLiveVisualRealismState({
-            accumulatedFaceMotion: 0,
-            gazeMode: 'unknown',
-            gazeUpdatedAt: 0,
-            webcamSnapshot: this.latestSocialSnapshot,
-        });
+        this.resetBaseline();
         this.setStatus('idle');
         console.log('[VisualPerceptionEngine] Unloaded.');
     }
@@ -736,12 +760,11 @@ class VisualPerceptionEngine {
         return null;
     }
 
-    /** Returns current accumulated visual motion (0.0 to 5.0) */
     getAccumulatedMotion(): number {
         return this.accumulatedMotion;
     }
 
-    /** Clears motion energy and resets pending shutter timers once an AI responds */
+    /** Clears motion energy, frame diff references, and pending shutter dwell timers */
     resetAccumulatedMotion(): void {
         this.accumulatedMotion = 0;
         this.lastMotionDelta = 0;
@@ -749,23 +772,14 @@ class VisualPerceptionEngine {
         this.lastSceneLumaDiff = 0;
         this.previousSceneLumaDiff = 0;
         this.previousBox = null;
+        this.previousLumaSample = null;
+        this.ambientLumaBaseline = null;
+        this.baselineBoxArea = null;
         this.previousPoseJoints = null;
         this.previousBioVelocity = 0;
         this.trackedHandRoi = null;
         this.previousNormalizedFingerTips = null;
-        this.wristTrajectoryBuffer = [];
-        this.activeCandidateGesture = 'none';
-        this.candidateGestureStartTime = null;
-        this.fingerMovementStartTime = null;
-        this.lastMovementShiftAt = 0;
-        this.eyeContactShiftConsumed = true;
-        this.trajectoryBuffer = [];
-        this.eyesClosedStartTime = null;
-        this.loomingFreezeStartTime = null;
-        this.gazeAwayStartTime = null;
-        this.eyeContactStartTime = null;
-        this.wristStretchStartTime = null;
-        this.leanInStartTime = null;
+        this.clearShutterDwellClocks();
         syncLiveVisualRealismState({
             accumulatedFaceMotion: 0,
             gazeMode: this.currentGaze.mode,
@@ -774,10 +788,6 @@ class VisualPerceptionEngine {
         });
     }
 
-    /**
-     * Measures contrast variance in the eye strip of the detected face.
-     * Open eyes have high contrast (pupil/iris vs sclera); closed eyelids are flat skin folds.
-     */
     private evaluateEyeClosure(
         imageData: Uint8ClampedArray,
         box: FaceBoxBounds
@@ -809,22 +819,21 @@ class VisualPerceptionEngine {
         if (sampleCount === 0) return false;
         const mean = sumLuma / sampleCount;
         const variance = (sumLumaSq / sampleCount) - (mean * mean);
-        const stdDev = Math.sqrt(Math.max(0, variance));
+        const stdDev = Math.sqrt(variance > 0 ? variance : 0);
 
         return stdDev < 0.075;
     }
 
-    /**
-     * Detects when an object enters the central optical field and holds steady (Show-and-Tell).
-     */
     private evaluateLoomingFreeze(
         currentLuma: Float32Array,
         now: number,
-        dtSec: number
+        dtSec: number,
+        triggersBlocked: boolean,
     ): void {
         const sampleCount = currentLuma.length;
-        if (!this.ambientLumaBaseline || this.ambientLumaBaseline.length !== sampleCount) {
+        if (triggersBlocked || !this.ambientLumaBaseline || this.ambientLumaBaseline.length !== sampleCount) {
             this.ambientLumaBaseline = new Float32Array(currentLuma);
+            this.loomingFreezeStartTime = null;
             return;
         }
 
@@ -873,7 +882,7 @@ class VisualPerceptionEngine {
         } else {
             this.loomingFreezeStartTime = null;
             if (!isCenterOccupied) {
-                const alpha = 1 - Math.pow(1 - 0.08, Math.max(0.001, dtSec));
+                const alpha = 1 - Math.pow(1 - 0.08, dtSec > 0 ? dtSec : 0.001);
                 const keep = 1 - alpha;
                 for (let i = 0; i < sampleCount; i++) {
                     this.ambientLumaBaseline[i] = (this.ambientLumaBaseline[i] * keep) + (currentLuma[i] * alpha);
@@ -883,7 +892,7 @@ class VisualPerceptionEngine {
     }
 
     private decodeGazeAngleDeg(logits: Float32Array): number {
-        const bins = logits.length; // 90 bins for Gaze360
+        const bins = logits.length;
         let maxLogit = -Infinity;
         for (let i = 0; i < bins; i++) {
             if (logits[i] > maxLogit) maxLogit = logits[i];
@@ -899,17 +908,13 @@ class VisualPerceptionEngine {
         return expectedBin * 4 - 180;
     }
 
-    /**
-     * Runs MobileGaze (MIT) on the cropped face region to classify gaze direction:
-     * 1) Sustained gaze aversion ('gaze_away' > 2.5s)
-     * 2) Direct eye contact ('eye_contact' > 650ms) ONLY if preceded by a recent movement shift.
-     */
     private async evaluateGaze(
         video: HTMLVideoElement,
         box: FaceBoxBounds,
         faceMotionDelta: number,
         runEpoch: number,
-        now: number
+        now: number,
+        triggersBlocked: boolean,
     ): Promise<void> {
         const gazeSession = this.gazeSession;
         if (!gazeSession || !this.gazeCtx || !this.gazeBuffer || this.isPaused) return;
@@ -974,9 +979,15 @@ class VisualPerceptionEngine {
                         ? 'looking_away'
                         : 'neutral';
 
+            // Always update live gaze state so active voice barge-in hazard knows eye contact!
             this.currentGaze = { mode, yawDeg, pitchDeg, updatedAt: now };
 
-            // 1) Gaze Lock-Away Shutter
+            if (triggersBlocked) {
+                this.gazeAwayStartTime = null;
+                this.eyeContactStartTime = null;
+                return;
+            }
+
             if (isLookingAway) {
                 if (this.gazeAwayStartTime === null) {
                     this.gazeAwayStartTime = now;
@@ -992,7 +1003,6 @@ class VisualPerceptionEngine {
                 this.gazeAwayStartTime = null;
             }
 
-            // 2) Direct Eye Contact Shutter (strictly gated by a prior shift of movement)
             if (isEyeContact && faceMotionDelta < 0.08) {
                 if (this.eyeContactStartTime === null) {
                     const hasRecentShift =
@@ -1061,20 +1071,21 @@ class VisualPerceptionEngine {
         return { amplitude, detected: netShift <= amplitude * 0.65 };
     }
 
-    /**
-     * Evaluates head nod, head shake, and sudden lean-in proximity shutters
-     * across recent face/gaze trajectory samples.
-     */
     private evaluateHeadGesturesAndProximity(
         normCx: number,
         normCy: number,
         normArea: number,
         now: number,
-        dtSec: number
+        dtSec: number,
+        triggersBlocked: boolean,
     ): void {
-        if (this.isPaused) return;
+        if (this.isPaused || triggersBlocked) {
+            this.baselineBoxArea = normArea;
+            this.leanInStartTime = null;
+            this.trajectoryBuffer = [];
+            return;
+        }
 
-        // 1) Sudden Lean-In Shutter (sustained face-box expansion relative to baseline)
         if (this.baselineBoxArea === null) {
             this.baselineBoxArea = normArea;
         } else {
@@ -1096,12 +1107,11 @@ class VisualPerceptionEngine {
                 }
             } else {
                 this.leanInStartTime = null;
-                const alpha = 1 - Math.pow(1 - 0.10, Math.max(0.001, dtSec));
+                const alpha = 1 - Math.pow(1 - 0.10, dtSec > 0 ? dtSec : 0.001);
                 this.baselineBoxArea = (this.baselineBoxArea * (1 - alpha)) + (normArea * alpha);
             }
         }
 
-        // 2) Record sample for head nod / head shake trajectory (time-window pruned for any intervalMs)
         const hasFreshGaze = this.currentGaze.updatedAt === now && this.currentGaze.mode !== 'unknown';
         this.trajectoryBuffer.push({
             timestamp: now,
@@ -1111,7 +1121,7 @@ class VisualPerceptionEngine {
             ...(hasFreshGaze ? { yawDeg: this.currentGaze.yawDeg, pitchDeg: this.currentGaze.pitchDeg } : {}),
         });
 
-        const windowMs = Math.max(2500, this.intervalMs * 3.5);
+        const windowMs = Math.hypot(2.5 * JEFFERSON_CONVERSATIONAL_LAPSE_MS, this.intervalMs * 3.5);
         const cutoff = now - windowMs;
         while (this.trajectoryBuffer.length > 0 && (this.trajectoryBuffer.at(0)?.timestamp ?? 0) < cutoff) {
             this.trajectoryBuffer.shift();
@@ -1164,11 +1174,6 @@ class VisualPerceptionEngine {
         }
     }
 
-    /**
-     * Stage 1: Full-frame MediaPipe Palm Detector (hand_detector.onnx, 192x192, 2016 SSD anchors).
-     * Decodes palm bounding box + 7 palm keypoints (0=wrist, 2=middle_finger_MCP) and applies
-     * MediaPipe's PalmDetectionDetectionToRoi (scale=2.6, shift_y=-0.5 along wrist->middle_MCP, square_long=true).
-     */
     private async detectPalmRoiFromFullFrame(
         video: HTMLVideoElement,
         runEpoch: number
@@ -1186,7 +1191,6 @@ class VisualPerceptionEngine {
             const padX = (maxDim - vw) / 2;
             const padY = (maxDim - vh) / 2;
 
-            // Letterbox-draw full video frame into 192x192 so aspect ratio is preserved
             this.palmCtx.fillStyle = '#000000';
             this.palmCtx.fillRect(0, 0, PALM_INPUT_SIZE, PALM_INPUT_SIZE);
             const drawX = (padX / maxDim) * PALM_INPUT_SIZE;
@@ -1232,8 +1236,8 @@ class VisualPerceptionEngine {
 
             if (runEpoch !== this.sessionEpoch || this.isPaused) return null;
 
-            let regressors: Float32Array | null = null; // 2016 x 18
-            let scores: Float32Array | null = null;     // 2016 x 1
+            let regressors: Float32Array | null = null;
+            let scores: Float32Array | null = null;
 
             for (const tensor of Object.values(results)) {
                 if (!tensor) continue;
@@ -1250,8 +1254,10 @@ class VisualPerceptionEngine {
             let bestIdx = -1;
             let bestProb = 0;
             for (let i = 0; i < 2016; i++) {
-                const rawScore = Math.max(-80, Math.min(80, scores[i]));
-                const prob = 1 / (1 + Math.exp(-rawScore));
+                const rawScore = scores[i];
+                const prob = rawScore >= 0
+                    ? 1 / (1 + Math.exp(-rawScore))
+                    : Math.exp(rawScore) / (1 + Math.exp(rawScore));
                 if (prob > bestProb) {
                     bestProb = prob;
                     bestIdx = i;
@@ -1266,19 +1272,16 @@ class VisualPerceptionEngine {
             const anchorY = PALM_SSD_ANCHORS[bestIdx * 2 + 1];
             const base = bestIdx * 18;
 
-            // Decode normalized [0..1] palm box in letterboxed square coordinates
             const palmCxNorm = anchorX + regressors[base] / PALM_INPUT_SIZE;
             const palmCyNorm = anchorY + regressors[base + 1] / PALM_INPUT_SIZE;
             const palmWNorm  = regressors[base + 2] / PALM_INPUT_SIZE;
             const palmHNorm  = regressors[base + 3] / PALM_INPUT_SIZE;
 
-            // Keypoint 0: Wrist Center, Keypoint 2: Middle Finger MCP
             const kpWristXNorm  = anchorX + regressors[base + 4] / PALM_INPUT_SIZE;
             const kpWristYNorm  = anchorY + regressors[base + 5] / PALM_INPUT_SIZE;
             const kpMiddleXNorm = anchorX + regressors[base + 8] / PALM_INPUT_SIZE;
             const kpMiddleYNorm = anchorY + regressors[base + 9] / PALM_INPUT_SIZE;
 
-            // MediaPipe PalmDetectionDetectionToRoi: shift box center 0.5x along wrist -> middle_MCP vector and scale by 2.6x
             const vecX = kpMiddleXNorm - kpWristXNorm;
             const vecY = kpMiddleYNorm - kpWristYNorm;
             const vecLen = Math.hypot(vecX, vecY);
@@ -1295,10 +1298,9 @@ class VisualPerceptionEngine {
             const roiCyNorm = palmCyNorm + shiftYNorm;
             const roiSizeNorm = longSideNorm * 2.6;
 
-            // Convert from letterboxed square normalized coordinates back to actual video pixel coordinates
             const cxPx = roiCxNorm * maxDim - padX;
             const cyPx = roiCyNorm * maxDim - padY;
-            const sizePx = Math.max(48, Math.min(Math.max(vw, vh), roiSizeNorm * maxDim));
+            const sizePx = Math.max(48, Math.min(maxDim, roiSizeNorm * maxDim));
 
             return { cxPx, cyPx, sizePx };
         } catch (e) {
@@ -1327,11 +1329,6 @@ class VisualPerceptionEngine {
         }
     }
 
-    /**
-     * Computes the next frame's HandRoiRect directly from the min/max bounds of the 21
-     * detected hand points in video pixel coordinates (MediaPipe HandLandmarksToRect + RectTransformation:
-     * square_long=true, scale=2.0, shift_y=-0.1 along wrist->middle_MCP).
-     */
     private computeRoiFrom21VideoLandmarks(
         videoLandmarks: Float32Array,
         vw: number,
@@ -1355,7 +1352,6 @@ class VisualPerceptionEngine {
         const boxCy = (minY + maxY) / 2;
         const longSidePx = Math.max(maxX - minX, maxY - minY);
 
-        // Shift 0.1x slightly toward fingers along wrist (0) -> middle_MCP (9) vector
         const wristX = videoLandmarks.at(0) ?? 0;
         const wristY = videoLandmarks.at(1) ?? 0;
         const midMcpX = videoLandmarks[9 * 3];
@@ -1367,8 +1363,8 @@ class VisualPerceptionEngine {
         const shiftX = vecLen > 1e-3 ? (vecX / vecLen) * (0.1 * longSidePx) : 0;
         const shiftY = vecLen > 1e-3 ? (vecY / vecLen) * (0.1 * longSidePx) : -0.1 * longSidePx;
 
-        // MediaPipe tracking scale = 2.0x of the 21-point bounding box span so fast finger movements stay inside
-        const sizePx = Math.max(48, Math.min(Math.max(vw, vh), longSidePx * 2.0));
+        const maxDim = Math.max(vw, vh);
+        const sizePx = Math.max(48, Math.min(maxDim, longSidePx * 2.0));
 
         return {
             cxPx: Math.max(0, Math.min(vw, boxCx + shiftX)),
@@ -1377,10 +1373,6 @@ class VisualPerceptionEngine {
         };
     }
 
-    /**
-     * Classifies 21 3D hand keypoints (mapped into true video coordinates) into categorical
-     * gestures AND measures scale-invariant frame-to-frame fingertip articulation delta.
-     */
     private analyzeHandLandmarks(
         videoLandmarks: Float32Array,
         vw: number,
@@ -1399,10 +1391,9 @@ class VisualPerceptionEngine {
             return Math.hypot(dx, dy, dz);
         };
 
-        // Palm scale reference in true video pixels: distance from WRIST (0) to MIDDLE_MCP (9)
-        const palmScale = Math.max(8.0, dist2D(0, 9));
+        const rawPalmDist = dist2D(0, 9);
+        const palmScale = rawPalmDist > 8.0 ? rawPalmDist : 8.0;
 
-        // ─── 1. Continuous Finger Articulation Delta (Scale-Invariant) ───
         const currentNormTips = new Float32Array(15);
         const wristX = videoLandmarks.at(0) ?? 0;
         const wristY = videoLandmarks.at(1) ?? 0;
@@ -1430,8 +1421,6 @@ class VisualPerceptionEngine {
         }
         this.previousNormalizedFingerTips = currentNormTips;
 
-        // ─── 2. Finger Extension States ───
-        // Index (5-6-7-8), Middle (9-10-11-12), Ring (13-14-15-16), Pinky (17-18-19-20)
         const isFingerExtended = (mcp: number, pip: number, tip: number): boolean => {
             const wristToTip = dist2D(0, tip);
             const wristToPip = dist2D(0, pip);
@@ -1444,24 +1433,20 @@ class VisualPerceptionEngine {
         const ringExt   = isFingerExtended(13, 14, 16);
         const pinkyExt  = isFingerExtended(17, 18, 20);
 
-        // Thumb extension: tip (4) far from index MCP (5)
         const thumbToIndexMcp = dist2D(4, 5) / palmScale;
-        const thumbToIpRatio  = dist2D(0, 4) / Math.max(1e-4, dist2D(0, 3));
+        const thumbToIpRatio  = dist2D(0, 4) / (dist2D(0, 3) + 1e-4);
         const thumbExt        = thumbToIndexMcp > 0.65 && thumbToIpRatio > 1.08;
 
-        // Thumb vertical orientation (y increases downward in video pixel coordinates)
         const thumbDy = (videoLandmarks[4 * 3 + 1] - videoLandmarks[2 * 3 + 1]) / palmScale;
         const thumbDx = Math.abs(videoLandmarks[4 * 3] - videoLandmarks[2 * 3]) / palmScale;
         const thumbPointingUp   = thumbDy < -0.42 && thumbDx < Math.abs(thumbDy) * 0.95;
         const thumbPointingDown = thumbDy > 0.42  && thumbDx < Math.abs(thumbDy) * 0.95;
 
-        // Thumb-Index pinch for OK sign (👌)
         const thumbIndexPinchRatio = dist3D(4, 8) / palmScale;
         const isPinching = thumbIndexPinchRatio < 0.36;
 
         const openPalmPose = indexExt && middleExt && ringExt && pinkyExt;
 
-        // Track horizontal wrist oscillation in normalized video width for Hand Wave (👋)
         const wristNormX = vw > 0 ? wristX / vw : 0.5;
         this.wristTrajectoryBuffer.push({
             timestamp: now,
@@ -1499,22 +1484,15 @@ class VisualPerceptionEngine {
         return { category, fingerMotionDelta };
     }
 
-    /**
-     * Full 2-Stage MediaPipe Hand & Finger Pipeline:
-     * - If `this.trackedHandRoi` is null, runs Stage 1 (`hand_detector.onnx` full-frame palm detector)
-     *   to locate the hand and size the initial ROI from the detected palm box + keypoints.
-     * - Runs Stage 2 (`hand_landmarks_detector.onnx`) on the ROI, maps all 21 points into full-frame
-     *   video pixel coordinates, updates `this.trackedHandRoi` directly from the 21 detected points'
-     *   min/max bounding box for the next frame, and evaluates finger kinematics + gesture shutters.
-     */
     private async evaluateTwoStageHandPipeline(
         video: HTMLVideoElement,
         fallbackWristSeed: HandRoiRect | null,
         runEpoch: number,
-        now: number
+        now: number,
+        triggersBlocked: boolean,
     ): Promise<boolean> {
         const handSession = this.handSession;
-        if (!handSession || !this.handCtx || !this.handBuffer || this.isPaused) {
+        if (!handSession || !this.handCtx || !this.handBuffer || this.isPaused || triggersBlocked) {
             this.lastHandDetected = false;
             return false;
         }
@@ -1522,7 +1500,6 @@ class VisualPerceptionEngine {
         const vw = video.videoWidth;
         const vh = video.videoHeight;
 
-        // Stage 1: Acquire ROI from tracked 21-landmark box, or full-frame Palm Detector, or MoveNet wrist seed
         let roi = this.trackedHandRoi;
         if (!roi) {
             roi = await this.detectPalmRoiFromFullFrame(video, runEpoch);
@@ -1548,7 +1525,6 @@ class VisualPerceptionEngine {
         let results: ort.InferenceSession.OnnxValueMapType | null = null;
 
         try {
-            // Clear canvas and draw only the clamping-safe intersection so out-of-frame edges remain black-padded
             this.handCtx.fillStyle = '#000000';
             this.handCtx.fillRect(0, 0, HAND_INPUT_SIZE, HAND_INPUT_SIZE);
 
@@ -1605,7 +1581,7 @@ class VisualPerceptionEngine {
             inputTensor = new ort.Tensor('float32', buf, shape);
             results = await handSession.run({ [inputName]: inputTensor });
 
-            if (runEpoch !== this.sessionEpoch || this.isPaused) return false;
+            if (runEpoch !== this.sessionEpoch || this.isPaused || this.isTriggerGateClosed(now)) return false;
 
             let landmarksData: Float32Array | null = null;
             let presenceScore = 1.0;
@@ -1627,7 +1603,6 @@ class VisualPerceptionEngine {
             if (scalarOutputs.length >= 2) handednessVal = scalarOutputs.at(1) ?? 0.5;
 
             if (!landmarksData || presenceScore < HAND_PRESENCE_THRESHOLD) {
-                // Lost hand lock -> clear tracked ROI so Stage 1 (Palm Detector) re-acquires on next tick
                 this.trackedHandRoi = null;
                 this.lastHandDetected = false;
                 this.previousNormalizedFingerTips = null;
@@ -1637,7 +1612,6 @@ class VisualPerceptionEngine {
                 return false;
             }
 
-            // Map all 21 landmarks from 224x224 ROI coordinates back into true full-frame video pixel coordinates
             const scaleToVideo = roi.sizePx / HAND_INPUT_SIZE;
             const videoLandmarks = new Float32Array(63);
             for (let i = 0; i < 21; i++) {
@@ -1646,7 +1620,6 @@ class VisualPerceptionEngine {
                 videoLandmarks[i * 3 + 2] = landmarksData[i * 3 + 2] * scaleToVideo;
             }
 
-            // Update next frame's ROI directly from the bounding box of the 21 detected hand points!
             this.trackedHandRoi = this.computeRoiFrom21VideoLandmarks(videoLandmarks, vw, vh);
             this.lastHandDetected = true;
 
@@ -1661,16 +1634,19 @@ class VisualPerceptionEngine {
                 updatedAt: now,
             };
 
-            // Feed finger articulation directly into accumulatedMotion so subtle finger movements contribute to motion spikes
             if (fingerMotionDelta > 0) {
-                const scaledFingerEnergy = Math.min(1.5, fingerMotionDelta * 1.8);
-                this.lastMotionDelta = Math.max(this.lastMotionDelta, scaledFingerEnergy);
-                this.accumulatedMotion = Math.min(5.0, this.accumulatedMotion + scaledFingerEnergy * 0.5);
+                const scaledFingerEnergy = divisivelyNormalize(fingerMotionDelta * 1.8, KINEMATIC_PULSE_CAPACITY);
+                if (scaledFingerEnergy > this.lastMotionDelta) {
+                    this.lastMotionDelta = scaledFingerEnergy;
+                }
+                this.accumulatedMotion = divisivelyNormalize(
+                    this.accumulatedMotion + scaledFingerEnergy * 0.5,
+                    MOTION_SATURATION_CAPACITY,
+                );
                 this.lastMovementShiftAt = now;
                 this.eyeContactShiftConsumed = false;
             }
 
-            // 1) Dynamic Finger Movement Shutter (wiggling, beckoning, rapid finger articulation)
             if (fingerMotionDelta >= FINGER_MOVEMENT_MIN_DELTA) {
                 if (this.fingerMovementStartTime === null) {
                     this.fingerMovementStartTime = now;
@@ -1686,7 +1662,6 @@ class VisualPerceptionEngine {
                 this.fingerMovementStartTime = null;
             }
 
-            // 2) Categorical Hand Gesture Shutters
             if (category !== 'none') {
                 if (this.activeCandidateGesture !== category) {
                     this.activeCandidateGesture = category;
@@ -1737,19 +1712,21 @@ class VisualPerceptionEngine {
         }
     }
 
-    /**
-     * Runs MoveNet SinglePose Lightning (Apache-2.0) for upper-body presence & arm stretches,
-     * and runs the 2-Stage MediaPipe Hand Detector + 21-Point Landmark tracker,
-     * feeding articulated joint deltas into `WebcamSocialRealismTracker.computeBiologicalKeypointMotion`.
-     */
     private async evaluatePoseAndHands(
         video: HTMLVideoElement,
         runEpoch: number,
-        now: number
+        now: number,
+        triggersBlocked: boolean,
     ): Promise<void> {
-        if (this.isPaused) return;
-        const poseSession = this.poseSession;
+        if (this.isPaused || triggersBlocked) {
+            this.lastPoseDetected = false;
+            this.lastHandDetected = false;
+            this.previousPoseJoints = null;
+            this.wristStretchStartTime = null;
+            return;
+        }
 
+        const poseSession = this.poseSession;
         let fallbackWristSeed: HandRoiRect | null = null;
         let isGesturingUp = false;
         let headKeypointDelta = 0;
@@ -1838,7 +1815,7 @@ class VisualPerceptionEngine {
 
                 const inputName = poseSession.inputNames.at(0) || 'input';
                 results = await poseSession.run({ [inputName]: inputTensor });
-                if (runEpoch !== this.sessionEpoch || this.isPaused) return;
+                if (runEpoch !== this.sessionEpoch || this.isPaused || this.isTriggerGateClosed(now)) return;
 
                 const outputName = poseSession.outputNames.at(0) || 'output_0';
                 const outTensor = results[outputName] ?? Object.values(results).at(0);
@@ -1869,7 +1846,6 @@ class VisualPerceptionEngine {
 
                         this.lastPoseDetected = noseScore > 0.32 || (lShoulderScore > 0.35 && rShoulderScore > 0.35);
 
-                        // Extract joint positions for Johansson (1973) biological motion decomposition
                         const hasNose = noseScore > 0.25;
                         const hasLShoulder = lShoulderScore > 0.25;
                         const hasRShoulder = rShoulderScore > 0.25;
@@ -1922,7 +1898,7 @@ class VisualPerceptionEngine {
                             const rEDelta = (currentJoints.hasRElbow && prev.hasRElbow)
                                 ? Math.hypot(currentJoints.rElbowX - prev.rElbowX, currentJoints.rElbowY - prev.rElbowY)
                                 : 0;
-                            elbowKeypointDelta = Math.max(lEDelta, rEDelta);
+                            elbowKeypointDelta = lEDelta > rEDelta ? lEDelta : rEDelta;
 
                             const lWDelta = (currentJoints.hasLWrist && prev.hasLWrist)
                                 ? Math.hypot(currentJoints.lWristX - prev.lWristX, currentJoints.lWristY - prev.lWristY)
@@ -1930,7 +1906,7 @@ class VisualPerceptionEngine {
                             const rWDelta = (currentJoints.hasRWrist && prev.hasRWrist)
                                 ? Math.hypot(currentJoints.rWristX - prev.rWristX, currentJoints.rWristY - prev.rWristY)
                                 : 0;
-                            wristKeypointDelta = Math.max(lWDelta, rWDelta);
+                            wristKeypointDelta = lWDelta > rWDelta ? lWDelta : rWDelta;
                         }
                         this.previousPoseJoints = currentJoints;
 
@@ -2008,14 +1984,18 @@ class VisualPerceptionEngine {
             this.previousPoseJoints = null;
         }
 
-        if (runEpoch !== this.sessionEpoch || this.isPaused) return;
+        if (runEpoch !== this.sessionEpoch || this.isPaused || this.isTriggerGateClosed(now)) return;
 
-        // Run Full 2-Stage Hand Detector + 21-Point Landmark Tracker
-        const handResolved = await this.evaluateTwoStageHandPipeline(video, fallbackWristSeed, runEpoch, now);
+        const handResolved = await this.evaluateTwoStageHandPipeline(
+            video,
+            fallbackWristSeed,
+            runEpoch,
+            now,
+            false,
+        );
 
-        if (runEpoch !== this.sessionEpoch || this.isPaused) return;
+        if (runEpoch !== this.sessionEpoch || this.isPaused || this.isTriggerGateClosed(now)) return;
 
-        // Law 19, 20 & 23: Johansson Biological Motion + Flash-Hogan Minimum-Jerk + Ekman-Friesen Leakage
         const handArticulation = handResolved ? this.currentHandGesture.fingerMotionDelta : 0;
         const bioEval = this.socialRealism.computeBiologicalKeypointMotion(
             headKeypointDelta,
@@ -2028,12 +2008,16 @@ class VisualPerceptionEngine {
         this.previousBioVelocity = bioEval.nextVelocity;
 
         if (bioEval.bioMotion > 0.025) {
-            const scaledBio = Math.min(1.5, bioEval.bioMotion * 1.4);
-            this.lastMotionDelta = Math.max(this.lastMotionDelta, scaledBio);
-            this.accumulatedMotion = Math.min(5.0, this.accumulatedMotion + scaledBio * 0.45);
+            const scaledBio = divisivelyNormalize(bioEval.bioMotion * 1.4, KINEMATIC_PULSE_CAPACITY);
+            if (scaledBio > this.lastMotionDelta) {
+                this.lastMotionDelta = scaledBio;
+            }
+            this.accumulatedMotion = divisivelyNormalize(
+                this.accumulatedMotion + scaledBio * 0.45,
+                MOTION_SATURATION_CAPACITY,
+            );
         }
 
-        // Fallback wrist_stretch shutter if an arm is raised high without a specific finger gesture
         if (isGesturingUp && (!handResolved || this.currentHandGesture.gesture === 'none')) {
             if (this.wristStretchStartTime === null) {
                 this.wristStretchStartTime = now;
@@ -2050,11 +2034,6 @@ class VisualPerceptionEngine {
         }
     }
 
-    /**
-     * Runs face detection, head motion, full-frame scene diff, eye-closure,
-     * looming freeze, gaze aversion, eye contact, head nod/shake/lean-in,
-     * 2-stage palm + 21-point hand/finger gesture detection, and wrist stretch detection.
-     */
     async detectFromVideo(video: HTMLVideoElement): Promise<number> {
         if (this.isPaused) return -1;
         if (this.inferPromise) {
@@ -2107,11 +2086,13 @@ class VisualPerceptionEngine {
                 if (!scoresTensor) return -1;
 
                 const now = Date.now();
-                const dtSec = this.lastTickAt > 0 ? Math.max(0.001, (now - this.lastTickAt) / 1000) : (this.intervalMs / 1000);
-                this.lastTickAt = now;
+                const triggersBlocked = this.isTriggerGateClosed(now);
 
-                this.previousMotionDelta = this.lastMotionDelta;
-                this.previousSceneLumaDiff = this.lastSceneLumaDiff;
+                const dtSec =
+                    this.lastTickAt > 0 && now > this.lastTickAt
+                        ? (now - this.lastTickAt) / 1000
+                        : this.intervalMs / 1000;
+                this.lastTickAt = now;
 
                 const scoresData = scoresTensor.data as Float32Array;
                 let maxFaceProb = 0;
@@ -2124,7 +2105,6 @@ class VisualPerceptionEngine {
                     }
                 }
 
-                // ─── 1. FULL-FRAME VISUAL SCENE DELTA ───
                 const stridePixels = 32;
                 const sampleCount = Math.floor(planeSize / stridePixels);
                 const currentLuma = new Float32Array(sampleCount);
@@ -2134,25 +2114,15 @@ class VisualPerceptionEngine {
                     const rgbaIdx = s * stridePixels * 4;
                     const luma = (0.299 * imageData[rgbaIdx] + 0.587 * imageData[rgbaIdx + 1] + 0.114 * imageData[rgbaIdx + 2]) / 255;
                     currentLuma[s] = luma;
-                    if (this.previousLumaSample && this.previousLumaSample.length === sampleCount) {
+                    if (!triggersBlocked && !this.needsBaselineReanchor && this.previousLumaSample && this.previousLumaSample.length === sampleCount) {
                         lumaDiffSum += Math.abs(luma - this.previousLumaSample[s]);
                     }
                 }
 
-                let meanLumaDiff = 0;
-                let sceneDelta = 0;
-                if (this.previousLumaSample && this.previousLumaSample.length === sampleCount) {
-                    meanLumaDiff = lumaDiffSum / sampleCount;
-                    sceneDelta = meanLumaDiff > 0.035 ? (meanLumaDiff - 0.035) * 6.0 : 0;
-                }
-                this.lastSceneLumaDiff = meanLumaDiff;
-
-                // ─── 2. HEAD MOTION & CENTROID ACCUMULATOR ───
-                const hadPreviousBox = this.previousBox !== null;
-                let faceMotionDelta = 0;
+                const faceDetected = Boolean(maxFaceProb >= this.probabilityThreshold && boxesTensor && bestAnchorIdx >= 0);
                 let faceBoxBounds: FaceBoxBounds | null = null;
                 let faceBoxNorm: { cx: number; cy: number; area: number } | null = null;
-                const faceDetected = Boolean(maxFaceProb >= this.probabilityThreshold && boxesTensor && bestAnchorIdx >= 0);
+                let faceCenter: { cx: number; cy: number; area: number } | null = null;
 
                 if (faceDetected && boxesTensor) {
                     const boxesData = boxesTensor.data as Float32Array;
@@ -2163,48 +2133,102 @@ class VisualPerceptionEngine {
                     const py2 = Math.max(0, Math.min(1, boxesData[bIdx + 3])) * MODEL_INPUT_HEIGHT;
 
                     faceBoxBounds = { x1: px1, y1: py1, x2: px2, y2: py2 };
-
                     const cx = (px1 + px2) / 2;
                     const cy = (py1 + py2) / 2;
                     const area = Math.max(0, (px2 - px1) * (py2 - py1));
+                    faceCenter = { cx, cy, area };
                     faceBoxNorm = {
                         cx: cx / MODEL_INPUT_WIDTH,
                         cy: cy / MODEL_INPUT_HEIGHT,
                         area: area / (MODEL_INPUT_WIDTH * MODEL_INPUT_HEIGHT),
                     };
+                }
 
+                // ─── PERCEPTUAL FLOOR RE-ANCHORING (ZERO STALE DIFF SPIKES) ───
+                if (triggersBlocked || this.needsBaselineReanchor) {
+                    this.previousLumaSample = currentLuma;
+                    this.ambientLumaBaseline = new Float32Array(currentLuma);
+                    this.previousBox = faceCenter;
+                    this.baselineBoxArea = faceBoxNorm ? faceBoxNorm.area : null;
+                    this.lastDetectedStatus = faceDetected;
+                    this.accumulatedMotion = 0;
+                    this.lastMotionDelta = 0;
+                    this.previousMotionDelta = 0;
+                    this.lastSceneLumaDiff = 0;
+                    this.previousSceneLumaDiff = 0;
+                    this.clearShutterDwellClocks();
+
+                    if (faceDetected && faceBoxBounds) {
+                        await this.evaluateGaze(video, faceBoxBounds, 0, runEpoch, now, true);
+                    } else {
+                        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: now };
+                    }
+
+                    this.latestSocialSnapshot = this.socialRealism.updateGazeAndProxemics(
+                        this.currentGaze.mode,
+                        faceBoxNorm ? faceBoxNorm.area : null,
+                        now,
+                    );
+                    syncLiveVisualRealismState({
+                        accumulatedFaceMotion: 0,
+                        gazeMode: this.currentGaze.mode,
+                        gazeUpdatedAt: this.currentGaze.updatedAt,
+                        webcamSnapshot: this.latestSocialSnapshot,
+                    });
+
+                    if (!triggersBlocked) {
+                        this.needsBaselineReanchor = false;
+                    }
+                    return maxFaceProb;
+                }
+
+                this.previousMotionDelta = this.lastMotionDelta;
+                this.previousSceneLumaDiff = this.lastSceneLumaDiff;
+
+                let meanLumaDiff = 0;
+                let sceneDelta = 0;
+                if (this.previousLumaSample && this.previousLumaSample.length === sampleCount) {
+                    meanLumaDiff = lumaDiffSum / sampleCount;
+                    sceneDelta = meanLumaDiff > 0.035 ? (meanLumaDiff - 0.035) * 6.0 : 0;
+                }
+                this.lastSceneLumaDiff = meanLumaDiff;
+
+                const hadPreviousBox = this.previousBox !== null;
+                let faceMotionDelta = 0;
+                if (faceCenter) {
                     if (this.previousBox) {
-                        const dx = (cx - this.previousBox.cx) / MODEL_INPUT_WIDTH;
-                        const dy = (cy - this.previousBox.cy) / MODEL_INPUT_HEIGHT;
-                        const dArea = Math.abs(area - this.previousBox.area) / (MODEL_INPUT_WIDTH * MODEL_INPUT_HEIGHT);
-                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        const dx = (faceCenter.cx - this.previousBox.cx) / MODEL_INPUT_WIDTH;
+                        const dy = (faceCenter.cy - this.previousBox.cy) / MODEL_INPUT_HEIGHT;
+                        const dArea = Math.abs(faceCenter.area - this.previousBox.area) / (MODEL_INPUT_WIDTH * MODEL_INPUT_HEIGHT);
+                        const dist = Math.hypot(dx, dy);
 
                         const rawMotion = dist * 2.5 + dArea * 4.0;
                         faceMotionDelta = rawMotion > 0.02 ? rawMotion : 0;
                     }
-                    this.previousBox = { cx, cy, area };
+                    this.previousBox = faceCenter;
                 } else {
                     this.previousBox = null;
                 }
 
-                const combinedMotionDelta = Math.max(faceMotionDelta, sceneDelta);
+                const combinedMotionDelta = faceMotionDelta > sceneDelta ? faceMotionDelta : sceneDelta;
                 const decayFactor = Math.pow(faceDetected ? 0.82 : 0.70, dtSec);
                 if (combinedMotionDelta > 0) {
                     this.lastMotionDelta = combinedMotionDelta;
-                    this.accumulatedMotion = Math.min(5.0, (this.accumulatedMotion * decayFactor) + combinedMotionDelta);
+                    this.accumulatedMotion = divisivelyNormalize(
+                        (this.accumulatedMotion * decayFactor) + combinedMotionDelta,
+                        MOTION_SATURATION_CAPACITY,
+                    );
                 } else {
                     this.lastMotionDelta = 0;
                     this.accumulatedMotion *= decayFactor;
                 }
 
-                // Record shift of movement before eye contact (ignores motionless staring & baseline init)
                 const faceJustReappeared = !hadPreviousBox && faceDetected && this.lastDetectedStatus !== null;
                 if (combinedMotionDelta >= EYE_CONTACT_MIN_SHIFT_DELTA || faceJustReappeared) {
                     this.lastMovementShiftAt = now;
                     this.eyeContactShiftConsumed = false;
                 }
 
-                // ─── 3. DOZING OFF SHUTTER (EYE CLOSURE) ───
                 if (faceDetected && faceBoxBounds && faceMotionDelta < 0.06) {
                     const isEyesClosed = this.evaluateEyeClosure(imageData, faceBoxBounds);
                     if (isEyesClosed) {
@@ -2225,12 +2249,10 @@ class VisualPerceptionEngine {
                     this.eyesClosedStartTime = null;
                 }
 
-                // ─── 4. LOOMING FREEZE SHUTTER (SHOW-AND-TELL) ───
-                this.evaluateLoomingFreeze(currentLuma, now, dtSec);
+                this.evaluateLoomingFreeze(currentLuma, now, dtSec, false);
 
-                // ─── 5. GAZE LOCK-AWAY & DIRECT EYE CONTACT SHUTTER ───
                 if (faceDetected && faceBoxBounds && faceMotionDelta < 0.22) {
-                    await this.evaluateGaze(video, faceBoxBounds, faceMotionDelta, runEpoch, now);
+                    await this.evaluateGaze(video, faceBoxBounds, faceMotionDelta, runEpoch, now, false);
                 } else {
                     this.gazeAwayStartTime = null;
                     this.eyeContactStartTime = null;
@@ -2239,28 +2261,22 @@ class VisualPerceptionEngine {
                     }
                 }
 
-                // ─── 6. HEAD NOD, HEAD SHAKE & LEAN-IN SHUTTERS ───
-                if (runEpoch === this.sessionEpoch && !this.isPaused) {
+                if (runEpoch === this.sessionEpoch && !this.isPaused && !this.isTriggerGateClosed(now)) {
                     if (faceDetected && faceBoxNorm) {
-                        this.evaluateHeadGesturesAndProximity(faceBoxNorm.cx, faceBoxNorm.cy, faceBoxNorm.area, now, dtSec);
+                        this.evaluateHeadGesturesAndProximity(faceBoxNorm.cx, faceBoxNorm.cy, faceBoxNorm.area, now, dtSec, false);
                     } else {
                         this.leanInStartTime = null;
                         const lastSample = this.trajectoryBuffer.at(-1);
-                        if (
-                            lastSample &&
-                            now - lastSample.timestamp > 1500
-                        ) {
+                        if (lastSample && now - lastSample.timestamp > 1500) {
                             this.trajectoryBuffer = [];
                         }
                     }
                 }
 
-                // ─── 7. POSE + 2-STAGE FULL-FRAME PALM & 21-PT HAND/FINGER SHUTTERS ───
-                if (runEpoch === this.sessionEpoch && !this.isPaused) {
-                    await this.evaluatePoseAndHands(video, runEpoch, now);
+                if (runEpoch === this.sessionEpoch && !this.isPaused && !this.isTriggerGateClosed(now)) {
+                    await this.evaluatePoseAndHands(video, runEpoch, now, false);
                 }
 
-                // ─── 8. UPDATE UNIFIED FRONT-CAMERA SOCIAL REALISM SNAPSHOT & PUSH (LAWS 21–23) ───
                 this.latestSocialSnapshot = this.socialRealism.updateGazeAndProxemics(
                     this.currentGaze.mode,
                     faceBoxNorm ? faceBoxNorm.area : null,
@@ -2334,46 +2350,7 @@ class VisualPerceptionEngine {
         this.onMotionSpike = options.onMotionSpike ?? null;
         this.onVisualShutter = options.onVisualShutter ?? null;
         this.intervalMs = resolveInterval(options.intervalMs);
-        this.lastDetectedStatus = null;
-        this.accumulatedMotion = 0;
-        this.lastMotionDelta = 0;
-        this.previousMotionDelta = 0;
-        this.lastSceneLumaDiff = 0;
-        this.previousSceneLumaDiff = 0;
-        this.lastPoseDetected = false;
-        this.lastHandDetected = false;
-        this.lastTickAt = 0;
-        this.previousBox = null;
-        this.previousPoseJoints = null;
-        this.previousBioVelocity = 0;
-        this.socialRealism.reset();
-        this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
-        this.previousLumaSample = null;
-        this.ambientLumaBaseline = null;
-        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
-        this.trackedHandRoi = null;
-        this.currentHandGesture = { gesture: 'none', confidence: 0, fingerMotionDelta: 0, handedness: 'unknown', updatedAt: 0 };
-        this.previousNormalizedFingerTips = null;
-        this.wristTrajectoryBuffer = [];
-        this.activeCandidateGesture = 'none';
-        this.candidateGestureStartTime = null;
-        this.fingerMovementStartTime = null;
-        this.lastMovementShiftAt = 0;
-        this.eyeContactShiftConsumed = true;
-        this.trajectoryBuffer = [];
-        this.baselineBoxArea = null;
-        this.eyesClosedStartTime = null;
-        this.loomingFreezeStartTime = null;
-        this.gazeAwayStartTime = null;
-        this.eyeContactStartTime = null;
-        this.wristStretchStartTime = null;
-        this.leanInStartTime = null;
-        syncLiveVisualRealismState({
-            accumulatedFaceMotion: 0,
-            gazeMode: 'unknown',
-            gazeUpdatedAt: 0,
-            webcamSnapshot: this.latestSocialSnapshot,
-        });
+        this.resetBaseline();
 
         if (options.devicePreference) {
             this.setDevicePreference(options.devicePreference);
@@ -2433,46 +2410,7 @@ class VisualPerceptionEngine {
         this.onPresenceChange = null;
         this.onMotionSpike = null;
         this.onVisualShutter = null;
-        this.lastDetectedStatus = null;
-        this.accumulatedMotion = 0;
-        this.lastMotionDelta = 0;
-        this.previousMotionDelta = 0;
-        this.lastSceneLumaDiff = 0;
-        this.previousSceneLumaDiff = 0;
-        this.lastPoseDetected = false;
-        this.lastHandDetected = false;
-        this.lastTickAt = 0;
-        this.previousBox = null;
-        this.previousPoseJoints = null;
-        this.previousBioVelocity = 0;
-        this.socialRealism.reset();
-        this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
-        this.previousLumaSample = null;
-        this.ambientLumaBaseline = null;
-        this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
-        this.trackedHandRoi = null;
-        this.currentHandGesture = { gesture: 'none', confidence: 0, fingerMotionDelta: 0, handedness: 'unknown', updatedAt: 0 };
-        this.previousNormalizedFingerTips = null;
-        this.wristTrajectoryBuffer = [];
-        this.activeCandidateGesture = 'none';
-        this.candidateGestureStartTime = null;
-        this.fingerMovementStartTime = null;
-        this.lastMovementShiftAt = 0;
-        this.eyeContactShiftConsumed = true;
-        this.trajectoryBuffer = [];
-        this.baselineBoxArea = null;
-        this.eyesClosedStartTime = null;
-        this.loomingFreezeStartTime = null;
-        this.gazeAwayStartTime = null;
-        this.eyeContactStartTime = null;
-        this.wristStretchStartTime = null;
-        this.leanInStartTime = null;
-        syncLiveVisualRealismState({
-            accumulatedFaceMotion: 0,
-            gazeMode: 'unknown',
-            gazeUpdatedAt: 0,
-            webcamSnapshot: this.latestSocialSnapshot,
-        });
+        this.resetBaseline();
         this.setStatus('idle');
 
         if (scheduleIdleUnload && this.session) {
@@ -2482,45 +2420,16 @@ class VisualPerceptionEngine {
 
     resetBaseline(): void {
         this.lastDetectedStatus = null;
-        this.accumulatedMotion = 0;
-        this.lastMotionDelta = 0;
-        this.previousMotionDelta = 0;
-        this.lastSceneLumaDiff = 0;
-        this.previousSceneLumaDiff = 0;
+        this.perceptualFloorReadyAt = 0;
+        this.needsBaselineReanchor = true;
         this.lastPoseDetected = false;
         this.lastHandDetected = false;
         this.lastTickAt = 0;
-        this.previousBox = null;
-        this.previousPoseJoints = null;
-        this.previousBioVelocity = 0;
         this.socialRealism.reset();
         this.latestSocialSnapshot = { ...DEFAULT_WEBCAM_REALISM_SNAPSHOT };
-        this.previousLumaSample = null;
-        this.ambientLumaBaseline = null;
         this.currentGaze = { mode: 'unknown', yawDeg: 0, pitchDeg: 0, updatedAt: 0 };
-        this.trackedHandRoi = null;
         this.currentHandGesture = { gesture: 'none', confidence: 0, fingerMotionDelta: 0, handedness: 'unknown', updatedAt: 0 };
-        this.previousNormalizedFingerTips = null;
-        this.wristTrajectoryBuffer = [];
-        this.activeCandidateGesture = 'none';
-        this.candidateGestureStartTime = null;
-        this.fingerMovementStartTime = null;
-        this.lastMovementShiftAt = 0;
-        this.eyeContactShiftConsumed = true;
-        this.trajectoryBuffer = [];
-        this.baselineBoxArea = null;
-        this.eyesClosedStartTime = null;
-        this.loomingFreezeStartTime = null;
-        this.gazeAwayStartTime = null;
-        this.eyeContactStartTime = null;
-        this.wristStretchStartTime = null;
-        this.leanInStartTime = null;
-        syncLiveVisualRealismState({
-            accumulatedFaceMotion: 0,
-            gazeMode: 'unknown',
-            gazeUpdatedAt: 0,
-            webcamSnapshot: this.latestSocialSnapshot,
-        });
+        this.resetAccumulatedMotion();
     }
 
     private scheduleNextTick(epoch: number, delayMs: number): void {
@@ -2548,7 +2457,7 @@ class VisualPerceptionEngine {
                     const maxFaceProb = await this.detectFromVideo(video);
                     if (!this.monitoringActive || epoch !== this.monitorEpoch || this.isPaused) return;
 
-                    if (maxFaceProb >= 0) {
+                    if (maxFaceProb >= 0 && !this.isTriggerGateClosed(Date.now())) {
                         const isFaceDetected = maxFaceProb >= this.probabilityThreshold;
                         const isAnythingDetected =
                             isFaceDetected ||
@@ -2577,7 +2486,7 @@ class VisualPerceptionEngine {
         } finally {
             if (this.monitoringActive && epoch === this.monitorEpoch) {
                 const elapsed = performance.now() - tickStart;
-                const nextDelay = Math.max(0, this.intervalMs - elapsed);
+                const nextDelay = this.intervalMs > elapsed ? this.intervalMs - elapsed : 0;
                 this.scheduleNextTick(epoch, nextDelay);
             }
         }
