@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import type { Character, InteractionData, HistoryMessage, viewMode } from '../types';
-import { getCharacterImageUrlFallback, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
+import { getCharacterImageUrlWithFallback, getLocationImageUrl, getMultiplayerCharacterImageUrl } from '../storages/serverStorage';
 import { getCurrentLocationId } from '../utilities/locationLogic';
 import {
     getCharacterTimelineKey,
@@ -61,7 +61,7 @@ function resolvePortrait(
         return filename;
     }
 
-    const localUrl = getCharacterImageUrlFallback(characterId, filename);
+    const localUrl = getCharacterImageUrlWithFallback(characterId, filename);
     const mpUrl = isMultiplayerChat ? getMultiplayerCharacterImageUrl(characterId, filename) : null;
 
     return localUrl || mpUrl;
