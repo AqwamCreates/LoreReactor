@@ -419,16 +419,34 @@ function normalizeImageDataString(dataOrUrl: string): string {
   return dataOrUrl;
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 async function fetchImageAsBase64(url: string, signal?: AbortSignal): Promise<string | null> {
   if (signal?.aborted) return null;
   try {
     const response = await fetch(url, { cache: 'no-store', signal });
-    if (!response.ok) return null;
-    const data = await response.json();
-    if (data && typeof data.base64 === 'string') {
-      return data.base64.includes(',') ? data.base64.split(',')[1] : data.base64;
+    if (!response.ok || signal?.aborted) return null;
+
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('application/json') || contentType.includes('text/plain')) {
+      const data = await response.json().catch(() => null);
+      if (data && typeof data.base64 === 'string' && data.base64) {
+        return data.base64.includes(',') ? data.base64.split(',')[1] : data.base64;
+      }
+      return null;
     }
-    return null;
+
+    const buffer = await response.arrayBuffer();
+    if (!buffer || buffer.byteLength === 0 || signal?.aborted) return null;
+    return arrayBufferToBase64(buffer);
   } catch {
     return null;
   }
@@ -5057,7 +5075,8 @@ async function resolveCharacterPortraitBase64(
   if (signal?.aborted) return null;
 
   const images = appearanceChar.images;
-  const neutralFilename = images?.neutral || 'neutral';
+  if (!images) return null;
+
   const candidateFilenames: string[] = [];
   const pushUnique = (filename?: string) => {
     if (filename && !candidateFilenames.includes(filename)) {
@@ -5066,16 +5085,17 @@ async function resolveCharacterPortraitBase64(
   };
 
   if (charNotSafeForWorkAction) {
-    pushUnique(images?.[charNotSafeForWorkAction]);
+    pushUnique(images[charNotSafeForWorkAction]);
   }
   const exprKey = charExpression || 'neutral';
-  pushUnique(images?.[exprKey]);
-  pushUnique(images?.neutral);
+  pushUnique(images[exprKey]);
+  pushUnique(images.neutral);
 
   if (candidateFilenames.length === 0) {
-    pushUnique(exprKey);
+    return null;
   }
 
+  // 1. Singleplayer / local character_images in exact priority order (nsfw -> expr -> neutral)
   for (const filename of candidateFilenames) {
     if (signal?.aborted) return null;
 
@@ -5094,7 +5114,7 @@ async function resolveCharacterPortraitBase64(
     const localUrl = await getCharacterImageUrlWithFallback(
       appearanceChar.id,
       filename,
-      neutralFilename,
+      filename,
     );
     if (signal?.aborted) return null;
 
@@ -5107,12 +5127,24 @@ async function resolveCharacterPortraitBase64(
         if (fetched) return fetched;
       }
     }
+  }
 
-    if (isMultiplayerSession) {
+  // 2. Isolated multiplayer_character_images ONLY in an active multiplayer session
+  if (isMultiplayerSession) {
+    for (const filename of candidateFilenames) {
+      if (signal?.aborted) return null;
+      if (
+        filename.startsWith('data:') ||
+        filename.startsWith('http://') ||
+        filename.startsWith('https://')
+      ) {
+        continue;
+      }
+
       const mpUrl = await getMultiplayerCharacterImageUrlWithFallback(
         appearanceChar.id,
         filename,
-        neutralFilename,
+        filename,
       );
       if (signal?.aborted) return null;
 
@@ -5846,7 +5878,14 @@ export async function prepareTurnPromptSnapshot(
     const drafts: BaseTrackedImageDraft[] = [];
     if (signal?.aborted) return drafts;
     if (imageType === 'character' && !excludedSet.has('Character Image Instructions')) {
-      const isMultiplayerSession = options?.isMultiplayerChat ?? Boolean(useChatStore.getState().multiplayerData);
+      const mpData = useChatStore.getState().multiplayerData;
+      const isMultiplayerSession =
+        options?.isMultiplayerChat ??
+        Boolean(
+          mpData &&
+            (mpData.id === interactionData.id ||
+              mpData.interactionDataIds?.includes(interactionData.id)),
+        );
       const colocatedParticipants = getCoLocatedParticipants(interactionData, character, ctx.timelineId);
       const protagonistIds = new Set<string>(interactionData.protagonistIds || []);
       const charsToProcess = [character, ...colocatedParticipants.filter(p => p.id !== character.id)]
