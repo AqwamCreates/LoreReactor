@@ -10,25 +10,25 @@ import type {
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { useChatStore } from '../hooks/useChatStore';
 import { getLanguageModelEngine } from '../services/LanguageModelEngine';
-import { 
-    uploadCharacterImage, 
-    getCharacterImageUrl, 
+import {
+    uploadCharacterImage,
+    getCharacterImageUrl,
     uploadCharacterVoice,
     cloneCharacterImage,
     cloneCharacterVoice,
 } from '../storages/serverStorage';
-import { 
-    getInitiativeWeightValueFromText, 
-    getChatProbabilityValue, 
-    getMaximumChatStaminaValueFromText, 
+import {
+    getInitiativeWeightValueFromText,
+    getChatProbabilityValue,
+    getMaximumChatStaminaValueFromText,
     getChatStaminaRegenerationRateValueFromText,
-    getNameSensitivityValueFromText, 
-    getChatImpatienceSensitivityValueFromText, 
+    getNameSensitivityValueFromText,
+    getChatImpatienceSensitivityValueFromText,
     getVisualSensitivityValueFromText,
     getAudioSensitivityValueFromText,
-    getSkipProbabilityValueFromText, 
-    getMemoryRetentionWeightValueFromText, 
-    getContextSensitivityValueFromText, 
+    getSkipProbabilityValueFromText,
+    getMemoryRetentionWeightValueFromText,
+    getContextSensitivityValueFromText,
     getMaximumActionStaminaValueFromText,
     getActionStaminaRegenerationRateValueFromText
 } from '../utilities/traitDetection';
@@ -52,10 +52,10 @@ import { getCoLocatedParticipants, getCoLocatedProtagonists } from '../utilities
 import '../main.css';
 import { defaultCharacterTools } from '../dictionaries/defaults';
 import { characterToolDescriptions, toolLabels } from '../dictionaries/texts';
-import { emotions } from '../dictionaries/characterPresets';
+import { emotions, notSafeForWorkActions } from '../dictionaries/characterPresets';
+import { useNotSafeForWorkEnabled } from '../services/NotSafeForWorkEngine';
 
 // ─── Defaults ───────────────────────────────────────────────────────
-
 const DEFAULT_INITIATIVE_WEIGHT = 1.2;
 const DEFAULT_CHAT_PROBABILITY = 0.5;
 const DEFAULT_MAXIMUM_CHAT_STAMINA = 4;
@@ -134,7 +134,6 @@ export function CharacterEditorModal({
 
     const interactionData = useChatStore(state => state.interactionData);
     const selectedLanguageModelId = useChatStore(state => state.selectedLanguageModel?.id ?? state.selectedLanguageModelId ?? null);
-
     const localProtagonistId = useChatStore(state => {
         if (state.localProtagonist?.id) return state.localProtagonist.id;
         const mpData = state.multiplayerData;
@@ -151,7 +150,10 @@ export function CharacterEditorModal({
         return allLanguageModels.find(model => model.id === selectedLanguageModelId) ?? null;
     }, [selectedLanguageModelId, allLanguageModels]);
 
+    const isNsfwEnabled = useNotSafeForWorkEnabled();
+
     const [activeTab, setActiveTab] = useState<EditorTabId>('general');
+
     const [name, setName] = useState(selectedItem?.name || '');
     const [description, setDescription] = useState(selectedItem?.description || '');
     const [systemPrompt, setSystemPrompt] = useState(selectedItem?.systemPrompt || '');
@@ -167,27 +169,31 @@ export function CharacterEditorModal({
         }
         return null;
     });
-    
+
     // Dual TokenSampler States + Search Queries for EntitySelect
     const [selectedLanguageModelTokenSamplerId, setSelectedLanguageModelTokenSamplerId] = useState<string>(selectedItem?.languageModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
     const [languageModelTokenSamplerSearch, setLanguageModelTokenSamplerSearch] = useState('');
+
     const [selectedTextToSpeechModelTokenSamplerId, setSelectedTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.textToSpeechModelTokenSampler?.id || (allTokenSamplers[0]?.id || ''));
     const [textToSpeechModelTokenSamplerSearch, setTextToSpeechModelTokenSamplerSearch] = useState('');
-    
+
     // Retrieval Configuration States + Search Queries for EntitySelect
     const [selectedDialogueRetrievalConfigurationId, setSelectedDialogueRetrievalConfigurationId] = useState<string>(selectedItem?.dialogueRetrievalConfiguration?.id || '');
     const [dialogueRetrievalSearch, setDialogueRetrievalSearch] = useState('');
+
     const [selectedStarterPromptRetrievalConfigurationId, setSelectedStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.starterPromptRetrievalConfiguration?.id || '');
     const [starterPromptRetrievalSearch, setStarterPromptRetrievalSearch] = useState('');
+
     const [selectedKnowledgeRetrievalConfigurationId, setSelectedKnowledgeRetrievalConfigurationId] = useState<string>(selectedItem?.knowledgeRetrievalConfiguration?.id || '');
     const [knowledgeRetrievalSearch, setKnowledgeRetrievalSearch] = useState('');
+
     const [selectedMemoryRetrievalConfigurationId, setSelectedMemoryRetrievalConfigurationId] = useState<string>(selectedItem?.memoryRetrievalConfiguration?.id || '');
     const [memoryRetrievalSearch, setMemoryRetrievalSearch] = useState('');
-    
+
     // Stop patterns on Character
     const [selectedStopPatternIds, setSelectedStopPatternIds] = useState<string[]>(selectedItem?.stopPatterns?.map(sp => sp.id) || []);
     const [stopPatternSearch, setStopPatternSearch] = useState('');
-    
+
     const [isUploading, setIsUploading] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -219,8 +225,8 @@ export function CharacterEditorModal({
 
     const initialTools: Record<tool, boolean> = {} as Record<tool, boolean>;
     for (const key of Object.keys(defaultCharacterTools) as tool[]) {
-        initialTools[key] = selectedItem?.tools?.[key] !== undefined 
-            ? selectedItem.tools[key] 
+        initialTools[key] = selectedItem?.tools?.[key] !== undefined
+            ? selectedItem.tools[key]
             : defaultCharacterTools[key];
     }
     const [tools, setTools] = useState<Record<tool, boolean>>(initialTools);
@@ -233,7 +239,7 @@ export function CharacterEditorModal({
     const [textCharacterInjections, setTextCharacterInjections] = useState<TextCharacterInjection[]>(selectedItem?.textCharacterInjections ?? []);
     const [dialoguePrompts, setDialoguePrompts] = useState<DialoguePrompt[]>(selectedItem?.dialoguePrompts ?? []);
     const [knowledgePrompts, setKnowledgePrompts] = useState<KnowledgePrompt[]>(selectedItem?.knowledgePrompts ?? []);
-    
+
     // Starter Prompts State
     const [starterPrompts, setStarterPrompts] = useState<StarterPrompt[]>(selectedItem?.starterPrompts ?? []);
     const [showStarterPromptEditor, setShowStarterPromptEditor] = useState(false);
@@ -269,8 +275,10 @@ export function CharacterEditorModal({
     const [memorySearchSpaces, setMemorySearchSpaces] = useState<memorySearchSpace[]>(selectedItem?.memorySearchSpaces ?? ['self', 'listener', 'co-located protagonists', 'co-located non-protagonists']);
 
     const [memoryPrompts, setMemoryPrompts] = useState<Record<string, string>>(selectedItem?.memoryPrompts ?? {});
+
     const [aliases, setAliases] = useState<string[]>(selectedItem?.aliases ?? []);
     const [newAliasInput, setNewAliasInput] = useState('');
+
     const [knownCharacterNames, setKnownCharacterNames] = useState<Record<string, string[]>>(selectedItem?.knownCharacterNames ?? {});
     const initialKnownCharacterNamesRef = useRef<Record<string, string[]>>(selectedItem?.knownCharacterNames ?? {});
     const [selectedCharForKnownName, setSelectedCharForKnownName] = useState('');
@@ -294,7 +302,13 @@ export function CharacterEditorModal({
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const tokenCountTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
     const effectiveCharacterId = selectedItem?.id || pendingCharacterId || '';
+
+    const visibleEmotionImageCount = useMemo(() => {
+        if (isNsfwEnabled) return Object.keys(emotionImages).length;
+        return Object.keys(emotionImages).filter(k => !notSafeForWorkActions.includes(k as any)).length;
+    }, [emotionImages, isNsfwEnabled]);
 
     const handleToolToggle = (toolName: tool) => {
         if (isReadOnly) return;
@@ -340,7 +354,6 @@ export function CharacterEditorModal({
     };
 
     const effectiveCharacterIdForConfig = effectiveCharacterId;
-
     const [quickConfigFeedback, setQuickConfigFeedback] = useState<{
         label: string;
         addedNames: { charName: string; names: string[] }[];
@@ -386,7 +399,7 @@ export function CharacterEditorModal({
 
     const handleKnowCurrentProtagonist = () => {
         if (!localProtagonistId) return;
-        const protagChar = allCharacters.find(c => c.id === localProtagonistId) 
+        const protagChar = allCharacters.find(c => c.id === localProtagonistId)
             || interactionData?.participants.find(p => p.id === localProtagonistId);
         if (protagChar) mergeKnownNames([protagChar]);
     };
@@ -485,12 +498,10 @@ export function CharacterEditorModal({
     const hasLocalProtagonist = !!localProtagonistId;
     const hasProtagonists = (interactionData?.protagonistIds?.length ?? 0) > 0;
     const hasParticipants = (interactionData?.participants?.length ?? 0) > 0;
-
     const coLocatedProtagonistCount = useMemo(() => {
         if (!interactionData || !selectedItem) return 0;
         return getCoLocatedProtagonists(interactionData, selectedItem).length;
     }, [interactionData, selectedItem]);
-
     const coLocatedParticipantCount = useMemo(() => {
         if (!interactionData || !selectedItem) return 0;
         return getCoLocatedParticipants(interactionData, selectedItem).length;
@@ -522,6 +533,7 @@ export function CharacterEditorModal({
             tokenEngine.setRunningModels(runningLanguageModels ?? {});
             tokenEngine.setContext(selectedLanguageModel);
         }
+
         const rafId = requestAnimationFrame(() => {
             const fields: Array<{ key: keyof TokenCounts; text: string }> = [
                 { key: 'systemPrompt', text: selectedItem?.systemPrompt || '' },
@@ -544,6 +556,7 @@ export function CharacterEditorModal({
 
     const handleSystemPromptBlur = () => {
         if (isReadOnly) return;
+
         const currentIW = Number.parseFloat(initiativeWeightStr);
         const currentCP = Number.parseFloat(chatProbabilityStr);
         const currentMS = Number.parseFloat(maximumChatStaminaStr);
@@ -619,14 +632,15 @@ export function CharacterEditorModal({
         for (const file of files) {
             const isImage = file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].some(ext => file.name.toLowerCase().endsWith(ext));
             const isAudio = file.type.startsWith('audio/') || ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].some(ext => file.name.toLowerCase().endsWith(ext));
+
             if (isImage) {
                 setImageFile(file);
                 setImagePreview(URL.createObjectURL(file));
                 setActiveTab('general');
             } else if (isAudio) {
-                if (file.size > MAX_VOICE_FILE_SIZE) { 
-                    setSubmitError(`Voice file "${file.name}" too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum is 5MB.`); 
-                    continue; 
+                if (file.size > MAX_VOICE_FILE_SIZE) {
+                    setSubmitError(`Voice file "${file.name}" too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum is 5MB.`);
+                    continue;
                 }
                 droppedAudioFiles.push(file);
             }
@@ -638,11 +652,13 @@ export function CharacterEditorModal({
             try {
                 const addedVoices: Voice[] = [];
                 const addedTranscriptions: PendingVoiceTranscription[] = [];
+
                 for (const audioFile of droppedAudioFiles) {
                     const storedVoiceId = await uploadCharacterVoice(effectiveCharacterId, audioFile, uuidv4());
                     addedVoices.push({ id: storedVoiceId });
                     addedTranscriptions.push({ voiceId: storedVoiceId, file: audioFile });
                 }
+
                 setVoices(prev => [...prev, ...addedVoices]);
                 setPendingVoiceTranscriptions(prev => [...prev, ...addedTranscriptions]);
                 setActiveTab('general');
@@ -795,6 +811,7 @@ export function CharacterEditorModal({
                         finalImages[expr] = clonedFilename;
                     }
                 }
+
                 const clonedVoices: Voice[] = [];
                 for (const v of finalVoices) {
                     const clonedVoiceFilename = await cloneCharacterVoice(
@@ -811,12 +828,13 @@ export function CharacterEditorModal({
                 }
                 finalVoices = clonedVoices;
             }
+
             if (imageFile) {
-                try { 
-                    finalImages.neutral = await uploadCharacterImage(targetCharacterId, imageFile); 
-                } catch { 
-                    setSubmitError("Failed to upload image."); 
-                    return null; 
+                try {
+                    finalImages.neutral = await uploadCharacterImage(targetCharacterId, imageFile);
+                } catch {
+                    setSubmitError("Failed to upload image.");
+                    return null;
                 }
             } else if (!imagePreview) {
                 delete finalImages.neutral;
@@ -902,7 +920,6 @@ export function CharacterEditorModal({
             finalCRS = crsValid ? rawCRS : (selectedItem.contextSensitivity ?? DEFAULT_CONTEXT_SENSITIVITY);
             finalMAS = masValid ? Math.round(rawMAS) : (selectedItem.maximumActionStamina ?? DEFAULT_MAXIMUM_ACTION_STAMINA);
             finalASRR = asrrValid ? rawASRR : (selectedItem.actionStaminaRegenerationRate ?? DEFAULT_ACTION_STAMINA_REGENERATION_RATE);
-
             if (finalIW === -1 && finalCP === -1 && finalMS === -1) {
                 const t = `${name} ${description} ${systemPrompt}`;
                 finalIW = getInitiativeWeightValueFromText(t);
@@ -927,7 +944,6 @@ export function CharacterEditorModal({
             finalCRS = crsValid ? rawCRS : DEFAULT_CONTEXT_SENSITIVITY;
             finalMAS = masValid ? Math.round(rawMAS) : DEFAULT_MAXIMUM_ACTION_STAMINA;
             finalASRR = asrrValid ? rawASRR : DEFAULT_ACTION_STAMINA_REGENERATION_RATE;
-
             if (rawIW === -1 && rawCP === -1 && rawMS === -1) {
                 const t = `${name} ${description} ${systemPrompt}`;
                 const dIW = getInitiativeWeightValueFromText(t);
@@ -997,7 +1013,7 @@ export function CharacterEditorModal({
             languageModelTokenSampler: finalLanguageModelTokenSampler,
             textToSpeechModelTokenSampler: finalTextToSpeechModelTokenSampler,
             stopPatterns: finalStopPatterns.length > 0 ? finalStopPatterns : undefined,
-            
+
             dialogueRetrievalConfiguration: finalDialogueRetrievalConfiguration,
             starterPromptRetrievalConfiguration: finalStarterPromptRetrievalConfiguration,
             knowledgeRetrievalConfiguration: finalKnowledgeRetrievalConfiguration,
@@ -1018,11 +1034,12 @@ export function CharacterEditorModal({
             numberOfMessagesToDisableMetaThinkInstructions: Number.isNaN(rawDisableMeta) ? 0 : Math.max(0, rawDisableMeta),
             numberOfMessagesToDisableDialoguePrompt: Number.isNaN(rawDisableDialogue) ? 0 : Math.max(0, rawDisableDialogue),
             numberOfMessagesToDisableStarterPrompt: Number.isNaN(rawDisableStarter) ? 0 : Math.max(0, rawDisableStarter),
-            
+
             useEmbeddingModelForDialoguePrompts: useEmbeddingModelForDialoguePrompts || undefined,
             useEmbeddingModelForStarterPrompts: useEmbeddingModelForStarterPrompts || undefined,
             useEmbeddingModelForKnowledgePrompts: useEmbeddingModelForKnowledgePrompts || undefined,
             useEmbeddingModelForMemories: useEmbeddingModelForMemories || undefined,
+
             memorySearchSpaces: memorySearchSpaces.length > 0 ? memorySearchSpaces : undefined,
 
             tools: { ...tools },
@@ -1193,8 +1210,9 @@ export function CharacterEditorModal({
                                             </div>
                                             <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleImageChange} disabled={isUploading || isReadOnly} />
                                         </div>
+
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowImageEditor(true)} disabled={isUploading} style={{ width: '100%', marginTop: '6px', fontSize: '0.75rem' }}>
-                                            More Images ({Object.keys(emotionImages).length})
+                                            More Images ({visibleEmotionImageCount})
                                         </button>
 
                                         <div className="editor-section" style={{ marginTop: '8px' }}>
@@ -1205,6 +1223,7 @@ export function CharacterEditorModal({
                                             <div style={{ fontSize: '0.55rem', opacity: 0.5, marginTop: '2px', marginLeft: '26px' }}>
                                                 Replace stored image with live front camera snapshot when profile allows per-character control.
                                             </div>
+
                                             <label className="editor-checkbox-label" style={{ marginTop: '8px' }}>
                                                 <input type="checkbox" checked={doNotInjectCharacterImage} onChange={(e) => setDoNotInjectCharacterImage(e.target.checked)} className="editor-checkbox-input" disabled={isUploading || isReadOnly} />
                                                 <span>Do Not Inject Character Image</span>
@@ -1228,6 +1247,7 @@ export function CharacterEditorModal({
                                             >
                                                 🎙️ Voices ({voices.length})
                                             </button>
+
                                             <div className="editor-field-wrapper" style={{ marginTop: '8px' }}>
                                                 <textarea
                                                     value={voicePrompt}
@@ -1244,6 +1264,7 @@ export function CharacterEditorModal({
                                             </div>
                                         </div>
                                     </div>
+
                                     <div className="editor-right-column">
                                         <textarea value={name} readOnly={isReadOnly} onChange={(e) => setName(e.target.value)} className="editor-textarea editor-textarea-name" placeholder="Name *" disabled={isUploading || isReadOnly} />
 
@@ -1270,10 +1291,12 @@ export function CharacterEditorModal({
                                         </div>
 
                                         <textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea editor-textarea-description" placeholder="Description" disabled={isUploading || isReadOnly} />
+
                                         <div className="editor-field-wrapper-full">
                                             <textarea value={systemPrompt} readOnly={isReadOnly} onChange={(e) => { setSystemPrompt(e.target.value); countFieldTokens('systemPrompt', e.target.value); }} onBlur={handleSystemPromptBlur} className="editor-textarea editor-textarea-system" placeholder="System prompt" disabled={isUploading || isReadOnly} />
                                             {renderTokenCount('systemPrompt')}
                                         </div>
+
                                         <div className="editor-field-wrapper"><textarea value={thinkPrompt} readOnly={isReadOnly} onChange={(e) => { setThinkPrompt(e.target.value); countFieldTokens('thinkPrompt', e.target.value); }} className="editor-textarea editor-textarea-think" placeholder="Think Prompt" disabled={isUploading || isReadOnly} />{renderTokenCount('thinkPrompt')}</div>
                                         <div className="editor-field-wrapper"><textarea value={appearancePrompt} readOnly={isReadOnly} onChange={(e) => { setAppearancePrompt(e.target.value); countFieldTokens('appearancePrompt', e.target.value); }} className="editor-textarea editor-textarea-appearance" placeholder="Appearance Prompt" disabled={isUploading || isReadOnly} />{renderTokenCount('appearancePrompt')}</div>
                                     </div>
@@ -1293,7 +1316,6 @@ export function CharacterEditorModal({
                                     <div className="editor-section" style={{ margin: 0 }}>
                                         <div className="editor-section-title">Initial Known Character Names ({Object.keys(knownCharacterNames).length})</div>
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>Which other characters' names/aliases this character already knows when first introduced.{!isReadOnly && ' Select a character below or use the Knowledge Shortcuts to batch-add.'}</div>
-
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto', marginBottom: '8px' }}>
                                             {Object.entries(knownCharacterNames).map(([charId, nameVariants]) => {
                                                 const targetChar = allCharacters.find(c => c.id === charId);
@@ -1339,6 +1361,7 @@ export function CharacterEditorModal({
                                                 />
                                             </div>
                                         )}
+
                                         {otherCharacters.length === 0 && (
                                             <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic', marginBottom: '8px' }}>No other characters available.</div>
                                         )}
@@ -1386,6 +1409,7 @@ export function CharacterEditorModal({
                                         <div style={{ fontSize: '0.55rem', opacity: 0.5, marginBottom: '6px' }}>
                                             Starting mind control commands implanted in this character when first introduced, grouped by controller character.
                                         </div>
+
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto', marginBottom: '8px' }}>
                                             {Object.entries(mindControlPrompts).map(([controllerId, commands]) => {
                                                 const controllerChar = allCharacters.find(c => c.id === controllerId);
@@ -1430,6 +1454,7 @@ export function CharacterEditorModal({
                                                 <div style={{ fontSize: '0.6rem', opacity: 0.4, fontStyle: 'italic' }}>No initial mind control prompts configured.</div>
                                             )}
                                         </div>
+
                                         {!isReadOnly && (
                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                                 <EntitySelect
@@ -1502,12 +1527,10 @@ export function CharacterEditorModal({
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowDialoguePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Dialogue ({dialoguePrompts.length})</button>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowKnowledgePromptEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Knowledge ({knowledgePrompts.length})</button>
                                     </div>
-
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowClothingEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Clothing ({clothings.length})</button>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowTextInjectionEditor(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Text Injection ({textCharacterInjections.length})</button>
                                     </div>
-
                                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                         <button type="button" className="editor-button editor-button-cancel" onClick={() => setShowMemoryManager(true)} disabled={isUploading || isReadOnly} style={{ flex: 1 }}>Memory ({memoryCount})</button>
                                     </div>
@@ -1562,18 +1585,18 @@ export function CharacterEditorModal({
                                                 'non-co-located non-protagonists'
                                             ] as memorySearchSpace[]).map(space => (
                                                 <label key={space} className="editor-checkbox-label">
-                                                    <input 
-                                                        type="checkbox" 
-                                                        checked={memorySearchSpaces.includes(space)} 
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={memorySearchSpaces.includes(space)}
                                                         onChange={(e) => {
                                                             if (e.target.checked) {
                                                                 setMemorySearchSpaces(prev => [...prev, space]);
                                                             } else {
                                                                 setMemorySearchSpaces(prev => prev.filter(s => s !== space));
                                                             }
-                                                        }} 
-                                                        className="editor-checkbox-input" 
-                                                        disabled={isUploading || isReadOnly} 
+                                                        }}
+                                                        className="editor-checkbox-input"
+                                                        disabled={isUploading || isReadOnly}
                                                     />
                                                     <span style={{ textTransform: 'capitalize' }}>{space}</span>
                                                 </label>
@@ -1753,6 +1776,7 @@ export function CharacterEditorModal({
                                             disabled={isLoadingTokenSamplers || isUploading || isReadOnly}
                                         />
                                     </div>
+
                                     <div className="editor-section">
                                         <EntitySelect
                                             label="Voice Generation Token Sampler"
@@ -1880,11 +1904,11 @@ export function CharacterEditorModal({
                     onSave={(updatedImages) => {
                         setEmotionImages(updatedImages);
                         const neutral = updatedImages.neutral;
-                        if (neutral) { 
-                            setImagePreview(getCharacterImageUrl(effectiveCharacterId, neutral)); 
-                            setImageFile(null); 
-                        } else if (!imageFile) { 
-                            setImagePreview(null); 
+                        if (neutral) {
+                            setImagePreview(getCharacterImageUrl(effectiveCharacterId, neutral));
+                            setImageFile(null);
+                        } else if (!imageFile) {
+                            setImagePreview(null);
                         }
                     }}
                     isReadOnly={isReadOnly}
