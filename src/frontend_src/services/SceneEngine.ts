@@ -29,6 +29,7 @@ import { getImageGenerationModelStrategyEngine } from './ImageGenerationModelStr
 import { getVideoGenerationModelEngine, type VideoRequest } from './VideoGenerationModelEngine';
 import { getVideoGenerationModelStrategyEngine } from './VideoGenerationModelStrategyEngine';
 import { getDecisionModelEngine } from './DecisionModelEngine';
+import { getSpeechToTextModelEngine } from './SpeechToTextModelEngine';
 import { notSafeForWorkEngine } from './NotSafeForWorkEngine';
 import { StreamingVoiceTracker, type VoiceLineSelector } from './StreamingVoiceTracker';
 import { extractNarratableText } from '../utilities/voiceTextExtractor';
@@ -95,6 +96,7 @@ import {
     getSceneFileUrl,
     uploadSceneFile,
     urlToFile,
+    saveRawInteractionData,
     saveRawModelUsageData,
     loadRawFileContent,
 } from '../storages/serverStorage';
@@ -291,7 +293,6 @@ function collapseSentinelsAndWrapperHusks(text: string): string {
     }
 
     let s = text.replace(/\uE000+/g, EXCLUDED_SPAN_SENTINEL);
-
     let prev: string;
     do {
         prev = s;
@@ -465,7 +466,6 @@ function buildObservableTurnData(
             sceneLines.push(line);
             continue;
         }
-
         if (!msg.character?.id) continue;
 
         const baseSpeaker = participantById.get(msg.character.id) || msg.character;
@@ -489,6 +489,7 @@ function buildObservableTurnData(
             const line = `[${speakerLabel}${expr}]: ${cleanText}`;
             lines.push(line);
             sceneLines.push(line);
+
             if (speaker.appearancePrompt) {
                 appearances.add(`${speakerLabel} appearance: ${speaker.appearancePrompt}`);
             }
@@ -645,6 +646,8 @@ function inferMimeTypeFromDataOrUrl(input: string): string {
     if (cleanPath.endsWith('.webp')) return 'image/webp';
     if (cleanPath.endsWith('.gif')) return 'image/gif';
     if (cleanPath.endsWith('.png')) return 'image/png';
+    if (cleanPath.endsWith('.mp4')) return 'video/mp4';
+    if (cleanPath.endsWith('.webm')) return 'video/webm';
     if (input.startsWith('/9j/')) return 'image/jpeg';
     if (input.startsWith('iVBOR')) return 'image/png';
     if (input.startsWith('UklGR')) return 'image/webp';
@@ -717,7 +720,7 @@ async function resolveMediaAsDataUrl(
         const buffer = await response.arrayBuffer();
         if (!buffer || buffer.byteLength === 0 || signal?.aborted) return null;
         const base64Data = arrayBufferToBase64(buffer);
-        const mimeType = contentType.startsWith('image/')
+        const mimeType = (contentType.startsWith('image/') || contentType.startsWith('video/'))
             ? contentType.split(';')[0].trim()
             : inferMimeTypeFromDataOrUrl(urlOrData);
         return {
@@ -1105,14 +1108,45 @@ function trimToNewMessages(turn: TurnCluster, previous: PreviousScene | null): T
 }
 
 async function resolveSceneLastFrame(scene: Scene, signal?: AbortSignal): Promise<ResolvedMedia | null> {
-    const media = await resolveMediaAsDataUrl(resolveSceneMediaUrlForEngine(scene.file), signal);
-    if (!media) {
+    const candidateUrl = resolveSceneMediaUrlForEngine(scene.file);
+    if (!candidateUrl || signal?.aborted) return null;
+
+    if (scene.type !== 'video') {
+        const media = await resolveMediaAsDataUrl(candidateUrl, signal);
+        if (!media && !signal?.aborted) {
+            console.warn('[SceneEngine] Could not load the previous scene file:', scene.file);
+        }
+        return media;
+    }
+
+    if (candidateUrl.startsWith('data:') || candidateUrl.startsWith('blob:')) {
+        return extractLastVideoFrameAsDataUrl(candidateUrl, signal);
+    }
+
+    // Fetch into a temporary same-origin Blob URL so <video> + canvas readback stays taint-free
+    // without base64-inflating multi-megabyte MP4 buffers on the main thread.
+    let tempObjectUrl: string | null = null;
+    try {
+        const response = await fetch(candidateUrl, { cache: 'no-store', signal });
+        if (!response.ok || signal?.aborted) {
+            if (!signal?.aborted) console.warn('[SceneEngine] Could not load the previous scene file:', scene.file);
+            return null;
+        }
+        const blob = await response.blob();
+        if (!blob || blob.size === 0 || signal?.aborted) return null;
+        const videoBlob = blob.type.startsWith('video/')
+            ? blob
+            : new Blob([blob], { type: 'video/mp4' });
+        tempObjectUrl = URL.createObjectURL(videoBlob);
+        return await extractLastVideoFrameAsDataUrl(tempObjectUrl, signal);
+    } catch {
         if (!signal?.aborted) console.warn('[SceneEngine] Could not load the previous scene file:', scene.file);
         return null;
+    } finally {
+        if (tempObjectUrl) {
+            URL.revokeObjectURL(tempObjectUrl);
+        }
     }
-    if (scene.type !== 'video') return media;
-    // Decode from a data URL: a <video> pointed at another origin cannot be read back from a canvas.
-    return extractLastVideoFrameAsDataUrl(`data:video/mp4;base64,${media.base64Data}`, signal);
 }
 
 /** Speakers of the turn and others in the same location, without the active protagonist (the camera). */
@@ -1265,6 +1299,7 @@ export async function collectTurnReferenceImages(
     // 2. Character Reference Images (Tracked per (character.id, timelineId) instance, excluding ONLY the active POV protagonist instance)
     if (allowedEntityTypes.has('character')) {
         const latestExpressionByInstanceKey = new Map<string, string>();
+
         for (const msg of turn.messages) {
             if (!isSceneActorMessage(msg) || !msg.characterExpression) continue;
             const instanceKey = getCharacterTimelineKey(msg.character.id, normalizeTimelineId(msg.timelineId));
@@ -1281,6 +1316,7 @@ export async function collectTurnReferenceImages(
         for (const { charId, timelineId, instanceKey } of visibleInstances) {
             if (signal?.aborted) break;
             if (excludedInstanceKeys?.has(instanceKey)) continue;
+
             const baseChar = participantById.get(charId);
             if (!baseChar || baseChar.doNotInjectCharacterImage) continue;
 
@@ -1308,7 +1344,6 @@ export async function collectTurnReferenceImages(
                 isMultiplayerSession,
                 signal,
             );
-
             if (resolvedCharImage) {
                 const exprUsed = latestExpressionByInstanceKey.get(instanceKey);
                 const charLabel = formatSceneCharacterName(baseChar.name, timelineId);
@@ -1386,10 +1421,8 @@ export async function collectTurnReferenceImages(
     for (const activeFile of getActiveFiles(scopedData)) {
         if (signal?.aborted) break;
         if (isTextFileEntry(activeFile.path, activeFile.mimeType)) continue;
-
         const rawContent = await loadRawFileContent(activeFile.id);
         if (!rawContent || signal?.aborted) continue;
-
         const parsed = parseAttachmentDataUrl(rawContent, activeFile.path || `file_${activeFile.fileIndex}`);
         if (parsed && parsed.isImage && parsed.base64Data) {
             pushUniqueReference(
@@ -1454,7 +1487,6 @@ async function persistMediaToSceneFile(
     const fileObj = isRemoteHttp
         ? await urlToFile(rawMediaUrlOrBase64, targetName)
         : base64ToFile(rawMediaUrlOrBase64, targetName, defaultMime);
-
     return fileObj ? await uploadSceneFile(fileObj) : rawMediaUrlOrBase64;
 }
 
@@ -1478,7 +1510,6 @@ export function groupMessagesIntoTurns(
     const maxTimelineByCharId = buildMaxTimelineMap(
         allHistoryMessages && allHistoryMessages.length > 0 ? allHistoryMessages : validDisplayMessages,
     );
-
     const clusters: TurnCluster[] = [];
     let currentMessages: (TextMessage | NarrationMessage)[] = [];
 
@@ -1491,7 +1522,6 @@ export function groupMessagesIntoTurns(
             allHistoryMessages && startIdx !== -1 && endIdx !== -1 && endIdx >= startIdx
                 ? allHistoryMessages.slice(startIdx, endIdx + 1)
                 : (msgs as HistoryMessage[]);
-
         clusters.push({ startMessageId: startId, endMessageId: endId, messages: msgs, rawHistorySlice });
     };
 
@@ -1500,7 +1530,6 @@ export function groupMessagesIntoTurns(
             isSceneActorMessage(msg) &&
             protagonistSet.has(msg.character.id) &&
             normalizeTimelineId(msg.timelineId) === maxTimelineByCharId.get(msg.character.id);
-
         if (isProtagonistMsg && currentMessages.length > 0) {
             pushCluster(currentMessages);
             currentMessages = [msg];
@@ -1560,7 +1589,6 @@ function computeImageCostMetrics(
         (model?.costPerImage ?? 0) +
         (model?.costPerMegapixel ?? 0) * megapixels +
         (model?.costPerOperation ?? 0);
-
     return {
         modelName: model?.name || 'Image Model',
         costTier: (model && strategy?.imageGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -1580,7 +1608,6 @@ function computeVideoCostMetrics(
 ) {
     const costPerSecondRate =
         (model?.costPerSecond ?? 0) + (model?.costPerMegapixelSecond ?? 0) * megapixels;
-
     return {
         modelName: model?.name || 'Video Model',
         costTier: (model && strategy?.videoGenerationModelCostTiers?.[model.id]) ?? 0,
@@ -1646,11 +1673,9 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
         );
 
         let entityActiveInCurrentStep = false;
-
         for (const seg of sentenceSegments) {
             const inner = seg.innerText.trim();
             const analysis = analyzeSegmentStems(inner);
-
             if (!analysis.hasStateChange) continue;
 
             totalFastWeight += analysis.fastCount;
@@ -1660,7 +1685,6 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
             if (analysis.isParallel && entityActiveInCurrentStep) {
                 continue;
             }
-
             sequentialChangesByEntity[entityKey] = (sequentialChangesByEntity[entityKey] || 0) + 1;
             entityActiveInCurrentStep = true;
         }
@@ -1687,6 +1711,7 @@ export function evaluateTurnTextStateChangesAndPacing(turn: TurnCluster): {
 class SceneEngine {
     private isEnabled = false;
     private isGeneratingScene = false;
+    private activeGenerationCount = 0;
     private sceneStatusText = '';
     private listeners = new Set<() => void>();
 
@@ -1714,6 +1739,9 @@ class SceneEngine {
     }
 
     private setStatus(isGenerating: boolean, statusText = ''): void {
+        if (this.isGeneratingScene === isGenerating && this.sceneStatusText === statusText) {
+            return;
+        }
         this.isGeneratingScene = isGenerating;
         this.sceneStatusText = statusText;
         for (const l of this.listeners) l();
@@ -1760,6 +1788,7 @@ class SceneEngine {
         signal?: AbortSignal,
     ): Promise<SceneCharacterCandidate[]> {
         if (candidates.length === 0) return [];
+
         const dmEngine = getDecisionModelEngine();
         if (!dmEngine.isReady() || signal?.aborted) return candidates;
 
@@ -1769,7 +1798,6 @@ class SceneEngine {
         const localProtagonistMaxTimelineId = localProtagonistId
             ? getMaxCharacterTimelineId(data, localProtagonistId)
             : undefined;
-
         const { sceneTranscript, cameraBlock } = buildObservableTurnData(
             turn,
             data.participants || [],
@@ -1787,6 +1815,7 @@ class SceneEngine {
             : '';
 
         const labels = candidates.map(c => formatSceneCharacterName(c.character.name, c.timelineId));
+
         const state = [
             location ? `Setting (${location.name}): ${location.text || location.description || location.name}` : '',
             previousShot ? `Previous shot:\n${previousShot}` : '',
@@ -1848,9 +1877,7 @@ class SceneEngine {
         const localProtagonistMaxTimelineId = localProtagonistId
             ? getMaxCharacterTimelineId(data, localProtagonistId)
             : undefined;
-
         const visibleCharacters = silentVisibleCharacters ?? resolveVisibleSceneCharacters(turn, data);
-
         const {
             lines,
             transcript,
@@ -1866,7 +1893,6 @@ class SceneEngine {
             localProtagonistMaxTimelineId,
             visibleCharacters,
         );
-
         if (!sceneTranscript) return '';
 
         const firstCharMsg = turn.messages.find(isSceneActorMessage);
@@ -1883,13 +1909,11 @@ class SceneEngine {
             firstSpeaker,
             firstSpeakerTimeline,
         );
-
         const transportsBlock = activeTransports.length > 0
             ? `Active Transports:\n${activeTransports
                   .map(tr => `- ${tr.name}${tr.description ? `: ${tr.description}` : ''}`)
                   .join('\n')}`
             : '';
-
         const eventsBlock = activeEvents.length > 0
             ? `Active Events:\n${activeEvents
                   .map(ev => `- ${ev.name}: ${ev.text || ev.description || ev.name}`)
@@ -1915,11 +1939,13 @@ class SceneEngine {
         const baseSystemPrompt = modality === 'video'
             ? DEFAULT_VIDEO_SCENE_SUMMARY_SYSTEM_PROMPT
             : DEFAULT_IMAGE_SCENE_SUMMARY_SYSTEM_PROMPT;
+
         const customInstructions = (
             modality === 'video'
                 ? profile?.sceneVideoInstructions
                 : profile?.sceneImageInstructions
         )?.trim();
+
         const systemPrompt = customInstructions || baseSystemPrompt;
 
         const closingInstruction = modality === 'video'
@@ -1961,7 +1987,6 @@ class SceneEngine {
         try {
             const state = useChatStore.getState();
             const entitiesState = useEntitiesStore.getState();
-
             const requestBody: Record<string, unknown> = {
                 prompt: `${systemPrompt}\n\n${userPrompt}`,
                 n_predict: dynamicMaxTokens,
@@ -2004,7 +2029,6 @@ class SceneEngine {
 
         const cleanedSummary = cleanObservableTextString(synthesized || '') || fallbackPrompt;
         const positivePrefix = profile?.scenePositivePrompt?.trim();
-
         return positivePrefix ? `${positivePrefix}, ${cleanedSummary}` : cleanedSummary;
     }
 
@@ -2018,9 +2042,11 @@ class SceneEngine {
         const profile = data.profile;
         const minSec = (profile?.sceneVideoMinimumDurationMs ?? 1000) / 1000;
         const maxSec = (profile?.sceneVideoMaximumDurationMs ?? 10000) / 1000;
+
         const imgWidth = profile?.sceneImageWidth ?? 1280;
         const imgHeight = profile?.sceneImageHeight ?? 720;
         const imgMegapixels = (imgWidth * imgHeight) / 1_000_000;
+
         const vidWidth = profile?.sceneVideoWidth ?? 854;
         const vidHeight = profile?.sceneVideoHeight ?? 480;
         const vidMegapixels = (vidWidth * vidHeight) / 1_000_000;
@@ -2035,7 +2061,6 @@ class SceneEngine {
         const localProtagonistMaxTimelineId = localProtagonistId
             ? getMaxCharacterTimelineId(data, localProtagonistId)
             : undefined;
-
         const { transcript } = buildObservableTurnData(
             turn,
             data.participants || [],
@@ -2175,13 +2200,18 @@ class SceneEngine {
         const state = useChatStore.getState();
         const entitiesState = useEntitiesStore.getState();
         const runningVideoModels = entitiesState.runningVideoGenerationModels || state.runningVideoGenerationModels;
-        const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
+        const callbacks = {
+            onProgress: (status: string) => {
+                if (!signal?.aborted && this.activeGenerationCount > 0) {
+                    this.setStatus(true, status);
+                }
+            },
+        };
 
         if (state.activeVideoGenerationModelStrategy) {
             const stratEngine = getVideoGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeVideoGenerationModelStrategy);
             stratEngine.setRunningVideoGenerationModels(runningVideoModels);
-
             const res = await stratEngine.generate(req, signal, callbacks, {
                 numberOfMessages: messageCount,
                 numberOfImages: imageCount,
@@ -2210,13 +2240,18 @@ class SceneEngine {
         const state = useChatStore.getState();
         const entitiesState = useEntitiesStore.getState();
         const runningImageModels = entitiesState.runningImageGenerationModels || state.runningImageGenerationModels;
-        const callbacks = { onProgress: (status: string) => this.setStatus(true, status) };
+        const callbacks = {
+            onProgress: (status: string) => {
+                if (!signal?.aborted && this.activeGenerationCount > 0) {
+                    this.setStatus(true, status);
+                }
+            },
+        };
 
         if (state.activeImageGenerationModelStrategy) {
             const stratEngine = getImageGenerationModelStrategyEngine();
             stratEngine.setStrategy(state.activeImageGenerationModelStrategy);
             stratEngine.setRunningImageGenerationModels(runningImageModels);
-
             const res = await stratEngine.generate(req, signal, callbacks, {
                 numberOfMessages: messageCount,
                 numberOfImages: imageCount,
@@ -2247,9 +2282,9 @@ class SceneEngine {
         const allMessages = Object.values(data.interactionHistories || {})
             .flat()
             .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-
         const displayMessages = allMessages.filter(isObservableSceneMessage);
         const turns = groupMessagesIntoTurns(displayMessages, data.protagonistIds || [], allMessages);
+
         return turns.length > 0
             ? this.generateSceneForTurn(turns[turns.length - 1], data, allCharacters, signal, options)
             : null;
@@ -2290,6 +2325,17 @@ class SceneEngine {
         if (aiOrNarrationMessages.length === 0) return null;
         // ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+        this.activeGenerationCount++;
+        let releasedGenerationSlot = false;
+        const releaseGenerationSlot = () => {
+            if (releasedGenerationSlot) return;
+            releasedGenerationSlot = true;
+            this.activeGenerationCount = Math.max(0, this.activeGenerationCount - 1);
+            if (this.activeGenerationCount === 0) {
+                this.setStatus(false, '');
+            }
+        };
+
         this.setStatus(true, 'Collecting character & location references...');
 
         try {
@@ -2302,6 +2348,7 @@ class SceneEngine {
             const speakerKeys = getSpeakerInstanceKeys(newTurn);
             const silentCandidates = resolveVisibleSceneCharacters(newTurn, data)
                 .filter(c => !speakerKeys.has(c.instanceKey));
+
             this.setStatus(true, 'Checking who is in frame...');
             const silentInFrame = await this.selectSilentCharactersInFrame(
                 silentCandidates,
@@ -2352,6 +2399,7 @@ class SceneEngine {
                 continuing?.scene.text,
                 silentInFrame,
             );
+
             if (!sceneText || isSuperseded()) return null;
 
             const profile = data.profile;
@@ -2379,6 +2427,7 @@ class SceneEngine {
                 );
 
                 if (isSuperseded()) return null;
+
                 for (const warning of vidRes.warnings ?? []) {
                     console.warn('[SceneEngine] Video scene:', warning);
                     options?.onToast?.(`🎬 ${warning}`, 'info');
@@ -2388,6 +2437,7 @@ class SceneEngine {
                     options?.onToast?.(`🎬 ${detailedErr}`, 'error');
                     return null;
                 }
+
                 savedFileName = await persistMediaToSceneFile(vidRes.videoUrl, 'mp4', 'video/mp4');
             } else {
                 const imageWidth = profile?.sceneImageWidth ?? 1280;
@@ -2409,11 +2459,13 @@ class SceneEngine {
                 );
 
                 if (isSuperseded()) return null;
+
                 if (!imgRes.imageUrl) {
                     const detailedErr = imgRes.error || 'Image scene generation failed or returned no image.';
                     options?.onToast?.(`🎨 ${detailedErr}`, 'error');
                     return null;
                 }
+
                 savedFileName = await persistMediaToSceneFile(imgRes.imageUrl, 'png', 'image/png');
             }
 
@@ -2431,7 +2483,7 @@ class SceneEngine {
                 ? latestStoreData
                 : data;
 
-            const updatedInteractionData: InteractionData = {
+            let updatedInteractionData: InteractionData = {
                 ...baseData,
                 scenes: {
                     ...(baseData.scenes || {}),
@@ -2440,8 +2492,12 @@ class SceneEngine {
                 lastUpdatedTimestamp: Date.now(),
             };
 
-            // Release scene status indicator before starting deferred TTS so UI reflects live voice playback
-            this.setStatus(false, '');
+            // Commit & persist the generated scene immediately so the illustration appears alongside
+            // deferred TTS playback and is never lost if the user barges in mid-speech.
+            if (useChatStore.getState().interactionData?.id === expectedSessionId) {
+                useChatStore.setState({ interactionData: updatedInteractionData });
+                saveRawInteractionData(updatedInteractionData).catch(console.warn);
+            }
 
             let playedTts = false;
             if (modality === 'image' && options?.playTtsOnImageRoute && !isSuperseded()) {
@@ -2451,10 +2507,26 @@ class SceneEngine {
                     allCharacters,
                     signal,
                     options,
+                    releaseGenerationSlot,
                 );
+            } else {
+                releaseGenerationSlot();
             }
 
+            releaseGenerationSlot();
+
             if (isSuperseded()) return null;
+
+            const postTtsStoreData = useChatStore.getState().interactionData;
+            if (postTtsStoreData && postTtsStoreData.id === expectedSessionId) {
+                updatedInteractionData = {
+                    ...postTtsStoreData,
+                    scenes: {
+                        ...(postTtsStoreData.scenes || {}),
+                        [turn.endMessageId]: newScene,
+                    },
+                };
+            }
 
             return {
                 scene: newScene,
@@ -2464,7 +2536,7 @@ class SceneEngine {
                 playedTts,
             };
         } finally {
-            this.setStatus(false, '');
+            releaseGenerationSlot();
         }
     }
 
@@ -2474,6 +2546,7 @@ class SceneEngine {
         allCharacters: Character[] = useEntitiesStore.getState().allCharacters,
         signal?: AbortSignal,
         options?: Pick<SceneGenerationOptions, 'voiceLineSelector' | 'onVoiceTrackerChange'>,
+        onFirstTrackerArmed?: () => void,
     ): Promise<boolean> {
         const expectedSessionId = data.id;
         const narrateTexts = data.profile?.narrateTexts;
@@ -2481,63 +2554,92 @@ class SceneEngine {
             ? Object.values(narrateTexts).some(Boolean)
             : false;
 
-        if (!isVoiceEnabled) return false;
+        if (!isVoiceEnabled) {
+            onFirstTrackerArmed?.();
+            return false;
+        }
 
         const protagonistSet = new Set(data.protagonistIds || []);
         const participantById = new Map((data.participants || []).map(p => [p.id, p]));
+        const sttEngine = getSpeechToTextModelEngine();
         let anyPlayed = false;
+        let armedCallbackFired = false;
 
-        for (const msg of turn.messages) {
-            if (
-                signal?.aborted ||
-                useChatStore.getState().interactionData?.id !== expectedSessionId ||
-                !isSceneActorMessage(msg)
-            ) {
-                continue;
-            }
+        const fireArmedOnce = () => {
+            if (armedCallbackFired) return;
+            armedCallbackFired = true;
+            onFirstTrackerArmed?.();
+        };
 
-            const msgTimelineId = normalizeTimelineId(msg.timelineId);
-            const isActiveProtagonist =
-                protagonistSet.has(msg.character.id) &&
-                msgTimelineId === getMaxCharacterTimelineId(data, msg.character.id);
-            if (isActiveProtagonist) {
-                continue;
-            }
+        sttEngine.setBargeInMode(true);
 
-            const rawText = msg.text || '';
-            if (extractNarratableText(rawText, narrateTexts).length === 0) continue;
-
-            const speaker = participantById.get(msg.character.id) || msg.character;
-            if (msg.characterExpression) {
-                useGenerationStore.setState({ currentCharacterExpression: msg.characterExpression });
-            }
-
-            const tracker = new StreamingVoiceTracker(
-                speaker,
-                allCharacters,
-                options?.voiceLineSelector,
-            );
-            const onAbort = () => tracker.stopImmediate();
-            signal?.addEventListener('abort', onAbort, { once: true });
-
-            options?.onVoiceTrackerChange?.(tracker, speaker, msg.id, msgTimelineId);
-
-            try {
-                const started = await tracker.start();
-                if (!started || signal?.aborted || useChatStore.getState().interactionData?.id !== expectedSessionId) {
-                    tracker.stopImmediate();
-                    if (signal?.aborted) break;
+        try {
+            for (const msg of turn.messages) {
+                if (
+                    signal?.aborted ||
+                    useChatStore.getState().interactionData?.id !== expectedSessionId
+                ) {
+                    break;
+                }
+                if (!isSceneActorMessage(msg)) {
                     continue;
                 }
-                tracker.feed(rawText);
-                await tracker.waitForPlaybackCompletion();
-                anyPlayed = true;
-            } catch (e) {
-                console.warn('[SceneEngine] Turn TTS playback failed:', e);
-            } finally {
-                signal?.removeEventListener('abort', onAbort);
-                options?.onVoiceTrackerChange?.(null, speaker, msg.id, msgTimelineId);
+
+                const msgTimelineId = normalizeTimelineId(msg.timelineId);
+                const isActiveProtagonist =
+                    protagonistSet.has(msg.character.id) &&
+                    msgTimelineId === getMaxCharacterTimelineId(data, msg.character.id);
+                if (isActiveProtagonist) {
+                    continue;
+                }
+
+                // Sanitize <think>, <draft>, <silent>, <hide>, and tool syntax so hidden blocks are never spoken aloud
+                const cleanText = cleanObservableMessageText(msg);
+                if (!cleanText || extractNarratableText(cleanText, narrateTexts).length === 0) {
+                    continue;
+                }
+
+                const speaker = participantById.get(msg.character.id) || msg.character;
+                if (msg.characterExpression) {
+                    useGenerationStore.setState({ currentCharacterExpression: msg.characterExpression });
+                }
+
+                const tracker = new StreamingVoiceTracker(
+                    speaker,
+                    allCharacters,
+                    options?.voiceLineSelector,
+                );
+                const onAbort = () => tracker.stopImmediate();
+                signal?.addEventListener('abort', onAbort, { once: true });
+
+                options?.onVoiceTrackerChange?.(tracker, speaker, msg.id, msgTimelineId);
+
+                try {
+                    // Feed sanitized text BEFORE releasing `isGeneratingScene` so `isNarrating` flips true with zero gap
+                    tracker.feed(cleanText);
+                    fireArmedOnce();
+
+                    const started = await tracker.start();
+                    if (!started || signal?.aborted || useChatStore.getState().interactionData?.id !== expectedSessionId) {
+                        tracker.stopImmediate();
+                        if (signal?.aborted) break;
+                        continue;
+                    }
+
+                    await tracker.waitForPlaybackCompletion();
+                    if (tracker.hasPlayedAudio()) {
+                        anyPlayed = true;
+                    }
+                } catch (e) {
+                    console.warn('[SceneEngine] Turn TTS playback failed:', e);
+                } finally {
+                    signal?.removeEventListener('abort', onAbort);
+                    options?.onVoiceTrackerChange?.(null, speaker, msg.id, msgTimelineId);
+                }
             }
+        } finally {
+            fireArmedOnce();
+            sttEngine.setBargeInMode(false);
         }
 
         return anyPlayed;
