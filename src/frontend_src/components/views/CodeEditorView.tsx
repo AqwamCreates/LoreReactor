@@ -37,7 +37,6 @@ import { inferMimeTypeFromPath, isTextOrCodeMimeOrPath } from '../../utilities/f
 import { getCharacterTimelineInstances, getMessageById } from '../../utilities/messageLogic';
 import { getCharacterTimelineKey } from '../../utilities/timelineLogic';
 import {
-  getCharacterImageUrlWithFallback,
   saveRawInteractionData,
   loadRawFileContent,
 } from '../../storages/serverStorage';
@@ -58,14 +57,6 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
 const TERMINAL_TAB_PREFIX = 'term:';
 const isTerminalTabId = (id: string | null | undefined): id is string =>
   Boolean(id && id.startsWith(TERMINAL_TAB_PREFIX));
-
-function isDirectPortraitUrl(value: string): boolean {
-  return (
-    value.startsWith('data:') ||
-    value.startsWith('http://') ||
-    value.startsWith('https://')
-  );
-}
 
 // ─── Shared Character Terminal Bridge & Permission Gate ──────────────────────
 
@@ -204,7 +195,6 @@ export function canCharacterUseShellTerminal(params: {
       reason: `${character.name}'s 'shell' permission is not active yet.`,
     };
   }
-
   if (perm.expirationTimestamp !== undefined && now > perm.expirationTimestamp) {
     return {
       allowed: false,
@@ -455,7 +445,6 @@ function renderTokenWithSearchHighlights(
 ): React.ReactNode {
   if (!tokenText) return null;
   const tokenEndOffset = tokenStartOffset + tokenText.length;
-
   if (
     matches.length === 0 ||
     matches[matches.length - 1].end <= tokenStartOffset ||
@@ -484,7 +473,6 @@ function renderTokenWithSearchHighlights(
     if (relStart > cursor) {
       pieces.push(tokenText.slice(cursor, relStart));
     }
-
     if (relEnd > relStart) {
       const isCurrent = mIdx === activeMatchIdx;
       pieces.push(
@@ -496,7 +484,6 @@ function renderTokenWithSearchHighlights(
         </mark>,
       );
     }
-
     cursor = relEnd;
   }
 
@@ -692,11 +679,9 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
     const resolveHistoryKey = (target: string): { key: string; entries: FileMessage[] } | undefined => {
       const cleaned = target.replace(/^\.?\//, '').replace(/^#/, '').trim();
       const histories = callbacksRef.current.getFileHistoriesSnapshot();
-
       if (histories[cleaned] && histories[cleaned].length > 0) {
         return { key: cleaned, entries: histories[cleaned] };
       }
-
       for (const [k, entries] of Object.entries(histories)) {
         if (!Array.isArray(entries) || entries.length === 0) continue;
         const lastNamed = [...entries].reverse().find(e => e.path && e.path.trim() !== '');
@@ -709,7 +694,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
           return { key: k, entries };
         }
       }
-
       return undefined;
     };
 
@@ -722,7 +706,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         writePrompt();
         return { output: '', exitCode: 0 };
       }
-
       if (!externalActorName) {
         history.push(trimmed);
         historyIdx = history.length;
@@ -765,7 +748,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
       try {
         for (const seg of segments) {
           if (abortCtrl.signal.aborted) break;
-
           const tokens = seg.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
           const args = tokens.map(t => t.replace(/^["']|["']$/g, ''));
           const cmd = (args[0] || '').toLowerCase();
@@ -791,7 +773,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               outPrintln('  \x1b[1;33mclear\x1b[0m / \x1b[1;33mhistory\x1b[0m / \x1b[1;33mexit\x1b[0m     Clear screen, view history, or close tab');
               break;
             }
-
             case 'log': {
               const histories = callbacksRef.current.getFileHistoriesSnapshot();
               const targetArg = rest[0];
@@ -827,7 +808,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 outPrintln(`\x1b[31mlog: '${targetArg}': No matching entry in fileHistories\x1b[0m`);
                 break;
               }
-
               const { key, entries } = resolved;
               const lastNamed = [...entries].reverse().find(e => e.path && e.path.trim() !== '');
               outPrintln(
@@ -850,7 +830,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'diff': {
               const targetArg = rest[0];
               if (!targetArg) {
@@ -871,7 +850,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                 );
                 break;
               }
-
               const parseRev = (arg: string | undefined, fallbackIdx: number) => {
                 if (!arg) return fallbackIdx;
                 const n = Number.parseInt(arg.replace(/^r/i, ''), 10);
@@ -879,7 +857,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
                   ? Math.max(0, Math.min(entries.length - 1, n - 1))
                   : fallbackIdx;
               };
-
               const idxA = rest[2]
                 ? parseRev(rest[1], Math.max(0, entries.length - 2))
                 : Math.max(0, entries.length - 2);
@@ -912,7 +889,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'checkout': {
               const [targetArg, revArg] = rest;
               if (!targetArg || !revArg) {
@@ -950,18 +926,15 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               );
               break;
             }
-
             case 'clear':
             case 'cls': {
               term.clear();
               break;
             }
-
             case 'pwd': {
               outPrintln(cwd);
               break;
             }
-
             case 'cd': {
               const target = rest[0] || '/workspace';
               if (target === '..') {
@@ -975,17 +948,14 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'whoami': {
               outPrintln(externalActorName || envVars.USER);
               break;
             }
-
             case 'date': {
               outPrintln(new Date().toString());
               break;
             }
-
             case 'echo': {
               const expanded = rest
                 .join(' ')
@@ -993,7 +963,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               outPrintln(expanded);
               break;
             }
-
             case 'export': {
               for (const pair of rest) {
                 const eq = pair.indexOf('=');
@@ -1003,17 +972,14 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'env': {
               Object.entries(envVars).forEach(([k, v]) => outPrintln(`${k}=${v}`));
               break;
             }
-
             case 'history': {
               history.forEach((h, i) => outPrintln(`  ${i + 1}  ${h}`));
               break;
             }
-
             case 'ls':
             case 'dir': {
               const files = callbacksRef.current.getFilesSnapshot();
@@ -1040,7 +1006,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'cat': {
               if (rest.length === 0) {
                 exitCode = 1;
@@ -1059,7 +1024,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'head':
             case 'tail': {
               let count = 10;
@@ -1088,7 +1052,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'wc': {
               const target = rest.find(r => !r.startsWith('-'));
               const entry = target ? resolveWorkspaceFile(target) : undefined;
@@ -1104,7 +1067,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'grep': {
               const ignoreCase = rest.includes('-i');
               const positional = rest.filter(r => !r.startsWith('-'));
@@ -1150,7 +1112,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'touch': {
               const targetPath = rest[0];
               if (!targetPath) {
@@ -1169,7 +1130,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               outPrintln(`\x1b[32m✓ Touched ${existing ? existing.path : targetPath}\x1b[0m`);
               break;
             }
-
             case 'write': {
               const targetPath = rest[0];
               const content = rest.slice(1).join(' ');
@@ -1186,7 +1146,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               outPrintln(`\x1b[32m✓ Wrote ${content.length} chars to ${targetPath}\x1b[0m`);
               break;
             }
-
             case 'cp': {
               const [src, dest] = rest;
               if (!src || !dest) {
@@ -1205,7 +1164,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'mv': {
               const [src, dest] = rest;
               if (!src || !dest) {
@@ -1225,7 +1183,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'rm': {
               const target = rest.find(r => !r.startsWith('-'));
               if (!target) {
@@ -1242,7 +1199,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'open':
             case 'code': {
               const target = rest[0];
@@ -1256,7 +1212,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'node':
             case 'js': {
               let codeToRun = '';
@@ -1309,7 +1264,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               }
               break;
             }
-
             case 'sleep': {
               const secs = Math.min(3600, Math.max(0.1, Number.parseFloat(rest[0] || '1') || 1));
               outPrintln(
@@ -1329,12 +1283,10 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
               outPrintln(`\x1b[32m✓ Sleep (${secs}s) completed in ${session.title}.\x1b[0m`);
               break;
             }
-
             case 'exit': {
               callbacksRef.current.onCloseTerminalTab(session.id);
               return { output: 'Terminal closed.', exitCode: 0 };
             }
-
             default: {
               exitCode = 127;
               outPrintln(
@@ -1410,12 +1362,10 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
-
       if (data === '\x0c') {
         term.clear();
         return;
       }
-
       if (isRunningJob) return;
 
       if (data === '\r') {
@@ -1450,7 +1400,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
-
       if (data === '\x1b[B') {
         if (historyIdx < history.length - 1) {
           historyIdx++;
@@ -1461,7 +1410,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
-
       if (data === '\x1b[D') {
         if (cursorOffset > 0) {
           cursorOffset--;
@@ -1469,7 +1417,6 @@ const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
         }
         return;
       }
-
       if (data === '\x1b[C') {
         if (cursorOffset < inputBuffer.length) {
           cursorOffset++;
@@ -1625,7 +1572,6 @@ export interface DiskCheckResult {
  */
 async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResult> {
   if (paths.length === 0) return { existingPaths: [], existingFiles: {} };
-
   try {
     const response = await fetch(`${localURL}/file/write`, {
       method: 'POST',
@@ -1656,6 +1602,7 @@ async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResul
     const existingPaths: string[] = [];
     const existingFiles: Record<string, string> = {};
     let checkSucceededAtLeastOnce = false;
+
     for (const p of paths) {
       try {
         const exists = await internals.invoke('plugin:fs|exists', { path: p });
@@ -1851,6 +1798,7 @@ function computeLineDiff(oldText: string, newText: string): ComputedDiff {
         text: midNew[j],
       });
       added++;
+      j++;
     }
   }
 
@@ -1891,6 +1839,7 @@ async function writeFilesToDisk(
         })),
       }),
     });
+
     if (response.ok) {
       const data = await response.json();
       if (Array.isArray(data?.results)) {
@@ -1984,7 +1933,6 @@ function computeClampedMenuPosition(
 
   const spaceRight = bounds.right - (target.x + offset);
   const spaceLeft = target.x - offset - bounds.left;
-
   const fitsRight = spaceRight >= menuWidth + edge;
   const fitsLeft = spaceLeft >= menuWidth + edge;
 
@@ -2029,6 +1977,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   } = props;
 
   const { addToast } = useToast();
+
   const interactionData = useChatStore(s => s.interactionData);
   const setInteractionData = useChatStore(s => s.setInteractionData);
   const localProtagonist = useChatStore(s => s.localProtagonist);
@@ -2074,9 +2023,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const [typingTick, setTypingTick] = useState(0);
   const [cursorPos, setCursorPos] = useState<{ ln: number; col: number }>({ ln: 1, col: 1 });
   const [selectedCompanionKey, setSelectedCompanionKey] = useState<string | null>(null);
-  const [fallbackPortraitUrls, setFallbackPortraitUrls] = useState<Map<string, string | null>>(
-    () => new Map(),
-  );
+
   const [isReformatToggled, setIsReformatToggled] = useState(false);
   const [dmReformattedText, setDmReformattedText] = useState<string | null>(null);
 
@@ -2237,7 +2184,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   }, [interactionData, snapshotCutoffTimestamp]);
 
   const committedFiles = useMemo(() => getActiveFiles(snapshotInteractionData), [snapshotInteractionData]);
-
   const nextBaseFileIndex = useMemo(
     () => Number.parseInt(getNextFileIndexKey(interactionData), 10) || 1,
     [interactionData],
@@ -2419,7 +2365,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     if (interactionData?.id !== lastSessionIdRef.current) {
       lastSessionIdRef.current = interactionData?.id;
       autoOpenedIdsRef.current.clear();
-      setFallbackPortraitUrls(new Map());
       setSelectedWriteIds(new Set());
       setIsWriteMode(false);
       setIsDiffPreviewActive(false);
@@ -2435,7 +2380,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     for (const f of unseenFiles) {
       autoOpenedIdsRef.current.add(f.fileIndex);
     }
-
     unseenFiles.forEach((entry, idx) => {
       openFileTab(entry.fileIndex, idx === unseenFiles.length - 1);
     });
@@ -2733,7 +2677,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
   const requestWriteForFileIndices = useCallback(
     async (targetIndices: string[], exitModeOnSuccess = false) => {
       if (isWritingFiles || targetIndices.length === 0) return;
-
       const candidatePaths: string[] = [];
       for (const idx of targetIndices) {
         const msg = resolveFileMessage(idx);
@@ -2846,11 +2789,13 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       selectedFileId,
       Date.now(),
     );
+
     setFileContentsCache(prev => ({
       ...prev,
       [currentFile.id]: content,
       [fileMessage.id]: content,
     }));
+
     persist(updatedData);
     setTypingTick(t => t + 1);
   }, [selectedFileId, currentFile, interactionData, pendingByFileIndex, setPendingFiles, isViewingPastSnapshot, setFocusedMessageId, persist]);
@@ -2942,7 +2887,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         charOffset += allLines[i].length + 1;
       }
       const lineLen = allLines[clampedLine - 1]?.length ?? 0;
-
       const scrollEl = editorScrollRef.current;
       if (scrollEl) {
         const lineHeightPx = 13.5 * 1.68;
@@ -3065,8 +3009,8 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     if (!fileMenuTarget || !interactionData) return;
     const trimmed = filePathDraft.trim();
     if (!trimmed) return;
-
     const { fileIndex } = fileMenuTarget;
+
     const pendingEntry = pendingByFileIndex.get(fileIndex);
     if (pendingEntry && setPendingFiles) {
       if (pendingEntry.path !== trimmed) {
@@ -3096,12 +3040,10 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     const latest =
       getLatestFileMessage(snapshotInteractionData, fileIndex) ??
       getLatestFileMessage(interactionData, fileIndex);
-
     if (!latest) {
       closeFileMenu();
       return;
     }
-
     if (latest.path !== trimmed) {
       const content = await resolveFileContentById(latest.id);
       if (isViewingPastSnapshot) {
@@ -3139,7 +3081,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     if (isViewingPastSnapshot) {
       setFocusedMessageId(null);
     }
-
     persist(deleteFileInHistories(interactionData, fileIndex, Date.now()));
     closeFileTab(fileIndex);
     closeAllMenus();
@@ -3251,7 +3192,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
       e.preventDefault();
       const el = e.currentTarget;
       const { selectionStart: start, selectionEnd: end, value } = el;
-
       if (start !== end || e.shiftKey) {
         const lineStart = value.lastIndexOf('\n', start - 1) + 1;
         const block = value.slice(lineStart, end);
@@ -3259,7 +3199,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         const transformed = e.shiftKey
           ? blockLines.map(l => l.replace(/^ {1,4}|\t/, '')).join('\n')
           : blockLines.map(l => `    ${l}`).join('\n');
-
         writeCurrent(`${value.slice(0, lineStart)}${transformed}${value.slice(end)}`);
         requestAnimationFrame(() => {
           el.selectionStart = lineStart;
@@ -3268,7 +3207,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
         });
         return;
       }
-
       writeCurrent(`${value.slice(0, start)}    ${value.slice(end)}`);
       requestAnimationFrame(() => {
         el.selectionStart = el.selectionEnd = start + 4;
@@ -3287,8 +3225,9 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
     [displayNameCache],
   );
 
-  const companionBaseList = useMemo(() => {
+  const companions = useMemo(() => {
     if (!interactionData) return [];
+
     const sliceUpToView = displayMessages.slice(0, currentIndex + 1);
     return getCharacterTimelineInstances(interactionData)
       .filter(i => !i.isProtagonistInstance || i.character.id !== protagonistId)
@@ -3301,104 +3240,32 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
             getCharacterTimelineKey(m.character.id, m.timelineId) === key,
         ) as TextMessage | undefined;
 
-        const cachedUrl =
-          (last ? portraitUrlCache.get(last.id) : null) ??
-          portraitUrlCache.get(key) ??
-          portraitUrlCache.get(`${i.character.id}`) ??
-          null;
-
-        const appearanceChar = last?.characterAppearance ?? i.character;
-        const expression = last?.characterExpression || 'neutral';
-        const fallbackLookupKey = `${key}\u0000${appearanceChar.id}\u0000${appearanceChar.lastUpdatedTimestamp ?? 0}\u0000${expression}`;
+        const url = isViewingPastSnapshot
+          ? (last ? portraitUrlCache.get(last.id) : null) ??
+            portraitUrlCache.get(key) ??
+            portraitUrlCache.get(`${i.character.id}`) ??
+            null
+          : portraitUrlCache.get(key) ??
+            (last ? portraitUrlCache.get(last.id) : null) ??
+            portraitUrlCache.get(`${i.character.id}`) ??
+            null;
 
         return {
           ...i,
           key,
-          cachedUrl,
-          appearanceChar,
-          expression,
-          fallbackLookupKey,
+          url,
           name: nameOf(i.character, i.timelineId, currentIndex),
         };
       });
-  }, [interactionData, protagonistId, displayMessages, currentIndex, portraitUrlCache, nameOf]);
-
-  useEffect(() => {
-    const unresolved = companionBaseList.filter(
-      item => !item.cachedUrl && !fallbackPortraitUrls.has(item.fallbackLookupKey),
-    );
-    if (unresolved.length === 0) return;
-
-    let cancelled = false;
-
-    void (async () => {
-      const resolvedEntries = await Promise.all(
-        unresolved.map(async item => {
-          const images = item.appearanceChar.images;
-          const candidates: string[] = [];
-          const pushCandidate = (val?: string) => {
-            if (val && !candidates.includes(val)) candidates.push(val);
-          };
-
-          pushCandidate(images?.[item.expression]);
-          pushCandidate(images?.neutral);
-          if (images) {
-            pushCandidate(Object.values(images)[0]);
-          }
-          pushCandidate(item.expression);
-          pushCandidate('neutral');
-
-          for (const candidate of candidates) {
-            if (isDirectPortraitUrl(candidate)) {
-              return [item.fallbackLookupKey, candidate] as const;
-            }
-            try {
-              const url = await getCharacterImageUrlWithFallback(
-                item.appearanceChar.id,
-                candidate,
-              );
-              if (url) {
-                return [item.fallbackLookupKey, url] as const;
-              }
-            } catch {
-              // Try next candidate
-            }
-          }
-
-          return [item.fallbackLookupKey, null] as const;
-        }),
-      );
-
-      if (cancelled) return;
-
-      setFallbackPortraitUrls(prev => {
-        let changed = false;
-        const next = new Map(prev);
-        for (const [lookupKey, resolvedUrl] of resolvedEntries) {
-          if (!next.has(lookupKey) || next.get(lookupKey) !== resolvedUrl) {
-            next.set(lookupKey, resolvedUrl);
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [companionBaseList, fallbackPortraitUrls]);
-
-  const companions = useMemo(
-    () =>
-      companionBaseList.map(
-        ({ cachedUrl, appearanceChar: _appearanceChar, expression: _expression, fallbackLookupKey, ...rest }) => ({
-          ...rest,
-          url: cachedUrl ?? fallbackPortraitUrls.get(fallbackLookupKey) ?? null,
-        }),
-      ),
-    [companionBaseList, fallbackPortraitUrls],
-  );
+  }, [
+    interactionData,
+    protagonistId,
+    displayMessages,
+    currentIndex,
+    isViewingPastSnapshot,
+    portraitUrlCache,
+    nameOf,
+  ]);
 
   const lastCompanionMessage = useMemo(() => {
     const sliceUpToView = displayMessages.slice(0, currentIndex + 1);
@@ -3443,13 +3310,12 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
 
   const isPointOnCharacter = useCallback((img: HTMLImageElement, clientX: number, clientY: number): boolean => {
     if (!img.naturalWidth || !img.naturalHeight) return true;
-
     const rect = img.getBoundingClientRect();
     const clickX = clientX - rect.left;
     const clickY = clientY - rect.top;
+
     const elemWidth = rect.width;
     const elemHeight = rect.height;
-
     const imgRatio = img.naturalWidth / img.naturalHeight;
     const elemRatio = elemWidth / elemHeight;
 
@@ -3874,6 +3740,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     >
                       <span>{displayLabel}</span>
                     </button>
+
                     {isWriteMode && isFilesExpanded && (
                       <span
                         className={`ce-checkout-status-tag ${
@@ -3888,6 +3755,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         {existsOnDisk ? 'OVERWRITE' : 'NEW'}
                       </span>
                     )}
+
                     {isFilesExpanded && (
                       <div className="ce-file-expanded-meta">
                         <span className="ce-file-meta-pill">{extBadge}</span>
@@ -3902,6 +3770,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                         )}
                       </div>
                     )}
+
                     <button
                       type="button"
                       className="ce-file-index-badge"
@@ -3926,7 +3795,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                   </div>
                 );
               })}
-
               {!shownFiles.length && (
                 <p className="ce-empty">
                   {query
@@ -4262,7 +4130,6 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     const isActive = id === selectedFileId;
                     const isTabMenuOpenForThis = tabMenuTarget?.fileIndex === id;
                     const isJobRunning = runningTerminalIds.has(id);
-
                     return (
                       <div
                         key={id}
@@ -4410,6 +4277,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     {isDiffPreviewActive ? '⇄ Diff Preview' : '✎ Edit Code'}
                   </button>
                 )}
+
                 {saveState !== 'idle' && (
                   <span className={`ce-save ${saveState === 'error' ? 'ce-danger' : ''}`}>
                     {{
@@ -4685,6 +4553,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     onRunningChange={handleTerminalRunningChange}
                   />
                 ))}
+
                 {isSelectedTabTerminal && (
                   <div className="ce-statusbar">
                     <span className="ce-statusbar-path">
@@ -4952,6 +4821,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                       <div className="pip-location-vignette" />
                     </>
                   )}
+
                   {activeCompanion?.url ? (
                     <img
                       src={activeCompanion.url}
@@ -4976,6 +4846,7 @@ export const CodeEditorView = React.memo(function CodeEditorView(props: ViewMode
                     </div>
                   )}
                 </div>
+
                 <div className="pip-content-spacer" />
               </>
             )}

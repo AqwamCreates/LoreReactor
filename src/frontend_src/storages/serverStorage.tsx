@@ -1,5 +1,4 @@
 // src/frontend_src/storages/serverStorage.tsx
-
 import { v4 as uuidv4 } from 'uuid';
 import type {
   StopPattern, RawStopPattern, TokenSampler, RawTokenSampler, Context, RawContext, LanguageModel, RawLanguageModel,
@@ -179,6 +178,7 @@ const DEFAULT_NARRATE_TEXT_CHARACTER_IDS: Partial<Record<textType, string>> = {
 // =============================================================================
 
 let _serverAvailable: boolean | null = null;
+
 const browserMediaUrlCache = new Map<string, string>();
 let browserMediaCacheHydrated = false;
 
@@ -238,7 +238,6 @@ async function fetchJson<T>(url: string): Promise<T | null> {
         'Pragma': 'no-cache',
       },
     });
-
     if (!response.ok) {
       if (response.status === 404) return null;
       console.warn(`HTTP Error ${response.status} for ${cleanUrl}`);
@@ -256,7 +255,6 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 
     const text = await response.text();
     if (!text) return null;
-
     return JSON.parse(text) as T;
   } catch (error) {
     if ((error as Error).message.includes('Failed to fetch') || (error as Error).message.includes('NetworkError')) {
@@ -289,7 +287,6 @@ async function putJson<T>(url: string, data: T): Promise<void> {
       },
       body: JSON.stringify(data),
     });
-
     if (!response.ok) throw new Error(`Failed to save data to ${targetUrl}: HTTP ${response.status}`);
   } catch (e) {
     if ((e as Error).message.includes('Failed to fetch') || (e as Error).message.includes('NetworkError')) {
@@ -321,7 +318,6 @@ async function deleteResource(url: string): Promise<void> {
         'X-Client-Id': clientId,
       },
     });
-
     if (!response.ok && response.status !== 404) {
       throw new Error(`Failed to delete resource at ${targetUrl}: HTTP ${response.status}`);
     }
@@ -384,7 +380,6 @@ async function withManifestLock<T>(entityKey: EntityKey, fn: () => Promise<T>): 
     releaseLock = resolve;
   });
   manifestLocks.set(entityKey, prevLock.then(() => nextLock));
-
   await prevLock;
   try {
     return await fn();
@@ -408,6 +403,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
       const ids = entries
         .filter(f => f.endsWith('.json') && f !== MANIFEST_FILE)
         .map(f => f.replace(/\.json$/, ''));
+
       if (ids.length > 0) {
         await putJson(manifestUrl, ids);
       }
@@ -419,6 +415,7 @@ async function ensureManifest(entityKey: EntityKey): Promise<string[]> {
       const ids = files
         .filter(f => f.endsWith('.json') && f !== MANIFEST_FILE)
         .map(f => f.replace(/\.json$/, ''));
+
       if (ids.length > 0) {
         await putJson(manifestUrl, ids);
       }
@@ -534,6 +531,7 @@ function hydrateEntity<T extends { id: string }, R extends Record<string, any>>(
       if (fn) (base as any)[key] = fn(raw, id);
     }
   }
+
   return base;
 }
 
@@ -576,7 +574,6 @@ function createRepository<T extends { id: string }, R>(config: RepositoryConfig<
         }
         return null;
       }
-
       let entity = await hydrate(raw, id);
       if (postLoad) entity = await postLoad(entity);
       return entity;
@@ -765,7 +762,6 @@ export async function loadCharacterShell(id: string): Promise<Character | null> 
     }
     return null;
   }
-
   const memories = await hydrateMemories(rawCharacter.memories);
   const images: Record<string, string> = rawCharacter.images ?? {};
   const voices: Voice[] | undefined = Array.isArray(rawCharacter.voices) ? rawCharacter.voices : undefined;
@@ -1156,7 +1152,6 @@ export async function deleteRawMessage(id: string): Promise<void> {
 export async function loadRawLocationMessage(id: string): Promise<LocationMessage | null> {
   const rawLm = await fetchJson<Omit<RawLocationMessage, 'id'>>(`${PATHS.locationMessages}/${id}.json`);
   if (!rawLm) return null;
-
   const now = Date.now();
   return {
     ...rawLm,
@@ -1187,13 +1182,12 @@ export async function deleteRawLocationMessage(id: string): Promise<void> {
 export async function loadRawTransportMessage(id: string): Promise<TransportMessage | null> {
   const rawTm = await fetchJson<Omit<RawTransportMessage, 'id'>>(`${PATHS.transportMessages}/${id}.json`);
   if (!rawTm) return null;
-
   const now = Date.now();
   return {
     ...rawTm,
     id,
     isLocked: rawTm.isLocked ?? false,
-    ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawTm.physicallockIds } : {}),
+    ...(rawTm.physicallockIds !== undefined ? { physicallockIds: rawLm.physicallockIds } : {}),
     ...(rawTm.remotelockIds !== undefined ? { remotelockIds: rawTm.remotelockIds } : {}),
     attachedTransportIds: rawTm.attachedTransportIds ?? [],
     firstCreatedTimestamp: rawTm.firstCreatedTimestamp || now,
@@ -1220,7 +1214,6 @@ export async function deleteRawTransportMessage(id: string): Promise<void> {
 export async function loadRawFileMessage(id: string): Promise<FileMessage | null> {
   const rawFm = await fetchJson<Omit<RawFileMessage, 'id'>>(`${PATHS.fileMessages}/${id}.json`);
   if (!rawFm) return null;
-
   const now = Date.now();
   return {
     id,
@@ -1346,7 +1339,6 @@ async function buildInteractionDataShell(
   eventMap?: Map<string, Event>,
 ): Promise<InteractionData | null> {
   const protagonistIds = rawInteractionData.protagonistIds || [];
-
   const participants = (rawInteractionData.participantIds || [])
     .map(pid => charMap.get(pid) ?? createDeletedCharacterStub(pid));
 
@@ -1414,7 +1406,10 @@ async function buildInteractionDataShell(
   };
 }
 
-export async function loadInteractionMessages(interactionData: InteractionData): Promise<InteractionData> {
+export async function loadInteractionMessages(
+  interactionData: InteractionData,
+  includeMultiplayerCharacters = false,
+): Promise<InteractionData> {
   const hasMessages = Object.values(interactionData.interactionHistories).some(arr => arr.length > 0);
   if (hasMessages) return interactionData;
 
@@ -1429,7 +1424,7 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   }
 
   const characterLookupPromises = new Map<string, Promise<Character | null>>();
-  const resolveCharacterWithMultiplayerFallback = (targetCharId: string): Promise<Character | null> => {
+  const resolveSessionCharacter = (targetCharId: string): Promise<Character | null> => {
     const existing = charMap.get(targetCharId);
     if (existing) return Promise.resolve(existing);
 
@@ -1437,7 +1432,9 @@ export async function loadInteractionMessages(interactionData: InteractionData):
     if (!pending) {
       pending = (async () => {
         let shell = await loadCharacterShell(targetCharId);
-        if (!shell) shell = await loadRawMultiplayerCharacter(targetCharId);
+        if (!shell && includeMultiplayerCharacters) {
+          shell = await loadRawMultiplayerCharacter(targetCharId);
+        }
         if (shell) charMap.set(targetCharId, shell);
         return shell;
       })();
@@ -1452,13 +1449,11 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.interactionHistories) {
     for (const [locationId, messageIds] of Object.entries(rawInteractionData.interactionHistories)) {
       interactionHistories[locationId] = new Array(messageIds.length);
-
       messageIds.forEach((messageId, index) => {
         allPromises.push((async () => {
           const rawMessage = await fetchJson<RawHistoryMessage | (RawBaseMessage & { messageType: 'tool'; text?: string })>(
             `${PATHS.interactionMessages}/${messageId}.json`
           );
-
           if (!rawMessage) {
             interactionHistories[locationId][index] = null as any;
             return;
@@ -1473,11 +1468,10 @@ export async function loadInteractionMessages(interactionData: InteractionData):
           } = rawMessage;
 
           const character = characterId
-            ? (charMap.get(characterId) ?? (await resolveCharacterWithMultiplayerFallback(characterId)) ?? undefined)
+            ? (charMap.get(characterId) ?? (await resolveSessionCharacter(characterId)) ?? undefined)
             : undefined;
-
           const characterAppearance = characterAppearanceId
-            ? (await resolveCharacterWithMultiplayerFallback(characterAppearanceId)) ?? undefined
+            ? (await resolveSessionCharacter(characterAppearanceId)) ?? undefined
             : undefined;
 
           const resolvedCharacter =
@@ -1508,7 +1502,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.locationHistories) {
     for (const [locationId, lmIds] of Object.entries(rawInteractionData.locationHistories)) {
       locationHistoriesResults[locationId] = new Array(lmIds.length).fill(null);
-
       lmIds.forEach((lmId, index) => {
         allPromises.push((async () => {
           const loadedLm = await loadRawLocationMessage(lmId);
@@ -1524,7 +1517,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.transportHistories) {
     for (const [transportId, tmIds] of Object.entries(rawInteractionData.transportHistories)) {
       transportHistoriesResults[transportId] = new Array(tmIds.length).fill(null);
-
       tmIds.forEach((tmId, index) => {
         allPromises.push((async () => {
           const loadedTm = await loadRawTransportMessage(tmId);
@@ -1540,7 +1532,6 @@ export async function loadInteractionMessages(interactionData: InteractionData):
   if (rawInteractionData.fileHistories) {
     for (const [fileKey, fileMessageIds] of Object.entries(rawInteractionData.fileHistories)) {
       fileHistoriesResults[fileKey] = new Array(fileMessageIds.length).fill(null);
-
       fileMessageIds.forEach((fmId, index) => {
         allPromises.push((async () => {
           const loadedFm = await loadRawFileMessage(fmId);
@@ -1587,7 +1578,8 @@ export async function loadInteractionMessages(interactionData: InteractionData):
 
 export async function loadRawInteractionData(
   id: string,
-  existingCharShells?: Character[]
+  existingCharShells?: Character[],
+  includeMultiplayerCharacters = false,
 ): Promise<InteractionData | null> {
   const rawInteractionData = await fetchJson<RawInteractionData>(`${PATHS.interactionData}/${id}.json`);
   if (!rawInteractionData) {
@@ -1611,7 +1603,9 @@ export async function loadRawInteractionData(
   if (missingNeededIds.length > 0) {
     const shells = await Promise.all(missingNeededIds.map(async (cid) => {
       let shell = await loadCharacterShell(cid);
-      if (!shell) shell = await loadRawMultiplayerCharacter(cid);
+      if (!shell && includeMultiplayerCharacters) {
+        shell = await loadRawMultiplayerCharacter(cid);
+      }
       return shell;
     }));
     for (const s of shells) {
@@ -1688,7 +1682,7 @@ export async function loadRawInteractionData(
   );
   if (!shell) return null;
 
-  return loadInteractionMessages(shell);
+  return loadInteractionMessages(shell, includeMultiplayerCharacters);
 }
 
 export async function loadAllRawInteractionDataShells(): Promise<RawInteractionData[]> {
@@ -1769,7 +1763,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     for (const lm of locationMessages || []) {
       if (!lm.id) lm.id = uuidv4();
       rawLocationHistories[locationId].push(lm.id);
-
       const payload: Omit<RawLocationMessage, 'id'> = {
         isLocked: lm.isLocked,
         ...(lm.physicallockIds !== undefined ? { physicallockIds: lm.physicallockIds } : {}),
@@ -1797,7 +1790,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     for (const tm of transportMessages || []) {
       if (!tm.id) tm.id = uuidv4();
       rawTransportHistories[transportId].push(tm.id);
-
       const payload: Omit<RawTransportMessage, 'id'> = {
         locationId: tm.locationId,
         currentEnergy: tm.currentEnergy,
@@ -1828,7 +1820,6 @@ export async function saveRawInteractionData(interactionData: InteractionData): 
     for (const fm of fileMessages || []) {
       if (!fm.id) fm.id = uuidv4();
       rawFileHistories[fileKey].push(fm.id);
-
       const metadataPayload: Omit<RawFileMessage, 'id'> = {
         path: fm.path,
         byteSize: fm.byteSize ?? 0,
@@ -1937,7 +1928,6 @@ export const deleteRawMemory = memoryRepo.remove;
 async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefined): Promise<Record<string, Memory[]>> {
   const memories: Record<string, Memory[]> = {};
   if (!rawMemoryIds) return memories;
-
   for (const [key, ids] of Object.entries(rawMemoryIds)) {
     const loadedResults = await Promise.all(ids.map(id => loadRawMemory(id)));
     memories[key] = loadedResults.filter((mem): mem is Memory => mem !== null);
@@ -1948,7 +1938,6 @@ async function hydrateMemories(rawMemoryIds: Record<string, string[]> | undefine
 async function serializeMemories(memories: Record<string, Memory[]> | undefined): Promise<Record<string, string[]>> {
   const rawMemories: Record<string, string[]> = {};
   if (!memories) return rawMemories;
-
   for (const [key, mems] of Object.entries(memories)) {
     const ids: string[] = [];
     for (const mem of mems) {
@@ -2345,7 +2334,7 @@ export const loadRawDecisionModelStrategyManifest = decisionModelStrategyRepo.lo
 export const loadRawDecisionModelStrategy = decisionModelStrategyRepo.loadRaw;
 export const loadAllRawDecisionModelStrategies = decisionModelStrategyRepo.loadAll;
 export const saveRawDecisionModelStrategy = decisionModelStrategyRepo.save;
-export const deleteRawDecisionModelStrategy = decisionModelRepo.remove;
+export const deleteRawDecisionModelStrategy = decisionModelStrategyRepo.remove;
 
 // =============================================================================
 // PROFILE REPOSITORY
@@ -2652,7 +2641,6 @@ export async function loadRawModelUsageData(): Promise<ModelUsageData | null> {
     const languageModelStrategy = raw.languageModelStrategyId
       ? await loadRawLanguageModelStrategy(raw.languageModelStrategyId)
       : null;
-
     if (!languageModelStrategy) return null;
 
     const textToSpeechModelStrategy = raw.textToSpeechModelStrategyId
@@ -2977,7 +2965,6 @@ export async function saveRawModelUsageData(data: ModelUsageData): Promise<void>
 async function checkImageUrlExists(url: string | null): Promise<string | null> {
   if (!url) return null;
   if (url.startsWith('data:')) return url;
-
   try {
     const response = await fetch(url, { method: 'HEAD' });
     if (response.ok) return url;
@@ -2991,17 +2978,18 @@ export function getCharacterImageUrl(characterId: string, characterExpression: s
   return getURL('characterImages', characterId, characterExpression);
 }
 
-export async function getCharacterImageUrlWithFallback(characterId: string, characterExpression?: string): Promise<string | null> {
-  const effectiveExpression = characterExpression || 'neutral';
-
+export async function getCharacterImageUrlWithFallback(
+  characterId: string,
+  characterExpression?: string,
+  neutralFilename = 'neutral',
+): Promise<string | null> {
+  const effectiveExpression = characterExpression || neutralFilename;
   const exprUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, effectiveExpression));
   if (exprUrl) return exprUrl;
-
-  if (effectiveExpression !== 'neutral') {
-    const localNeutralUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, 'neutral'));
+  if (effectiveExpression !== neutralFilename) {
+    const localNeutralUrl = await checkImageUrlExists(getCharacterImageUrl(characterId, neutralFilename));
     if (localNeutralUrl) return localNeutralUrl;
   }
-
   return null;
 }
 
@@ -3010,20 +2998,12 @@ export async function uploadCharacterImage(characterId: string, file: File): Pro
 }
 
 export async function cloneCharacterImage(sourceCharacterId: string, targetCharacterId: string, characterExpression: string): Promise<string | null> {
+  const sourceImageUrl = getCharacterImageUrl(sourceCharacterId, characterExpression);
+  if (!sourceImageUrl) return null;
   const filename = characterExpression
     ? (characterExpression.includes('.') ? characterExpression : `${characterExpression}.png`)
     : `clone-${targetCharacterId}.png`;
-
-  const sourceImageUrl = getCharacterImageUrl(sourceCharacterId, characterExpression);
-  let file = sourceImageUrl ? await urlToFile(sourceImageUrl, filename) : null;
-
-  if (!file) {
-    const mpSourceImageUrl = getMultiplayerCharacterImageUrl(sourceCharacterId, characterExpression);
-    if (mpSourceImageUrl) {
-      file = await urlToFile(mpSourceImageUrl, filename);
-    }
-  }
-
+  const file = await urlToFile(sourceImageUrl, filename);
   if (!file) return null;
   return uploadCharacterImage(targetCharacterId, file);
 }
@@ -3044,17 +3024,10 @@ export async function cloneCharacterVoice(
   voiceId: string,
   targetVoiceId?: string,
 ): Promise<string | null> {
-  const filename = targetVoiceId || voiceId || `voice-${targetCharacterId}.wav`;
   const sourceVoiceUrl = getCharacterVoiceURL(sourceCharacterId, voiceId);
-  let file = sourceVoiceUrl ? await urlToFile(sourceVoiceUrl, filename) : null;
-
-  if (!file) {
-    const mpSourceVoiceUrl = getMultiplayerCharacterVoiceUrl(sourceCharacterId, voiceId);
-    if (mpSourceVoiceUrl) {
-      file = await urlToFile(mpSourceVoiceUrl, filename);
-    }
-  }
-
+  if (!sourceVoiceUrl) return null;
+  const filename = targetVoiceId || voiceId || `voice-${targetCharacterId}.wav`;
+  const file = await urlToFile(sourceVoiceUrl, filename);
   if (!file) return null;
   return uploadCharacterVoice(targetCharacterId, file, targetVoiceId || voiceId);
 }
@@ -3192,17 +3165,18 @@ export function getMultiplayerCharacterImageUrl(characterId: string, characterEx
   return getURL('multiplayerCharacterImages', characterId, characterExpression || 'neutral');
 }
 
-export async function getMultiplayerCharacterImageUrlWithFallback(characterId: string, characterExpression?: string): Promise<string | null> {
-  const effectiveExpression = characterExpression || 'neutral';
-
+export async function getMultiplayerCharacterImageUrlWithFallback(
+  characterId: string,
+  characterExpression?: string,
+  neutralFilename = 'neutral',
+): Promise<string | null> {
+  const effectiveExpression = characterExpression || neutralFilename;
   const mpExprUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, effectiveExpression));
   if (mpExprUrl) return mpExprUrl;
-
-  if (effectiveExpression !== 'neutral') {
-    const mpNeutralUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, 'neutral'));
+  if (effectiveExpression !== neutralFilename) {
+    const mpNeutralUrl = await checkImageUrlExists(getMultiplayerCharacterImageUrl(characterId, neutralFilename));
     if (mpNeutralUrl) return mpNeutralUrl;
   }
-
   return null;
 }
 
