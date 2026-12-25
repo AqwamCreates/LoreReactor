@@ -78,7 +78,7 @@ export interface TurnStreamCallbacks {
     onLatency: (msPerToken: number) => void;
     onTimeToFirstToken: (ms: number) => void;
     onExpression: (expression: string) => void;
-    onSexualAction?: (notSafeForWorkAction: string | null) => void;
+    onNotSafeForWorkAction?: (notSafeForWorkAction: string | null) => void;
 }
 
 export interface TurnExecutionParams {
@@ -371,10 +371,10 @@ export class CharacterActor {
         let latestTtft = 0;
         let latestExpression: string | null = null;
         let previousExpression: string | null = null;
-        let latestSexualAction: string | null = null;
-        let previousSexualAction: string | null | undefined = undefined;
-        let isAnalyzingSexualAction = false;
-        let lastAnalyzedSexualActionLen = 0;
+        let latestNotSafeForWorkAction: string | null = null;
+        let previousNotSafeForWorkAction: string | null | undefined = undefined;
+        let isAnalyzingNotSafeForWorkAction = false;
+        let lastAnalyzedNotSafeForWorkActionLen = 0;
         let lastIsCompleted = true;
 
         const isResuming = Boolean(resumingMessageId || (existingCharacterText && existingCharacterText.length > 0));
@@ -658,36 +658,36 @@ export class CharacterActor {
 
                     if (notSafeForWorkEngine.getIsEnabled() && newRaw.length > 12) {
                         const fastAction = notSafeForWorkEngine.analyzeRegexFallback(newRaw);
-                        if (fastAction && fastAction !== previousSexualAction && !isAnalyzingSexualAction) {
-                            previousSexualAction = fastAction;
-                            latestSexualAction = fastAction;
-                            callbacks?.onSexualAction?.(fastAction);
+                        if (fastAction && fastAction !== previousNotSafeForWorkAction && !isAnalyzingNotSafeForWorkAction) {
+                            previousNotSafeForWorkAction = fastAction;
+                            latestNotSafeForWorkAction = fastAction;
+                            callbacks?.onNotSafeForWorkAction?.(fastAction);
                         }
 
                         const isClauseBoundary =
                             /[.!?,;:\n*")]\s*$/.test(delta) ||
-                            (newRaw.length - lastAnalyzedSexualActionLen >= 120);
+                            (newRaw.length - lastAnalyzedNotSafeForWorkActionLen >= 120);
 
                         if (
-                            !isAnalyzingSexualAction &&
+                            !isAnalyzingNotSafeForWorkAction &&
                             isClauseBoundary &&
-                            newRaw.length - lastAnalyzedSexualActionLen >= 24
+                            newRaw.length - lastAnalyzedNotSafeForWorkActionLen >= 24
                         ) {
-                            isAnalyzingSexualAction = true;
-                            lastAnalyzedSexualActionLen = newRaw.length;
+                            isAnalyzingNotSafeForWorkAction = true;
+                            lastAnalyzedNotSafeForWorkActionLen = newRaw.length;
                             const snapshotRaw = newRaw;
                             notSafeForWorkEngine
                                 .analyze(snapshotRaw, recentCoLocatedContext || undefined, signal)
                                 .then((detectedAction) => {
-                                    if (!signal.aborted && detectedAction !== previousSexualAction) {
-                                        previousSexualAction = detectedAction;
-                                        latestSexualAction = detectedAction;
-                                        callbacks?.onSexualAction?.(detectedAction);
+                                    if (!signal.aborted && detectedAction !== previousNotSafeForWorkAction) {
+                                        previousNotSafeForWorkAction = detectedAction;
+                                        latestNotSafeForWorkAction = detectedAction;
+                                        callbacks?.onNotSafeForWorkAction?.(detectedAction);
                                     }
                                 })
                                 .catch(() => {})
                                 .finally(() => {
-                                    isAnalyzingSexualAction = false;
+                                    isAnalyzingNotSafeForWorkAction = false;
                                 });
                         }
                     }
@@ -940,7 +940,7 @@ export class CharacterActor {
             }
 
             if (notSafeForWorkEngine.getIsEnabled() && !signal.aborted) {
-                const finalSexualAction = await notSafeForWorkEngine.analyze(
+                const finalNotSafeForWorkAction = await notSafeForWorkEngine.analyze(
                     rawText,
                     recentCoLocatedContext || undefined,
                     signal,
@@ -948,10 +948,10 @@ export class CharacterActor {
                 if (signal.aborted) {
                     return { error: { message: 'Aborted', type: 'aborted' } };
                 }
-                latestSexualAction = finalSexualAction;
-                if (finalSexualAction !== previousSexualAction) {
-                    previousSexualAction = finalSexualAction;
-                    callbacks?.onSexualAction?.(finalSexualAction);
+                latestNotSafeForWorkAction = finalNotSafeForWorkAction;
+                if (finalNotSafeForWorkAction !== previousNotSafeForWorkAction) {
+                    previousNotSafeForWorkAction = finalNotSafeForWorkAction;
+                    callbacks?.onNotSafeForWorkAction?.(finalNotSafeForWorkAction);
                 }
             }
 
@@ -987,8 +987,8 @@ export class CharacterActor {
                             targetMsg.characterExpression = latestExpression;
                         }
                         if (notSafeForWorkEngine.getIsEnabled()) {
-                            if (latestSexualAction) {
-                                targetMsg.characterNotSafeForWorkAction = latestSexualAction;
+                            if (latestNotSafeForWorkAction) {
+                                targetMsg.characterNotSafeForWorkAction = latestNotSafeForWorkAction;
                             } else {
                                 delete targetMsg.characterNotSafeForWorkAction;
                             }
@@ -1065,7 +1065,7 @@ export class CharacterActor {
                     inventory: hasInv ? workingState.inventory : undefined,
                     toolExecutionResults: allExecutionResults.length > 0 ? allExecutionResults : undefined,
                     characterExpression: latestExpression ?? undefined,
-                    characterNotSafeForWorkAction: latestSexualAction ?? undefined,
+                    characterNotSafeForWorkAction: latestNotSafeForWorkAction ?? undefined,
                     interactionData: dataForPrompt,
                     previousMessage: latestMsg,
                 });
@@ -1092,7 +1092,7 @@ export class CharacterActor {
                     latencyMsPerToken: latestLatency,
                     timeToFirstTokenMs: latestTtft,
                     expression: latestExpression,
-                    notSafeForWorkAction: latestSexualAction,
+                    notSafeForWorkAction: latestNotSafeForWorkAction,
                     rawText: rawText,
                     displayText: finalDisplayText,
                     isCompleted: lastIsCompleted,

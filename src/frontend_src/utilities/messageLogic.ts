@@ -199,7 +199,7 @@ export async function editChatMessage(
         throw new Error("Cannot edit: Other chat sessions branch from this message.");
     }
 
-    let updatedSexualAction: string | null | undefined = undefined;
+    let updatedNotSafeForWorkAction: string | null | undefined = undefined;
     if (notSafeForWorkEngine.getIsEnabled()) {
         const target = getMessageById(interactionData, messageId);
         let recentContextText: string | undefined = undefined;
@@ -218,7 +218,7 @@ export async function editChatMessage(
             }
         }
 
-        updatedSexualAction = await notSafeForWorkEngine.analyze(newText, recentContextText);
+        updatedNotSafeForWorkAction = await notSafeForWorkEngine.analyze(newText, recentContextText);
     }
 
     const updatedChat = editInteractionMessageInInteractionData(
@@ -226,7 +226,7 @@ export async function editChatMessage(
         messageId,
         newText,
         true,
-        updatedSexualAction,
+        updatedNotSafeForWorkAction,
     );
 
     if (updatedChat === interactionData) return interactionData;

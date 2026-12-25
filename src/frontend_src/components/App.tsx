@@ -342,7 +342,7 @@ function App() {
     const setViewMode = useChatStore((s) => s.setViewMode);
     const streamingText = useGenerationStore((s: any) => s.streamingText);
     const isNarrating = useGenerationStore((s: any) => s.isNarrating);
-    const currentCharacterSexualAction = useGenerationStore((s: any) => s.currentCharacterSexualAction);
+    const currentCharacterNotSafeForWorkAction = useGenerationStore((s: any) => s.currentCharacterNotSafeForWorkAction);
     const isNsfwEnabled = useNotSafeForWorkEnabled();
     const storeSetCurrentAccountId = useChatStore((s: any) => s.setCurrentAccountId);
 
@@ -1603,14 +1603,14 @@ function App() {
     const handleForceFirstMessage = useCallback(async (char: Character) => {
         if (!interactionData || mp.isMultiplayerClient) return;
         const text = getCharacterStarterMessage(char);
-        let sexualAct: string | undefined = undefined;
+        let notSafeForWorkAct: string | undefined = undefined;
         if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
-            sexualAct = (await notSafeForWorkEngine.analyze(text)) ?? undefined;
+            notSafeForWorkAct = (await notSafeForWorkEngine.analyze(text)) ?? undefined;
         }
         const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            characterNotSafeForWorkAction: sexualAct,
+            characterNotSafeForWorkAction: notSafeForWorkAct,
             interactionData: latestData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(latestData, msg);
@@ -1623,7 +1623,7 @@ function App() {
 
     const handleSendCustom = useCallback(async (char: Character, text: string) => {
         if (!interactionData || mp.isMultiplayerClient) return;
-        let sexualAct: string | undefined = undefined;
+        let notSafeForWorkAct: string | undefined = undefined;
         if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
             const charLocId = getCurrentLocationId(interactionData, char) || 'global';
             const locMsgs = interactionData.interactionHistories[charLocId] || interactionData.interactionHistories['global'] || [];
@@ -1633,12 +1633,12 @@ function App() {
                 .map(m => m.text)
                 .filter(Boolean)
                 .join('\n');
-            sexualAct = (await notSafeForWorkEngine.analyze(text, recentCoLocatedText || undefined)) ?? undefined;
+            notSafeForWorkAct = (await notSafeForWorkEngine.analyze(text, recentCoLocatedText || undefined)) ?? undefined;
         }
         const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            characterNotSafeForWorkAction: sexualAct,
+            characterNotSafeForWorkAction: notSafeForWorkAct,
             interactionData: latestData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(latestData, msg);
@@ -1651,7 +1651,7 @@ function App() {
 
     const handleInjectCustom = useCallback(async (char: Character, text: string) => {
         if (!interactionData || mp.isMultiplayerClient) return;
-        let sexualAct: string | undefined = undefined;
+        let notSafeForWorkAct: string | undefined = undefined;
         if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
             const charLocId = getCurrentLocationId(interactionData, char) || 'global';
             const locMsgs = interactionData.interactionHistories[charLocId] || interactionData.interactionHistories['global'] || [];
@@ -1661,12 +1661,12 @@ function App() {
                 .map(m => m.text)
                 .filter(Boolean)
                 .join('\n');
-            sexualAct = (await notSafeForWorkEngine.analyze(text, recentCoLocatedText || undefined)) ?? undefined;
+            notSafeForWorkAct = (await notSafeForWorkEngine.analyze(text, recentCoLocatedText || undefined)) ?? undefined;
         }
         const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            characterNotSafeForWorkAction: sexualAct,
+            characterNotSafeForWorkAction: notSafeForWorkAct,
             interactionData: latestData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(latestData, msg);
@@ -1680,14 +1680,14 @@ function App() {
     const handleInjectFirst = useCallback(async (char: Character) => {
         if (!interactionData || mp.isMultiplayerClient) return;
         const text = getCharacterStarterMessage(char);
-        let sexualAct: string | undefined = undefined;
+        let notSafeForWorkAct: string | undefined = undefined;
         if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
-            sexualAct = (await notSafeForWorkEngine.analyze(text)) ?? undefined;
+            notSafeForWorkAct = (await notSafeForWorkEngine.analyze(text)) ?? undefined;
         }
         const latestData = useChatStore.getState().interactionData || interactionData;
         const msg = createMessage(char, {
             text: text,
-            characterNotSafeForWorkAction: sexualAct,
+            characterNotSafeForWorkAction: notSafeForWorkAct,
             interactionData: latestData,
         }) as ChatMessage;
         const updated = addMessageToInteractionData(latestData, msg);
@@ -1983,13 +1983,13 @@ function App() {
             } else if (cache.get(`${avatarChar.id}`)) {
                 avatarUrl = cache.get(`${avatarChar.id}`) ?? null;
             } else if (avatarChar.images) {
-                const sexualAct =
+                const notSafeForWorkAct =
                     isNsfwEnabled && avatarChar.id === session.streamingCharacter?.id
-                        ? currentCharacterSexualAction
+                        ? currentCharacterNotSafeForWorkAction
                         : null;
                 const expr = (avatarChar.id === session.streamingCharacter?.id ? currentCharacterExpression : undefined) || 'neutral';
                 const filename =
-                    (sexualAct ? avatarChar.images[sexualAct] : undefined) ||
+                    (notSafeForWorkAct ? avatarChar.images[notSafeForWorkAct] : undefined) ||
                     avatarChar.images[expr] ||
                     avatarChar.images['neutral'] ||
                     Object.values(avatarChar.images)[0];
@@ -2061,7 +2061,7 @@ function App() {
         };
     }, [
         isLoading, session.streamingCharacter, streamingText, currentCharacterExpression,
-        currentCharacterSexualAction, isNsfwEnabled,
+        currentCharacterNotSafeForWorkAction, isNsfwEnabled,
         interactionData, localProtagonist, currentCharacter, viewAssets.chatMessages,
         viewAssets.portraitUrlCache, viewAssets.locationBackgroundUrl,
         languageModels.selectedLanguageModelId,

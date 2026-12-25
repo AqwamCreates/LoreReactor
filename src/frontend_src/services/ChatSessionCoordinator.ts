@@ -832,7 +832,7 @@ class ChatSessionCoordinator {
             streamingText: '',
             streamingCharacter: null,
             streamingMessageId: null,
-            currentCharacterSexualAction: null,
+            currentCharacterNotSafeForWorkAction: null,
         });
 
         return true;
@@ -907,7 +907,7 @@ class ChatSessionCoordinator {
             isTurnActive: false,
             isLoading: false,
             isNarrating: false,
-            currentCharacterSexualAction: null,
+            currentCharacterNotSafeForWorkAction: null,
         });
 
         this.currentLockEpoch++;
@@ -941,7 +941,7 @@ class ChatSessionCoordinator {
             streamingText: '',
             streamingCharacter: null,
             streamingMessageId: null,
-            currentCharacterSexualAction: null,
+            currentCharacterNotSafeForWorkAction: null,
         });
 
         const genState = useGenerationStore.getState();
@@ -1827,7 +1827,7 @@ class ChatSessionCoordinator {
                 streamingCharacter: c,
                 streamingText: '',
                 streamingMessageId: null,
-                currentCharacterSexualAction: null,
+                currentCharacterNotSafeForWorkAction: null,
             });
 
             let turnData = d;
@@ -1921,7 +1921,7 @@ class ChatSessionCoordinator {
                 streamingCharacter: char,
                 streamingText: '',
                 streamingMessageId: null,
-                currentCharacterSexualAction: null,
+                currentCharacterNotSafeForWorkAction: null,
             });
         };
 
@@ -2020,7 +2020,7 @@ class ChatSessionCoordinator {
                 streamingCharacter: character,
                 streamingText: currentExistingText,
                 streamingMessageId: this.activeMessageId,
-                currentCharacterSexualAction: null,
+                currentCharacterNotSafeForWorkAction: null,
             });
             if (this.isSessionActive(expectedSessionId)) {
                 useChatStore.setState({ interactionData: activeData });
@@ -2031,7 +2031,7 @@ class ChatSessionCoordinator {
 
         if (!createdPlaceholderId) {
             this.activeMessageId = resumingMessageId ?? null;
-            const existingSexualAction = resumingMessageId
+            const existingNotSafeForWorkAction = resumingMessageId
                 ? (getMessageById(activeData, resumingMessageId)?.message.characterNotSafeForWorkAction ?? null)
                 : null;
             const currentLoading = useGenerationStore.getState().loadingLocations || {};
@@ -2041,7 +2041,7 @@ class ChatSessionCoordinator {
                 streamingCharacter: character,
                 streamingText: currentExistingText,
                 streamingMessageId: this.activeMessageId,
-                currentCharacterSexualAction: existingSexualAction,
+                currentCharacterNotSafeForWorkAction: existingNotSafeForWorkAction,
             });
         }
 
@@ -2324,9 +2324,9 @@ class ChatSessionCoordinator {
                     onExpression: (expr: string) => {
                         if (!isSuperseded()) useGenerationStore.setState({ currentCharacterExpression: expr });
                     },
-                    onSexualAction: (sexualAct: string | null) => {
+                    onNotSafeForWorkAction: (notSafeForWorkAct: string | null) => {
                         if (isSuperseded()) return;
-                        useGenerationStore.setState({ currentCharacterSexualAction: sexualAct });
+                        useGenerationStore.setState({ currentCharacterNotSafeForWorkAction: notSafeForWorkAct });
                         const latestStoreData = useChatStore.getState().interactionData;
                         if (latestStoreData && latestStoreData.id === expectedSessionId && resumingMessageId) {
                             const currentText = useGenerationStore.getState().streamingText || currentExistingText;
@@ -2337,7 +2337,7 @@ class ChatSessionCoordinator {
                                 undefined,
                                 resumingMessageId,
                                 timelineId,
-                                sexualAct,
+                                notSafeForWorkAct,
                             );
                             activeData = updated;
                             useChatStore.setState({ interactionData: updated });
@@ -2614,7 +2614,7 @@ class ChatSessionCoordinator {
                     streamingText: '',
                     streamingCharacter: null,
                     streamingMessageId: null,
-                    currentCharacterSexualAction: null,
+                    currentCharacterNotSafeForWorkAction: null,
                 });
             }
         }
@@ -2647,7 +2647,7 @@ class ChatSessionCoordinator {
                 streamingCharacter: c,
                 streamingText: '',
                 streamingMessageId: null,
-                currentCharacterSexualAction: null,
+                currentCharacterNotSafeForWorkAction: null,
             });
             currentData = await this.runSingleTurn(d, c, undefined, '', signal ?? seqAbortCtrl.signal, expectedEpoch, timelineId);
 
@@ -2677,7 +2677,7 @@ class ChatSessionCoordinator {
                         streamingCharacter: c,
                         streamingText: '',
                         streamingMessageId: null,
-                        currentCharacterSexualAction: null,
+                        currentCharacterNotSafeForWorkAction: null,
                     });
                 }
             },
@@ -3016,7 +3016,7 @@ class ChatSessionCoordinator {
             const knownNames = detectName(protagonist, textMessages, text);
             const currentLocId = getCurrentLocationId(updatedData, protagonist, protagTimelineId) || 'global';
 
-            let protagSexualAction: string | undefined = undefined;
+            let protagNotSafeForWorkAction: string | undefined = undefined;
             if (notSafeForWorkEngine.getIsEnabled() && text.trim()) {
                 const recentCoLocatedText = textMessages
                     .filter(m => (getCurrentLocationId(updatedData, m.character, m.timelineId) || 'global') === currentLocId)
@@ -3030,14 +3030,14 @@ class ChatSessionCoordinator {
                     turnSignal,
                 );
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped || turnSignal.aborted || !this.isSessionActive(expectedSessionId)) return;
-                protagSexualAction = detected ?? undefined;
+                protagNotSafeForWorkAction = detected ?? undefined;
             }
 
             const chatMessage = createMessage(protagonist, {
                 text: text,
                 frontCameraImage: frontCameraImageBase64,
                 knownCharacterNames: knownNames,
-                characterNotSafeForWorkAction: protagSexualAction,
+                characterNotSafeForWorkAction: protagNotSafeForWorkAction,
                 timelineId: protagTimelineId,
                 interactionData: updatedData,
             }) as ChatMessage;
@@ -3155,7 +3155,7 @@ class ChatSessionCoordinator {
             ) as TextMessage[];
             const currentLocId = getCurrentLocationId(freshData, protagonist, protagTimelineId) || 'global';
 
-            let protagSexualAction: string | undefined = undefined;
+            let protagNotSafeForWorkAction: string | undefined = undefined;
             if (notSafeForWorkEngine.getIsEnabled() && actionText.trim()) {
                 const recentCoLocatedText = textMessages
                     .filter(m => (getCurrentLocationId(freshData, m.character, m.timelineId) || 'global') === currentLocId)
@@ -3169,14 +3169,14 @@ class ChatSessionCoordinator {
                     turnSignal,
                 );
                 if (this.currentLockEpoch !== lockEpoch || this.wasStopped || turnSignal.aborted || !this.isSessionActive(expectedSessionId)) return;
-                protagSexualAction = detected ?? undefined;
+                protagNotSafeForWorkAction = detected ?? undefined;
             }
 
             const chatMessage = createMessage(protagonist, {
                 text: actionText,
                 frontCameraImage: frontCameraImageBase64,
                 knownCharacterNames: detectName(protagonist, textMessages),
-                characterNotSafeForWorkAction: protagSexualAction,
+                characterNotSafeForWorkAction: protagNotSafeForWorkAction,
                 timelineId: protagTimelineId,
                 interactionData: freshData,
             }) as ChatMessage;
@@ -3461,8 +3461,8 @@ class ChatSessionCoordinator {
                     : (genState.streamingText || existingMsgText);
 
                 if (textToKeep) {
-                    const stoppedSexualAction = notSafeForWorkEngine.getIsEnabled()
-                        ? (genState.currentCharacterSexualAction ?? notSafeForWorkEngine.analyzeRegexFallback(textToKeep))
+                    const stoppedNotSafeForWorkAction = notSafeForWorkEngine.getIsEnabled()
+                        ? (genState.currentCharacterNotSafeForWorkAction ?? notSafeForWorkEngine.analyzeRegexFallback(textToKeep))
                         : undefined;
                     const newHistories = { ...state.interactionData.interactionHistories };
                     for (const [locId, msgs] of Object.entries(newHistories)) {
@@ -3474,9 +3474,9 @@ class ChatSessionCoordinator {
                                 text: textToKeep,
                                 lastUpdatedTimestamp: Date.now(),
                             };
-                            if (stoppedSexualAction !== undefined) {
-                                if (stoppedSexualAction) {
-                                    updatedStoppedMsg.characterNotSafeForWorkAction = stoppedSexualAction;
+                            if (stoppedNotSafeForWorkAction !== undefined) {
+                                if (stoppedNotSafeForWorkAction) {
+                                    updatedStoppedMsg.characterNotSafeForWorkAction = stoppedNotSafeForWorkAction;
                                 } else {
                                     delete updatedStoppedMsg.characterNotSafeForWorkAction;
                                 }
@@ -3518,7 +3518,7 @@ class ChatSessionCoordinator {
             streamingText: '',
             streamingCharacter: null,
             streamingMessageId: null,
-            currentCharacterSexualAction: null,
+            currentCharacterNotSafeForWorkAction: null,
         });
 
         this.currentLockEpoch++;

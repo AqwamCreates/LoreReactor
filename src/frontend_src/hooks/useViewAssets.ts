@@ -28,7 +28,7 @@ interface UseViewAssetsOptions {
     suppressAutoScrollRef: React.RefObject<boolean>;
 }
 
-interface ActiveLocationSexualActionEntry {
+interface ActiveLocationNotSafeForWorkActionEntry {
     action: string;
     actorId: string;
     actorTimelineId?: number;
@@ -168,7 +168,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         suppressAutoScrollRef,
     } = options;
 
-    const currentCharacterSexualAction = useGenerationStore(s => s.currentCharacterSexualAction);
+    const currentCharacterNotSafeForWorkAction = useGenerationStore(s => s.currentCharacterNotSafeForWorkAction);
     const streamingMessageId = useGenerationStore(s => s.streamingMessageId);
     const isNsfwEnabled = useNotSafeForWorkEnabled();
 
@@ -212,8 +212,8 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         const cache = new Map<string, string | null>();
         const participantMap = new Map<string, Character>();
         const msgLocationMap = new Map<string, string>();
-        const activeLocationSexualAction = new Map<string, ActiveLocationSexualActionEntry | null>();
-        const activeWhisperSexualAction = new Map<string, string | null>();
+        const activeLocationNotSafeForWorkAction = new Map<string, ActiveLocationNotSafeForWorkActionEntry | null>();
+        const activeWhisperNotSafeForWorkAction = new Map<string, string | null>();
         const latestInstanceSnapshots = new Map<string, CharacterRenderSnapshot>();
         const latestBaseSnapshots = new Map<string, CharacterRenderSnapshot>();
 
@@ -256,45 +256,45 @@ export function useViewAssets(options: UseViewAssetsOptions) {
 
             const isActivelyStreamingMsg = Boolean(streamingMessageId && msg.id === streamingMessageId);
             const effectiveMsgOwnAction = isActivelyStreamingMsg
-                ? (currentCharacterSexualAction ?? msg.characterNotSafeForWorkAction ?? null)
+                ? (currentCharacterNotSafeForWorkAction ?? msg.characterNotSafeForWorkAction ?? null)
                 : (msg.characterNotSafeForWorkAction ?? null);
 
-            let resolvedMsgSexualAction: string | null = null;
+            let resolvedMsgNotSafeForWorkAction: string | null = null;
 
             if (msg.messageType === 'whisper') {
                 if (effectiveMsgOwnAction) {
-                    activeWhisperSexualAction.set(liveChar.id, effectiveMsgOwnAction);
+                    activeWhisperNotSafeForWorkAction.set(liveChar.id, effectiveMsgOwnAction);
                     for (const targetId of msg.targetCharacterIds || []) {
-                        activeWhisperSexualAction.set(targetId, effectiveMsgOwnAction);
+                        activeWhisperNotSafeForWorkAction.set(targetId, effectiveMsgOwnAction);
                     }
-                    resolvedMsgSexualAction = effectiveMsgOwnAction;
+                    resolvedMsgNotSafeForWorkAction = effectiveMsgOwnAction;
                 } else if (!isActivelyStreamingMsg) {
-                    activeWhisperSexualAction.delete(liveChar.id);
+                    activeWhisperNotSafeForWorkAction.delete(liveChar.id);
                     for (const targetId of msg.targetCharacterIds || []) {
-                        activeWhisperSexualAction.delete(targetId);
+                        activeWhisperNotSafeForWorkAction.delete(targetId);
                     }
-                    resolvedMsgSexualAction = activeLocationSexualAction.get(msgLocId)?.action ?? null;
+                    resolvedMsgNotSafeForWorkAction = activeLocationNotSafeForWorkAction.get(msgLocId)?.action ?? null;
                 } else {
-                    resolvedMsgSexualAction =
-                        activeWhisperSexualAction.get(liveChar.id) ??
-                        activeLocationSexualAction.get(msgLocId)?.action ??
+                    resolvedMsgNotSafeForWorkAction =
+                        activeWhisperNotSafeForWorkAction.get(liveChar.id) ??
+                        activeLocationNotSafeForWorkAction.get(msgLocId)?.action ??
                         null;
                 }
             } else {
                 if (effectiveMsgOwnAction) {
-                    activeLocationSexualAction.set(msgLocId, {
+                    activeLocationNotSafeForWorkAction.set(msgLocId, {
                         action: effectiveMsgOwnAction,
                         actorId: liveChar.id,
                         actorTimelineId: msg.timelineId,
                     });
-                    activeWhisperSexualAction.delete(liveChar.id);
-                    resolvedMsgSexualAction = effectiveMsgOwnAction;
+                    activeWhisperNotSafeForWorkAction.delete(liveChar.id);
+                    resolvedMsgNotSafeForWorkAction = effectiveMsgOwnAction;
                 } else if (!isActivelyStreamingMsg) {
-                    activeLocationSexualAction.set(msgLocId, null);
-                    activeWhisperSexualAction.delete(liveChar.id);
-                    resolvedMsgSexualAction = null;
+                    activeLocationNotSafeForWorkAction.set(msgLocId, null);
+                    activeWhisperNotSafeForWorkAction.delete(liveChar.id);
+                    resolvedMsgNotSafeForWorkAction = null;
                 } else {
-                    resolvedMsgSexualAction = activeLocationSexualAction.get(msgLocId)?.action ?? null;
+                    resolvedMsgNotSafeForWorkAction = activeLocationNotSafeForWorkAction.get(msgLocId)?.action ?? null;
                 }
             }
 
@@ -312,7 +312,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
                 appearanceChar.images,
                 msg.characterExpression,
                 isMultiplayerChat,
-                resolvedMsgSexualAction,
+                resolvedMsgNotSafeForWorkAction,
                 isNsfwEnabled,
             );
             cache.set(msg.id, url);
@@ -350,23 +350,23 @@ export function useViewAssets(options: UseViewAssetsOptions) {
                 (interactionData ? getCurrentLocationId(interactionData, liveStreamingChar, streamingTimelineId) : undefined) ||
                 'global';
 
-            if (currentCharacterSexualAction) {
-                activeLocationSexualAction.set(streamingLocId, {
-                    action: currentCharacterSexualAction,
+            if (currentCharacterNotSafeForWorkAction) {
+                activeLocationNotSafeForWorkAction.set(streamingLocId, {
+                    action: currentCharacterNotSafeForWorkAction,
                     actorId: liveStreamingChar.id,
                     actorTimelineId: streamingTimelineId,
                 });
             }
         }
 
-        const getLiveSexualActionForCharacter = (char: Character, timelineId?: number): string | null => {
-            const whisperAct = activeWhisperSexualAction.get(char.id);
+        const getLiveNotSafeForWorkActionForCharacter = (char: Character, timelineId?: number): string | null => {
+            const whisperAct = activeWhisperNotSafeForWorkAction.get(char.id);
             if (whisperAct) return whisperAct;
 
             const charLocId =
                 (interactionData ? getCurrentLocationId(interactionData, char, timelineId) : undefined) ||
                 'global';
-            const locEntry = activeLocationSexualAction.get(charLocId);
+            const locEntry = activeLocationNotSafeForWorkAction.get(charLocId);
             if (!locEntry) return null;
 
             if (interactionData) {
@@ -383,7 +383,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         };
 
         for (const [timelineKey, snap] of latestInstanceSnapshots.entries()) {
-            const liveAction = getLiveSexualActionForCharacter(snap.liveChar, snap.timelineId);
+            const liveAction = getLiveNotSafeForWorkActionForCharacter(snap.liveChar, snap.timelineId);
             const url = resolvePortrait(
                 snap.appearanceChar.id,
                 snap.appearanceChar.images,
@@ -396,7 +396,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         }
 
         for (const [charId, snap] of latestBaseSnapshots.entries()) {
-            const liveAction = getLiveSexualActionForCharacter(snap.liveChar, snap.timelineId);
+            const liveAction = getLiveNotSafeForWorkActionForCharacter(snap.liveChar, snap.timelineId);
             const url = resolvePortrait(
                 snap.appearanceChar.id,
                 snap.appearanceChar.images,
@@ -429,7 +429,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
             }
 
             if (!cache.has(`${liveCenter.id}`)) {
-                const liveAction = getLiveSexualActionForCharacter(liveCenter, centerTimelineId);
+                const liveAction = getLiveNotSafeForWorkActionForCharacter(liveCenter, centerTimelineId);
                 const url = resolvePortrait(
                     appearanceChar.id,
                     appearanceChar.images,
@@ -444,8 +444,8 @@ export function useViewAssets(options: UseViewAssetsOptions) {
 
         if (liveStreamingChar && streamingAppearanceChar) {
             const liveAction =
-                currentCharacterSexualAction ??
-                (streamingLocId ? activeLocationSexualAction.get(streamingLocId)?.action ?? null : null);
+                currentCharacterNotSafeForWorkAction ??
+                (streamingLocId ? activeLocationNotSafeForWorkAction.get(streamingLocId)?.action ?? null : null);
             const url = resolvePortrait(
                 streamingAppearanceChar.id,
                 streamingAppearanceChar.images,
@@ -465,7 +465,7 @@ export function useViewAssets(options: UseViewAssetsOptions) {
         streamingCharacter,
         streamingMessageId,
         currentCharacterExpression,
-        currentCharacterSexualAction,
+        currentCharacterNotSafeForWorkAction,
         isNsfwEnabled,
         interactionData,
         isMultiplayerChat,

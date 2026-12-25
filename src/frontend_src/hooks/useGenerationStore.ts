@@ -11,7 +11,7 @@ interface GenerationState {
     streamingCharacter: Character | null;
     streamingMessageId: string | null;
     currentCharacterExpression: string;
-    currentCharacterSexualAction: string | null;
+    currentCharacterNotSafeForWorkAction: string | null;
     loadingLocations: Record<string, boolean>;
 
     latency: number;
@@ -30,7 +30,7 @@ interface GenerationState {
     setIsNarrating: (isNarrating: boolean) => void;
     resetStreaming: () => void;
     setSelectedCharacterExpression: (expr: string) => void;
-    setCurrentCharacterSexualAction: (action: string | null) => void;
+    setCurrentCharacterNotSafeForWorkAction: (action: string | null) => void;
     setStats: (newStats: any) => void;
 }
 
@@ -42,7 +42,7 @@ export const useGenerationStore = create<GenerationState>()((set) => ({
     streamingCharacter: null,
     streamingMessageId: null,
     currentCharacterExpression: 'neutral',
-    currentCharacterSexualAction: null,
+    currentCharacterNotSafeForWorkAction: null,
     loadingLocations: {},
     latency: 0,
     timeToFirstToken: 0,
@@ -63,7 +63,7 @@ export const useGenerationStore = create<GenerationState>()((set) => ({
         streamingText: '',
         streamingCharacter: null,
         streamingMessageId: null,
-        currentCharacterSexualAction: null,
+        currentCharacterNotSafeForWorkAction: null,
         isTurnActive: false,
         isLoading: false,
         isNarrating: false,
@@ -71,7 +71,7 @@ export const useGenerationStore = create<GenerationState>()((set) => ({
     }),
 
     setSelectedCharacterExpression: (expr) => set({ currentCharacterExpression: expr }),
-    setCurrentCharacterSexualAction: (action) => set({ currentCharacterSexualAction: action }),
+    setCurrentCharacterNotSafeForWorkAction: (action) => set({ currentCharacterNotSafeForWorkAction: action }),
 
     setStats: (newStats) => {
         set((prev) => {
