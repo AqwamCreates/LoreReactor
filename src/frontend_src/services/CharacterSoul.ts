@@ -1,11 +1,34 @@
 // src/frontend_src/services/CharacterSoul.ts
 
-import type { InteractionData, Character, PromptBlock, RawInteractionData, HandleServerResponseResult } from '../types';
-import { runTurnSequence } from './InteractionOrchestrator';
-import { computeGlobalScore, computeAutonomousTickDelay } from '../utilities/characterRealismLogic';
-import { findLatestMessage, getCharacterTimelineInstances } from '../utilities/messageLogic';
+import type {
+    InteractionData,
+    Character,
+    PromptBlock,
+    RawInteractionData,
+} from '../types';
+import {
+    runTurnSequence,
+    type TurnExecutionOutcome,
+} from './InteractionOrchestrator';
+import {
+    computeGlobalScore,
+    computeAutonomousTickDelay,
+    JEFFERSON_CONVERSATIONAL_LAPSE_MS,
+} from '../utilities/characterRealismLogic';
+import {
+    findLatestMessage,
+    getCharacterTimelineInstances,
+    type CharacterTimelineInstance,
+} from '../utilities/messageLogic';
 import { getCharacterTimelineKey } from '../utilities/timelineLogic';
 import { processPendingToolActions } from './ToolExecutor';
+
+type AutonomousTurnExecutor = (
+    data: InteractionData,
+    character: Character,
+    signal: AbortSignal,
+    timelineId?: number,
+) => Promise<TurnExecutionOutcome | null>;
 
 function isInstanceConscious(
     data: InteractionData,
@@ -13,6 +36,23 @@ function isInstanceConscious(
 ): boolean {
     const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId)?.message;
     return !(latest?.unconsciousDuration !== undefined && latest.unconsciousDuration > 0);
+}
+
+function selectMostUrgentInstance(
+    instances: CharacterTimelineInstance[],
+    data: InteractionData,
+): CharacterTimelineInstance | null {
+    if (instances.length === 0) return null;
+    let mostUrgent = instances[0];
+    let maxScore = -1;
+    for (const inst of instances) {
+        const score = computeGlobalScore(inst.character, data, inst.timelineId);
+        if (score > maxScore) {
+            maxScore = score;
+            mostUrgent = inst;
+        }
+    }
+    return mostUrgent;
 }
 
 export class CharacterSoul {
@@ -29,18 +69,65 @@ export class CharacterSoul {
     private getPromptBlocks: ((data: InteractionData) => PromptBlock[]) | null = null;
     private getRawInteractionDataShells: (() => RawInteractionData[]) | null = null;
 
+    private resolveBaseLapseMs(data: InteractionData | null): number {
+        const configured = data?.profile?.autonomousInteractionIntervalMs;
+        return configured !== undefined && configured > 0
+            ? configured
+            : JEFFERSON_CONVERSATIONAL_LAPSE_MS;
+    }
+
+    private resolveNextTickDelay(data: InteractionData): number {
+        const aiInstances = getCharacterTimelineInstances(data).filter(
+            inst => !inst.isProtagonistInstance && isInstanceConscious(data, inst),
+        );
+        if (aiInstances.length === 0) {
+            return this.resolveBaseLapseMs(data);
+        }
+
+        const blockedIds = this.getCheckUpBlockedIds
+            ? this.getCheckUpBlockedIds(data)
+            : new Set<string>();
+
+        const unblockedAi = aiInstances.filter(
+            inst =>
+                !blockedIds.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) &&
+                !blockedIds.has(inst.character.id),
+        );
+
+        if (unblockedAi.length > 0) {
+            const mostUrgent = selectMostUrgentInstance(unblockedAi, data)!;
+            return computeAutonomousTickDelay(
+                mostUrgent.character,
+                data,
+                mostUrgent.timelineId,
+            );
+        }
+
+        const mostUrgentBlocked = selectMostUrgentInstance(aiInstances, data)!;
+        const waldDelayMs = computeAutonomousTickDelay(
+            mostUrgentBlocked.character,
+            data,
+            mostUrgentBlocked.timelineId,
+        );
+        const soonestCheckUpMs = this.getSoonestCheckUpDelayMs
+            ? this.getSoonestCheckUpDelayMs(data)
+            : 0;
+
+        return soonestCheckUpMs > waldDelayMs ? soonestCheckUpMs : waldDelayMs;
+    }
+
     start(
-        executor: (data: InteractionData, character: Character, signal: AbortSignal, timelineId?: number) => Promise<HandleServerResponseResult | null>,
+        executor: AutonomousTurnExecutor,
         checkCanAct: () => boolean,
         getData: () => InteractionData | null,
         setData: (data: InteractionData) => void,
-        onSpeakerChange?: (char: Character | null) => void,
-        acquireLock?: () => boolean,
-        releaseLock?: () => void,
-        getCheckUpBlockedIds?: (data: InteractionData) => Set<string>,
-        getSoonestCheckUpDelayMs?: (data: InteractionData) => number,
-        getPromptBlocks?: (data: InteractionData) => PromptBlock[],
-        getRawInteractionDataShells?: () => RawInteractionData[],
+        onSpeakerChange: (char: Character | null) => void,
+        acquireLock: () => boolean,
+        releaseLock: () => void,
+        getCheckUpBlockedIds: (data: InteractionData) => Set<string>,
+        getSoonestCheckUpDelayMs: (data: InteractionData) => number,
+        getPromptBlocks: (data: InteractionData) => PromptBlock[],
+        getRawInteractionDataShells: () => RawInteractionData[],
     ): void {
         const initialData = getData();
         if (!initialData || !initialData.profile?.autonomousMode) {
@@ -54,37 +141,32 @@ export class CharacterSoul {
         this.isExecuting = false;
         this.ownsLock = false;
         this.abortController = new AbortController();
-        this.acquireLock = acquireLock ?? null;
-        this.releaseLock = releaseLock ?? null;
-        this.getCheckUpBlockedIds = getCheckUpBlockedIds ?? null;
-        this.getSoonestCheckUpDelayMs = getSoonestCheckUpDelayMs ?? null;
-        this.getPromptBlocks = getPromptBlocks ?? null;
-        this.getRawInteractionDataShells = getRawInteractionDataShells ?? null;
+        this.acquireLock = acquireLock;
+        this.releaseLock = releaseLock;
+        this.getCheckUpBlockedIds = getCheckUpBlockedIds;
+        this.getSoonestCheckUpDelayMs = getSoonestCheckUpDelayMs;
+        this.getPromptBlocks = getPromptBlocks;
+        this.getRawInteractionDataShells = getRawInteractionDataShells;
 
-        let initialDelay = initialData.profile.autonomousInteractionIntervalMs || 100;
-        if (this.getCheckUpBlockedIds) {
-            const blocked = this.getCheckUpBlockedIds(initialData);
-            const aiInstances = getCharacterTimelineInstances(initialData).filter(
-                i => !i.isProtagonistInstance && isInstanceConscious(initialData, i)
-            );
-            const hasEligible = aiInstances.some(
-                inst => !blocked.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) && !blocked.has(inst.character.id)
-            );
-            if (!hasEligible && this.getSoonestCheckUpDelayMs) {
-                initialDelay = Math.max(initialDelay, this.getSoonestCheckUpDelayMs(initialData));
-            }
-        }
-
-        this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, initialDelay, myRunId);
+        const initialDelay = this.resolveNextTickDelay(initialData);
+        this.scheduleNextTick(
+            executor,
+            checkCanAct,
+            getData,
+            setData,
+            onSpeakerChange,
+            initialDelay,
+            myRunId,
+        );
     }
 
     private scheduleNextTick(
-        executor: (data: InteractionData, character: Character, signal: AbortSignal, timelineId?: number) => Promise<HandleServerResponseResult | null>,
+        executor: AutonomousTurnExecutor,
         checkCanAct: () => boolean,
         getData: () => InteractionData | null,
         setData: (data: InteractionData) => void,
-        onSpeakerChange?: (char: Character | null) => void,
-        delay = 100,
+        onSpeakerChange: (char: Character | null) => void,
+        delay: number,
         myRunId = this.runGeneration,
     ): void {
         if (!this.isRunning || this.runGeneration !== myRunId) return;
@@ -105,15 +187,21 @@ export class CharacterSoul {
                 return;
             }
 
-            const baseInterval = data.profile.autonomousInteractionIntervalMs || 100;
-
             if (!checkCanAct()) {
-                this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, baseInterval, myRunId);
+                this.scheduleNextTick(
+                    executor,
+                    checkCanAct,
+                    getData,
+                    setData,
+                    onSpeakerChange,
+                    this.resolveNextTickDelay(data),
+                    myRunId,
+                );
                 return;
             }
 
             const aiInstances = getCharacterTimelineInstances(data).filter(
-                inst => !inst.isProtagonistInstance && isInstanceConscious(data, inst)
+                inst => !inst.isProtagonistInstance && isInstanceConscious(data, inst),
             );
 
             if (aiInstances.length === 0) {
@@ -121,32 +209,41 @@ export class CharacterSoul {
                 return;
             }
 
-            const preTurnBlockedIds = this.getCheckUpBlockedIds ? this.getCheckUpBlockedIds(data) : new Set<string>();
+            const preTurnBlockedIds = this.getCheckUpBlockedIds
+                ? this.getCheckUpBlockedIds(data)
+                : new Set<string>();
             const eligibleAi = aiInstances.filter(
                 inst =>
                     !preTurnBlockedIds.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) &&
-                    !preTurnBlockedIds.has(inst.character.id)
+                    !preTurnBlockedIds.has(inst.character.id),
             );
 
             if (eligibleAi.length === 0) {
-                const soonestMs = this.getSoonestCheckUpDelayMs ? this.getSoonestCheckUpDelayMs(data) : 0;
                 this.scheduleNextTick(
                     executor,
                     checkCanAct,
                     getData,
                     setData,
                     onSpeakerChange,
-                    Math.max(baseInterval, soonestMs),
+                    this.resolveNextTickDelay(data),
                     myRunId,
                 );
                 return;
             }
 
+            if (!checkCanAct() || (this.acquireLock && !this.acquireLock())) {
+                this.scheduleNextTick(
+                    executor,
+                    checkCanAct,
+                    getData,
+                    setData,
+                    onSpeakerChange,
+                    this.resolveNextTickDelay(data),
+                    myRunId,
+                );
+                return;
+            }
             if (this.acquireLock) {
-                if (!this.acquireLock()) {
-                    this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, baseInterval, myRunId);
-                    return;
-                }
                 this.ownsLock = true;
             }
 
@@ -179,7 +276,7 @@ export class CharacterSoul {
                         excludeFromSequence: preTurnBlockedIds.size > 0 ? preTurnBlockedIds : undefined,
                         allPromptBlocks: this.getPromptBlocks ? this.getPromptBlocks(data) : undefined,
                         allRawInteractionDataShells: this.getRawInteractionDataShells ? this.getRawInteractionDataShells() : undefined,
-                    }
+                    },
                 );
 
                 if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
@@ -202,7 +299,7 @@ export class CharacterSoul {
                     const mergedData: InteractionData = {
                         ...dataWithTools,
                         profile: freshDataAfterTurn.profile,
-                        lastUpdatedTimestamp: Date.now()
+                        lastUpdatedTimestamp: Date.now(),
                     };
                     safeSetData(mergedData);
                 }
@@ -213,51 +310,18 @@ export class CharacterSoul {
                     return;
                 }
 
-                const postTurnAiInstances = getCharacterTimelineInstances(finalData).filter(
-                    i => !i.isProtagonistInstance && isInstanceConscious(finalData, i)
-                );
-                const postTurnBlockedIds = this.getCheckUpBlockedIds ? this.getCheckUpBlockedIds(finalData) : new Set<string>();
-                const unblockedAi = postTurnAiInstances.filter(
-                    inst =>
-                        !postTurnBlockedIds.has(getCharacterTimelineKey(inst.character.id, inst.timelineId)) &&
-                        !postTurnBlockedIds.has(inst.character.id)
-                );
-
-                let dynamicDelay: number;
-                if (unblockedAi.length > 0) {
-                    let mostUrgent = unblockedAi[0];
-                    let maxScore = -1;
-
-                    for (const inst of unblockedAi) {
-                        const score = computeGlobalScore(inst.character, finalData, inst.timelineId);
-                        if (score > maxScore) {
-                            maxScore = score;
-                            mostUrgent = inst;
-                        }
-                    }
-
-                    dynamicDelay = computeAutonomousTickDelay(mostUrgent.character, finalData, mostUrgent.timelineId);
-                } else {
-                    let mostUrgent = postTurnAiInstances[0] ?? aiInstances[0];
-                    let maxScore = -1;
-
-                    for (const inst of postTurnAiInstances) {
-                        const score = computeGlobalScore(inst.character, finalData, inst.timelineId);
-                        if (score > maxScore) {
-                            maxScore = score;
-                            mostUrgent = inst;
-                        }
-                    }
-
-                    const baseDynamicDelay = computeAutonomousTickDelay(mostUrgent.character, finalData, mostUrgent.timelineId);
-                    const soonestMs = this.getSoonestCheckUpDelayMs ? this.getSoonestCheckUpDelayMs(finalData) : 0;
-                    dynamicDelay = Math.max(baseDynamicDelay, soonestMs);
-                }
-
                 if (this.isRunning && this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
-                    this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, dynamicDelay, myRunId);
+                    const dynamicDelay = this.resolveNextTickDelay(finalData);
+                    this.scheduleNextTick(
+                        executor,
+                        checkCanAct,
+                        getData,
+                        setData,
+                        onSpeakerChange,
+                        dynamicDelay,
+                        myRunId,
+                    );
                 }
-
             } catch (e) {
                 if ((e as Error).name !== 'AbortError') {
                     console.warn('CharacterSoul evaluation failed:', e);
@@ -269,8 +333,16 @@ export class CharacterSoul {
                     !turnAbortController.signal.aborted &&
                     freshData?.profile?.autonomousMode
                 ) {
-                    const fallbackDelay = freshData.profile.autonomousInteractionIntervalMs || 1500;
-                    this.scheduleNextTick(executor, checkCanAct, getData, setData, onSpeakerChange, fallbackDelay, myRunId);
+                    const recoveryDelay = this.resolveNextTickDelay(freshData);
+                    this.scheduleNextTick(
+                        executor,
+                        checkCanAct,
+                        getData,
+                        setData,
+                        onSpeakerChange,
+                        recoveryDelay,
+                        myRunId,
+                    );
                 } else if (this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
                     this.stop();
                 }
@@ -299,6 +371,8 @@ export class CharacterSoul {
         this.runGeneration++;
         this.isRunning = false;
         this.isExecuting = false;
+        this.acquireLock = null;
+        this.releaseLock = null;
         this.getCheckUpBlockedIds = null;
         this.getSoonestCheckUpDelayMs = null;
         this.getPromptBlocks = null;
@@ -313,7 +387,6 @@ export class CharacterSoul {
         }
         if (this.ownsLock) {
             this.ownsLock = false;
-            this.releaseLock?.();
         }
     }
 
