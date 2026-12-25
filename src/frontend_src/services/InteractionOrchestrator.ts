@@ -25,7 +25,13 @@ import {
     getCharacterTimelineInstances,
     type CharacterTimelineInstance,
 } from '../utilities/messageLogic';
-import { getCharacterTimelineKey, getMaxCharacterTimelineId, normalizeTimelineId, parseCharacterTimelineKey } from '../utilities/timelineLogic';
+import {
+    getCharacterTimelineKey,
+    getMaxCharacterTimelineId,
+    normalizeTimelineId,
+    parseCharacterTimelineKey,
+} from '../utilities/timelineLogic';
+import { timelineIdSeparator } from '../dictionaries/stringList';
 import { v4 as uuidv4 } from 'uuid';
 import {
     countParagraphs,
@@ -97,7 +103,18 @@ function hasText(msg: HistoryMessage): msg is ChatMessage {
 function formatCharacterNameWithAliases(char: Character, timelineId?: number): string {
     const aliases = (char.aliases || []).map(a => a.trim()).filter(Boolean);
     const base = aliases.length === 0 ? char.name : `${char.name} (also known as: ${aliases.join(', ')})`;
-    return timelineId && timelineId > 0 ? `${base} [${timelineId}]` : base;
+    const norm = normalizeTimelineId(timelineId);
+    return norm !== undefined ? `${base} (${timelineIdSeparator}${norm})` : base;
+}
+
+function normalizePoolWeights<T>(entries: { item: T; weight: number }[]): { item: T; weight: number }[] {
+    const positive = entries.filter(e => e.weight > 0);
+    if (positive.length === 0) return [];
+    const hasInfinite = positive.some(e => e.weight === Number.POSITIVE_INFINITY);
+    if (!hasInfinite) return positive;
+    return positive
+        .filter(e => e.weight === Number.POSITIVE_INFINITY)
+        .map(e => ({ item: e.item, weight: 1 }));
 }
 
 function waitAbortableMs(ms: number, signal: AbortSignal): Promise<void> {
@@ -314,8 +331,9 @@ async function computeMoverLocationProbabilities(
     const coLocatedOthers = currentLocation ? getCoLocatedParticipants(data, mover, moverTimelineId) : [];
     const participantMappingLines: string[] = [];
     for (const other of coLocatedOthers) {
-        const tag = getParticipantTag(other, data.participants);
-        participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(other)}`);
+        const otherMaxT = getMaxCharacterTimelineId(data, other.id);
+        const tag = getParticipantTag(other, data.participants, otherMaxT);
+        participantMappingLines.push(`${tag}: ${formatCharacterNameWithAliases(other, otherMaxT)}`);
     }
 
     const moverIdentity = formatCharacterNameWithAliases(mover, moverTimelineId);
@@ -372,7 +390,7 @@ function isInstanceCoLocatedWithAnyProtagonist(
 
 function isExcludedKey(excludeSet: Set<string> | undefined, characterId: string, timelineId?: number): boolean {
     if (!excludeSet || excludeSet.size === 0) return false;
-    return excludeSet.has(getCharacterTimelineKey(characterId, timelineId)) || excludeSet.has(characterId);
+    return excludeSet.has(getCharacterTimelineKey(characterId, normalizeTimelineId(timelineId)));
 }
 
 function isInstanceUnconscious(
@@ -407,22 +425,24 @@ async function computeSleepWakeDmProbability(
     const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId)?.message;
     const remaining = latest?.unconsciousDuration ?? 0;
     const r = getLiveTotalStaminaRatio(inst.character, data, inst.timelineId);
+    const sleeperLabel = formatCharacterNameWithAliases(inst.character, inst.timelineId);
     const stateText = [
         envStateText,
-        `Sleeper Status: ${inst.character.name} is asleep with ${remaining} turn(s) remaining and ${Math.round(r * 100)}% stamina.`,
+        `Sleeper Status: ${sleeperLabel} is asleep with ${remaining} turn(s) remaining and ${Math.round(r * 100)}% stamina.`,
         `Recent Disturbance:\n${stimulusText}`,
     ].filter(Boolean).join('\n\n');
-    const instructions = `Based on ${inst.character.name}'s character prompt, sleep depth, stamina, and the disturbance, should ${inst.character.name} wake up now or stay asleep?`;
+    const instructions = `Based on ${sleeperLabel}'s character prompt, sleep depth, stamina, and the disturbance, should ${inst.character.name} wake up now or stay asleep?`;
     const timeoutCtrl = new AbortController();
     const onAbort = () => timeoutCtrl.abort();
     signal.addEventListener('abort', onAbort, { once: true });
     const timeoutId = setTimeout(() => timeoutCtrl.abort(), DECISION_MODEL_TIMEOUT_MS);
     try {
         const probs = await dmEngine.askChoiceProbabilities(
-            stateText, instructions,
+            stateText,
+            instructions,
             {
-                wake: `${inst.character.name} wakes up from the disturbance`,
-                stay_asleep: `${inst.character.name} stays asleep despite the disturbance`,
+                wake: `${sleeperLabel} wakes up from the disturbance`,
+                stay_asleep: `${sleeperLabel} stays asleep despite the disturbance`,
             },
             { ...(images.length > 0 ? { images } : {}), signal: timeoutCtrl.signal },
         );
@@ -466,15 +486,22 @@ async function decrementUnconsciousDurations(
 
         const locId = latest.locationId || 'global';
         const since = latest.message.lastUpdatedTimestamp || latest.message.firstCreatedTimestamp;
+        const instNormTimeline = normalizeTimelineId(inst.timelineId);
         const stimulusTexts: string[] = [];
         let stimulusScore = 0;
+
         for (const m of (data.interactionHistories?.[locId] || [])) {
             const mStamp = m.lastUpdatedTimestamp || m.firstCreatedTimestamp;
             if (mStamp <= since) continue;
             if (m.messageType !== 'chat' && m.messageType !== 'whisper' && m.messageType !== 'narration') continue;
-            if (m.character?.id === inst.character.id && normalizeTimelineId(m.timelineId) === normalizeTimelineId(inst.timelineId)) continue;
+            if (m.character?.id === inst.character.id && normalizeTimelineId(m.timelineId) === instNormTimeline) continue;
             if (m.messageType === 'whisper') {
-                const targeted = (m.targetCharacterIds || []).some(tid => parseCharacterTimelineKey(tid).characterId === inst.character.id);
+                const targeted = (m.targetCharacterIds || []).some(tid => {
+                    const parsed = parseCharacterTimelineKey(tid);
+                    if (parsed.characterId !== inst.character.id) return false;
+                    if (parsed.timelineId === undefined && !parsed.explicitBaseTimeline) return true;
+                    return normalizeTimelineId(parsed.timelineId) === instNormTimeline;
+                });
                 if (!targeted) continue;
             }
             const clean = sanitizeToolSyntax(sanitizeThinkingSyntax(m.text), (m as ChatMessage).toolExecutionResults, true);
@@ -551,10 +578,15 @@ export async function runTurnSequence(
 
     const profile: Profile | undefined = currentInteractionData.profile;
 
+    // Clone individual HistoryMessage wrappers so stamina regeneration/consumption never mutates
+    // Zustand store references in-place or clobbers `deliveredAt` timestamps on aborted/silent ticks.
     const initialHistories: Record<string, HistoryMessage[]> = {};
+    let initialTotalMessages = 0;
     for (const [locId, msgs] of Object.entries(currentInteractionData.interactionHistories || {})) {
-        initialHistories[locId] = [...msgs];
+        initialHistories[locId] = msgs.map(m => ({ ...m }));
+        initialTotalMessages += msgs.length;
     }
+
     let workingData: InteractionData = {
         ...currentInteractionData,
         interactionHistories: initialHistories,
@@ -563,14 +595,26 @@ export async function runTurnSequence(
         fileHistories: cloneFileHistories(currentInteractionData.fileHistories),
     };
 
+    const preAssignData = workingData;
     workingData = assignInitialLocationsIfNeeded(workingData);
+    const postAssignTotalMessages = Object.values(workingData.interactionHistories || {}).reduce(
+        (sum, msgs) => sum + msgs.length,
+        0,
+    );
+    let didAnyTurnOrMovementOccur =
+        workingData !== preAssignData || postAssignTotalMessages !== initialTotalMessages;
 
-    const allMessages = Object.values(workingData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+    const allMessages = Object.values(workingData.interactionHistories || {})
+        .flat()
+        .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
     const lastChatEntry = [...allMessages].reverse().find(m => hasText(m));
     let triggeringMessageText = lastChatEntry && hasText(lastChatEntry) ? (lastChatEntry as ChatMessage).text : undefined;
 
     const spokenThisSequence = new Set<string>(options?.excludeFromSequence || []);
     const actedThisSequence = new Set<string>(options?.excludeFromSequence || []);
+    const chatRefusedThisSequence = new Set<string>();
+    const regeneratedStaminaKeys = new Set<string>();
+
     let lastDeliveredAiTurn: { observableText: string; wasVoiced: boolean } | null =
         options?.precedingDeliveredTurn ?? null;
     let sequenceCompleted = true;
@@ -579,29 +623,47 @@ export async function runTurnSequence(
         const allInstances = getCharacterTimelineInstances(workingData);
         const allAI = allInstances.filter(inst => !inst.isProtagonistInstance);
 
-        const hasLocations = workingData.locations && workingData.locations.length > 0;
+        const hasLocations = Boolean(workingData.locations && workingData.locations.length > 0);
         const protagonistLocIds = new Set<string>();
         if (hasLocations) {
-            for (const pId of (workingData.protagonistIds || [])) {
-                const p = workingData.participants.find(part => part.id === pId);
-                if (p) {
-                    const maxTimeline = getMaxCharacterTimelineId(workingData, p.id);
-                    const locId = getCurrentLocationId(workingData, p, maxTimeline);
-                    if (locId !== undefined) protagonistLocIds.add(locId);
+            for (const inst of allInstances) {
+                if (!inst.isProtagonistInstance) continue;
+                const locId = getCurrentLocationId(workingData, inst.character, inst.timelineId);
+                if (locId !== undefined) protagonistLocIds.add(locId);
+            }
+            if (protagonistLocIds.size === 0) {
+                for (const pId of (workingData.protagonistIds || [])) {
+                    const baseId = parseCharacterTimelineKey(pId).characterId;
+                    const p = workingData.participants.find(part => part.id === baseId);
+                    if (p) {
+                        const maxTimeline = getMaxCharacterTimelineId(workingData, p.id);
+                        const locId = getCurrentLocationId(workingData, p, maxTimeline);
+                        if (locId !== undefined) protagonistLocIds.add(locId);
+                    }
                 }
             }
         }
 
-        const remaining = allAI.filter(inst =>
-            !isExcludedKey(spokenThisSequence, inst.character.id, inst.timelineId) &&
-            !isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId) &&
-            !isInstanceUnconscious(workingData, inst)
-        );
+        const remaining = allAI.filter(inst => {
+            const k = getCharacterTimelineKey(inst.character.id, normalizeTimelineId(inst.timelineId));
+            return (
+                !isExcludedKey(spokenThisSequence, inst.character.id, inst.timelineId) &&
+                !isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId) &&
+                !chatRefusedThisSequence.has(k) &&
+                !isInstanceUnconscious(workingData, inst)
+            );
+        });
         if (remaining.length === 0) break;
 
-        const chatRefusedThisIteration = new Set<string>();
-
+        // Regenerate stamina at most once per (characterId, timelineId) per sequence, preserving prior `lastUpdatedTimestamp`
         for (const inst of remaining) {
+            const instKey = getCharacterTimelineKey(inst.character.id, normalizeTimelineId(inst.timelineId));
+            if (regeneratedStaminaKeys.has(instKey)) continue;
+            regeneratedStaminaKeys.add(instKey);
+
+            const latestBeforeRegen = findLatestMessage(workingData, inst.character, undefined, inst.timelineId)?.message;
+            const preservedStamp = latestBeforeRegen?.lastUpdatedTimestamp;
+
             const { chatRegen, actionRegen } = computeModulatedStaminaRegenerationAmounts(
                 inst.character,
                 workingData,
@@ -609,21 +671,25 @@ export async function runTurnSequence(
             );
             if (chatRegen > 0) generateChatStaminaForInteractionData(workingData, chatRegen, inst.character, inst.timelineId);
             if (actionRegen > 0) generateActionStaminaForInteractionData(workingData, actionRegen, inst.character, inst.timelineId);
+
+            if (latestBeforeRegen && preservedStamp !== undefined) {
+                latestBeforeRegen.lastUpdatedTimestamp = preservedStamp;
+            }
         }
 
         // ─── 1. PURE STAT-BASED GLOBAL LOTTERY ───
-        const globalPool: { item: CharacterTimelineInstance; weight: number }[] = [];
+        const rawGlobalPool: { item: CharacterTimelineInstance; weight: number }[] = [];
         for (const inst of remaining) {
-            const instKey = getCharacterTimelineKey(inst.character.id, inst.timelineId);
-            if (chatRefusedThisIteration.has(instKey)) continue;
+            const instKey = getCharacterTimelineKey(inst.character.id, normalizeTimelineId(inst.timelineId));
+            if (chatRefusedThisSequence.has(instKey)) continue;
             const score = computeGlobalScore(inst.character, workingData, inst.timelineId);
-            if (score > 0) globalPool.push({ item: inst, weight: score });
+            if (score > 0) rawGlobalPool.push({ item: inst, weight: score });
         }
 
-        const globalWinner = weightedSample(globalPool);
+        const globalWinner = weightedSample(normalizePoolWeights(rawGlobalPool));
         if (!globalWinner) break;
 
-        const winnerKey = getCharacterTimelineKey(globalWinner.character.id, globalWinner.timelineId);
+        const winnerKey = getCharacterTimelineKey(globalWinner.character.id, normalizeTimelineId(globalWinner.timelineId));
         const effectiveSkip = computeEffectiveSkip(
             globalWinner.character,
             workingData,
@@ -641,15 +707,15 @@ export async function runTurnSequence(
             workingData,
             globalWinner,
             protagonistLocIds,
-            !!hasLocations,
+            hasLocations,
         );
 
         if (winnerCoLocated) {
             const chatEligible = remaining.filter(inst => {
-                const k = getCharacterTimelineKey(inst.character.id, inst.timelineId);
+                const k = getCharacterTimelineKey(inst.character.id, normalizeTimelineId(inst.timelineId));
                 if (isExcludedKey(spokenThisSequence, inst.character.id, inst.timelineId)) return false;
-                if (chatRefusedThisIteration.has(k)) return false;
-                return isInstanceCoLocatedWithAnyProtagonist(workingData, inst, protagonistLocIds, !!hasLocations);
+                if (chatRefusedThisSequence.has(k)) return false;
+                return isInstanceCoLocatedWithAnyProtagonist(workingData, inst, protagonistLocIds, hasLocations);
             });
 
             if (chatEligible.length === 0) {
@@ -663,7 +729,7 @@ export async function runTurnSequence(
                 workingData,
                 chatEligible,
                 protagonistLocIds,
-                !!hasLocations,
+                hasLocations,
                 abortController.signal,
                 options?.allPromptBlocks,
                 options?.allRawInteractionDataShells,
@@ -745,18 +811,19 @@ export async function runTurnSequence(
 
             const speakerInst = pickedDecision.instance;
             const speaker = speakerInst.character;
-            const speakerKey = getCharacterTimelineKey(speaker.id, speakerInst.timelineId);
+            const speakerKey = getCharacterTimelineKey(speaker.id, normalizeTimelineId(speakerInst.timelineId));
 
             if (!pickedDecision.shouldSpeak) {
                 actedThisSequence.add(speakerKey);
-                chatRefusedThisIteration.add(speakerKey);
+                chatRefusedThisSequence.add(speakerKey);
                 if (options?.singleTurn) break;
                 continue;
             }
 
             const chatProb = getEffectiveChatProbability(speaker, profile);
             if (chatProb < 1 && Math.random() >= chatProb) {
-                chatRefusedThisIteration.add(speakerKey);
+                actedThisSequence.add(speakerKey);
+                chatRefusedThisSequence.add(speakerKey);
                 if (options?.singleTurn) break;
                 continue;
             }
@@ -781,6 +848,11 @@ export async function runTurnSequence(
 
             if (onSpeakerChange) onSpeakerChange(speaker);
 
+            const preExecMsgIds = new Set<string>();
+            for (const msgs of Object.values(workingData.interactionHistories || {})) {
+                for (const m of msgs) preExecMsgIds.add(m.id);
+            }
+
             const result = await executor(workingData, speaker, abortController.signal, speakerInst.timelineId);
 
             if (!result) {
@@ -788,21 +860,45 @@ export async function runTurnSequence(
                 break;
             }
 
+            didAnyTurnOrMovementOccur = true;
+
             if (!result.isCompleted) {
                 sequenceCompleted = false;
             }
 
-            const resultData = result.interactionData;
-            const allResultMessages = Object.values(resultData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
-            const newLastEntry = allResultMessages.length > 0 ? allResultMessages[allResultMessages.length - 1] : undefined;
+            // Clone history arrays & target message before post-turn stamina/arrival updates so Zustand state stays immutable
+            const nextHistories: Record<string, HistoryMessage[]> = {};
+            for (const [locId, msgs] of Object.entries(result.interactionData.interactionHistories || {})) {
+                nextHistories[locId] = [...msgs];
+            }
+            const resultData: InteractionData = {
+                ...result.interactionData,
+                interactionHistories: nextHistories,
+            };
 
-            if (newLastEntry && newLastEntry.character.id === speaker.id && hasText(newLastEntry)) {
+            const speakerNormTimeline = normalizeTimelineId(speakerInst.timelineId);
+            const allResultMessages = Object.values(resultData.interactionHistories || {})
+                .flat()
+                .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+
+            // Locate the speaker's newly added ChatMessage/WhisperMessage even if pending tools appended 'interaction' messages after it
+            const newlyAddedSpeakerChatMsg = [...allResultMessages]
+                .reverse()
+                .find(
+                    (m): m is ChatMessage =>
+                        !preExecMsgIds.has(m.id) &&
+                        hasText(m) &&
+                        m.character?.id === speaker.id &&
+                        normalizeTimelineId(m.timelineId) === speakerNormTimeline,
+                );
+
+            if (newlyAddedSpeakerChatMsg) {
                 const deliveredCleanText = sanitizeToolSyntax(
-                    sanitizeThinkingSyntax((newLastEntry as ChatMessage).text),
-                    (newLastEntry as ChatMessage).toolExecutionResults,
+                    sanitizeThinkingSyntax(newlyAddedSpeakerChatMsg.text),
+                    newlyAddedSpeakerChatMsg.toolExecutionResults,
                     true,
                 ).trim();
-                triggeringMessageText = (newLastEntry as ChatMessage).text;
+                triggeringMessageText = newlyAddedSpeakerChatMsg.text;
 
                 const isVoiceEnabledInProfile = profile?.narrateTexts
                     ? Object.values(profile.narrateTexts).some(Boolean)
@@ -812,16 +908,20 @@ export async function runTurnSequence(
                     wasVoiced: result.wasVoiced ?? isVoiceEnabledInProfile,
                 };
 
-                const paragraphs = countParagraphs((newLastEntry as ChatMessage).text);
+                const paragraphs = countParagraphs(newlyAddedSpeakerChatMsg.text);
                 const chatCost = computeChatStaminaConsumptionCost(speaker, resultData, paragraphs, speakerInst.timelineId);
 
+                let targetChatMsgRef: ChatMessage = newlyAddedSpeakerChatMsg;
                 if (chatCost > 0) {
-                    for (const msgs of Object.values(resultData.interactionHistories || {})) {
-                        const idx = msgs.findIndex(m => m.id === newLastEntry.id);
+                    for (const [locId, msgs] of Object.entries(resultData.interactionHistories || {})) {
+                        const idx = msgs.findIndex(m => m.id === newlyAddedSpeakerChatMsg.id);
                         if (idx !== -1) {
-                            const preservedDeliveryStamp = msgs[idx].lastUpdatedTimestamp;
-                            consumeChatStaminaForMessage(msgs[idx], chatCost);
-                            msgs[idx].lastUpdatedTimestamp = preservedDeliveryStamp;
+                            const clonedChatMsg: ChatMessage = { ...(msgs[idx] as ChatMessage) };
+                            const preservedDeliveryStamp = clonedChatMsg.lastUpdatedTimestamp;
+                            consumeChatStaminaForMessage(clonedChatMsg, chatCost);
+                            clonedChatMsg.lastUpdatedTimestamp = preservedDeliveryStamp;
+                            resultData.interactionHistories[locId][idx] = clonedChatMsg;
+                            targetChatMsgRef = clonedChatMsg;
                             break;
                         }
                     }
@@ -831,27 +931,34 @@ export async function runTurnSequence(
                     const currentLocId = getCurrentLocationId(resultData, speaker, speakerInst.timelineId);
                     const regexLoc = findReachableLocationByRegularExpression(
                         resultData,
-                        (newLastEntry as ChatMessage).text,
+                        targetChatMsgRef.text,
                         speaker,
                         speakerInst.timelineId,
                     );
 
                     if (regexLoc && currentLocId && regexLoc.id !== currentLocId) {
                         const movementCost = computeMovementCost(currentLocId, regexLoc.id, resultData.locations);
-                        let finalActionStamina = newLastEntry.remainingActionStamina;
+                        const latestSpeakerStateMsg =
+                            findLatestMessage(resultData, speaker, undefined, speakerInst.timelineId)?.message ??
+                            targetChatMsgRef;
+                        let finalActionStamina = latestSpeakerStateMsg.remainingActionStamina;
 
-                        for (const msgs of Object.values(resultData.interactionHistories || {})) {
-                            const idx = msgs.findIndex(m => m.id === newLastEntry.id);
+                        for (const [locId, msgs] of Object.entries(resultData.interactionHistories || {})) {
+                            const idx = msgs.findIndex(m => m.id === latestSpeakerStateMsg.id);
                             if (idx !== -1) {
-                                const preservedDeliveryStamp = msgs[idx].lastUpdatedTimestamp;
-                                consumeActionStaminaForMessage(msgs[idx], movementCost);
-                                msgs[idx].lastUpdatedTimestamp = preservedDeliveryStamp;
-                                finalActionStamina = msgs[idx].remainingActionStamina;
+                                const clonedStateMsg = { ...msgs[idx] };
+                                const preservedStamp = clonedStateMsg.lastUpdatedTimestamp;
+                                consumeActionStaminaForMessage(clonedStateMsg, movementCost);
+                                clonedStateMsg.lastUpdatedTimestamp = preservedStamp;
+                                resultData.interactionHistories[locId][idx] = clonedStateMsg;
+                                finalActionStamina = clonedStateMsg.remainingActionStamina;
                                 break;
                             }
                         }
 
-                        const completionStamp = newLastEntry.lastUpdatedTimestamp || newLastEntry.firstCreatedTimestamp;
+                        const completionStamp =
+                            latestSpeakerStateMsg.lastUpdatedTimestamp ||
+                            latestSpeakerStateMsg.firstCreatedTimestamp;
                         const destMsgs = resultData.interactionHistories[regexLoc.id] ?? [];
                         const arrivalInteraction: InteractionMessage = {
                             messageType: 'interaction',
@@ -859,28 +966,28 @@ export async function runTurnSequence(
                             character: { ...speaker },
                             isPresent: true,
                             isConverged: destMsgs.length > 0,
-                            timelineId: newLastEntry.timelineId,
-                            ...(newLastEntry.characterAppearance ? { characterAppearance: newLastEntry.characterAppearance } : {}),
-                            ...(newLastEntry.mindControlPrompts ? { mindControlPrompts: newLastEntry.mindControlPrompts } : {}),
-                            ...(newLastEntry.unconsciousDuration !== undefined && newLastEntry.unconsciousDuration > 0
-                                ? { unconsciousDuration: newLastEntry.unconsciousDuration }
+                            timelineId: latestSpeakerStateMsg.timelineId,
+                            ...(latestSpeakerStateMsg.characterAppearance ? { characterAppearance: latestSpeakerStateMsg.characterAppearance } : {}),
+                            ...(latestSpeakerStateMsg.mindControlPrompts ? { mindControlPrompts: latestSpeakerStateMsg.mindControlPrompts } : {}),
+                            ...(latestSpeakerStateMsg.unconsciousDuration !== undefined && latestSpeakerStateMsg.unconsciousDuration > 0
+                                ? { unconsciousDuration: latestSpeakerStateMsg.unconsciousDuration }
                                 : {}),
-                            characterExpression: newLastEntry.characterExpression,
-                            remainingChatStamina: newLastEntry.remainingChatStamina,
+                            characterExpression: latestSpeakerStateMsg.characterExpression ?? targetChatMsgRef.characterExpression,
+                            remainingChatStamina: targetChatMsgRef.remainingChatStamina,
                             remainingActionStamina: finalActionStamina,
-                            knownCharacterNames: newLastEntry.knownCharacterNames
-                                ? Object.fromEntries(Object.entries(newLastEntry.knownCharacterNames).map(([k, v]) => [k, { ...v }]))
+                            knownCharacterNames: latestSpeakerStateMsg.knownCharacterNames
+                                ? Object.fromEntries(Object.entries(latestSpeakerStateMsg.knownCharacterNames).map(([k, v]) => [k, { ...v }]))
                                 : undefined,
-                            ...(newLastEntry.physicalKeyIds !== undefined ? { physicalKeyIds: [...newLastEntry.physicalKeyIds] } : {}),
-                            ...(newLastEntry.remoteKeyIds !== undefined ? { remoteKeyIds: [...newLastEntry.remoteKeyIds] } : {}),
-                            inventory: newLastEntry.inventory ? { ...newLastEntry.inventory } : undefined,
-                            activeToolActions: newLastEntry.activeToolActions ? { ...newLastEntry.activeToolActions } : undefined,
-                            characterClothingWearingStatuses: newLastEntry?.characterClothingWearingStatuses && { ...(newLastEntry?.characterClothingWearingStatuses) },
-                            characterSuppressions: newLastEntry?.characterSuppressions && { ...(newLastEntry.characterSuppressions) },
+                            ...(latestSpeakerStateMsg.physicalKeyIds !== undefined ? { physicalKeyIds: [...latestSpeakerStateMsg.physicalKeyIds] } : {}),
+                            ...(latestSpeakerStateMsg.remoteKeyIds !== undefined ? { remoteKeyIds: [...latestSpeakerStateMsg.remoteKeyIds] } : {}),
+                            inventory: latestSpeakerStateMsg.inventory ? { ...latestSpeakerStateMsg.inventory } : undefined,
+                            activeToolActions: latestSpeakerStateMsg.activeToolActions ? { ...latestSpeakerStateMsg.activeToolActions } : undefined,
+                            characterClothingWearingStatuses: latestSpeakerStateMsg.characterClothingWearingStatuses && { ...latestSpeakerStateMsg.characterClothingWearingStatuses },
+                            characterSuppressions: latestSpeakerStateMsg.characterSuppressions && { ...latestSpeakerStateMsg.characterSuppressions },
                             currentTools: {
-                                ...(newLastEntry.currentTools ?? resolveInitialCurrentTools(speaker, resultData.profile)),
+                                ...(latestSpeakerStateMsg.currentTools ?? resolveInitialCurrentTools(speaker, resultData.profile)),
                             },
-                            parentMessageId: newLastEntry.id,
+                            parentMessageId: latestSpeakerStateMsg.id,
                             firstCreatedTimestamp: completionStamp + 1,
                             lastUpdatedTimestamp: completionStamp + 1,
                         };
@@ -888,7 +995,10 @@ export async function runTurnSequence(
                         if (!resultData.interactionHistories[regexLoc.id]) {
                             resultData.interactionHistories[regexLoc.id] = [];
                         }
-                        resultData.interactionHistories[regexLoc.id] = [...resultData.interactionHistories[regexLoc.id], arrivalInteraction];
+                        resultData.interactionHistories[regexLoc.id] = [
+                            ...resultData.interactionHistories[regexLoc.id],
+                            arrivalInteraction,
+                        ];
                     }
                 }
             }
@@ -906,16 +1016,16 @@ export async function runTurnSequence(
             // The stat winner is elsewhere: Ambient Action/Movement Turn
             const actionEligible = remaining.filter(inst => {
                 if (isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId)) return false;
-                return !isInstanceCoLocatedWithAnyProtagonist(workingData, inst, protagonistLocIds, !!hasLocations);
+                return !isInstanceCoLocatedWithAnyProtagonist(workingData, inst, protagonistLocIds, hasLocations);
             });
 
-            const actionPool: { item: CharacterTimelineInstance; weight: number }[] = [];
+            const rawActionPool: { item: CharacterTimelineInstance; weight: number }[] = [];
             for (const inst of actionEligible) {
                 const score = computeActionScore(inst.character, workingData, triggeringMessageText, inst.timelineId);
-                if (score > 0) actionPool.push({ item: inst, weight: score });
+                if (score > 0) rawActionPool.push({ item: inst, weight: score });
             }
 
-            const moverInst = weightedSample(actionPool);
+            const moverInst = weightedSample(normalizePoolWeights(rawActionPool));
             if (!moverInst) {
                 actedThisSequence.add(winnerKey);
                 if (options?.singleTurn) break;
@@ -923,7 +1033,8 @@ export async function runTurnSequence(
             }
 
             const mover = moverInst.character;
-            const moverKey = getCharacterTimelineKey(mover.id, moverInst.timelineId);
+            const moverNormTimeline = normalizeTimelineId(moverInst.timelineId);
+            const moverKey = getCharacterTimelineKey(mover.id, moverNormTimeline);
 
             const actionEffectiveSkip = computeEffectiveSkip(mover, workingData, triggeringMessageText, moverInst.timelineId);
             if (Math.random() < actionEffectiveSkip) {
@@ -936,7 +1047,7 @@ export async function runTurnSequence(
             const coLocatedOthers = hasLocations && moverLocId !== undefined
                 ? allAI.filter(
                     inst =>
-                        !(inst.character.id === mover.id && inst.timelineId === moverInst.timelineId) &&
+                        !(inst.character.id === mover.id && normalizeTimelineId(inst.timelineId) === moverNormTimeline) &&
                         !isInstanceUnconscious(workingData, inst) &&
                         getCurrentLocationId(workingData, inst.character, inst.timelineId) === moverLocId
                 )
@@ -944,15 +1055,19 @@ export async function runTurnSequence(
 
             if (coLocatedOthers.length > 0) {
                 const leaveGroup = [moverInst, ...coLocatedOthers];
-                const leavePool: { item: CharacterTimelineInstance; weight: number }[] = [];
+                const rawLeavePool: { item: CharacterTimelineInstance; weight: number }[] = [];
                 for (const inst of leaveGroup) {
                     const impatience = getEffectiveChatImpatienceSensitivity(inst.character, profile);
                     const leaveWeight = impatience > 0 ? 1 / impatience : Number.POSITIVE_INFINITY;
-                    leavePool.push({ item: inst, weight: leaveWeight });
+                    rawLeavePool.push({ item: inst, weight: leaveWeight });
                 }
 
-                const leaver = weightedSample(leavePool);
-                if (!leaver || leaver.character.id !== mover.id || leaver.timelineId !== moverInst.timelineId) {
+                const leaver = weightedSample(normalizePoolWeights(rawLeavePool));
+                if (
+                    !leaver ||
+                    leaver.character.id !== mover.id ||
+                    normalizeTimelineId(leaver.timelineId) !== moverNormTimeline
+                ) {
                     actedThisSequence.add(moverKey);
                     if (options?.singleTurn) break;
                     continue;
@@ -1009,19 +1124,25 @@ export async function runTurnSequence(
 
                 let postRegenMsg: HistoryMessage | undefined = undefined;
                 if (previousMessage) {
-                    for (const msgs of Object.values(workingData.interactionHistories || {})) {
+                    for (const [locId, msgs] of Object.entries(workingData.interactionHistories || {})) {
                         const idx = msgs.findIndex(m => m.id === previousMessage.id);
                         if (idx !== -1) {
-                            postRegenMsg = msgs[idx];
-                            if (postRegenMsg.remainingActionStamina !== undefined) {
-                                consumeActionStaminaForMessage(postRegenMsg, totalActionCost);
+                            const clonedPrev = { ...msgs[idx] };
+                            const preservedStamp = clonedPrev.lastUpdatedTimestamp;
+                            if (clonedPrev.remainingActionStamina !== undefined) {
+                                consumeActionStaminaForMessage(clonedPrev, totalActionCost);
                             }
+                            clonedPrev.lastUpdatedTimestamp = preservedStamp;
+                            workingData.interactionHistories[locId][idx] = clonedPrev;
+                            postRegenMsg = clonedPrev;
                             break;
                         }
                     }
                 }
 
-                const flatSortedMsgs = Object.values(workingData.interactionHistories || {}).flat().sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+                const flatSortedMsgs = Object.values(workingData.interactionHistories || {})
+                    .flat()
+                    .sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
                 const lastParentId = flatSortedMsgs.length > 0 ? flatSortedMsgs[flatSortedMsgs.length - 1].id : null;
                 const destMsgs = workingData.interactionHistories[newLoc.id] ?? [];
 
@@ -1032,18 +1153,23 @@ export async function runTurnSequence(
                     isConverged: destMsgs.length > 0,
                     timelineId: prevTimelineId,
                     parentMessageId: lastParentId,
-                    previousMessage,
+                    previousMessage: postRegenMsg ?? previousMessage,
                     interactionData: workingData,
                 });
 
                 if (!workingData.interactionHistories[newLoc.id]) {
                     workingData.interactionHistories[newLoc.id] = [];
                 }
-                workingData.interactionHistories[newLoc.id] = [...workingData.interactionHistories[newLoc.id], silent];
+                workingData.interactionHistories[newLoc.id] = [
+                    ...workingData.interactionHistories[newLoc.id],
+                    silent,
+                ];
+
+                didAnyTurnOrMovementOccur = true;
+                emitIntermediateData(workingData);
             }
 
             actedThisSequence.add(moverKey);
-            emitIntermediateData(workingData);
 
             if (options?.singleTurn) {
                 break;
@@ -1051,9 +1177,18 @@ export async function runTurnSequence(
         }
     }
 
-    if (!abortController.signal.aborted) {
+    // Only decrement unconscious durations when a full turn sequence ran or an actual autonomous turn/movement occurred
+    if (!abortController.signal.aborted && (!options?.singleTurn || didAnyTurnOrMovementOccur)) {
+        const preWakeData = workingData;
         workingData = await decrementUnconsciousDurations(workingData, abortController.signal, options);
-        emitIntermediateData(workingData);
+        if (workingData !== preWakeData) {
+            didAnyTurnOrMovementOccur = true;
+            emitIntermediateData(workingData);
+        }
+    }
+
+    if (options?.singleTurn && !didAnyTurnOrMovementOccur) {
+        return { interactionData: currentInteractionData, isCompleted: sequenceCompleted };
     }
 
     return { interactionData: workingData, isCompleted: sequenceCompleted };

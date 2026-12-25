@@ -34,6 +34,7 @@ import {
     normalizeTimelineId,
     getMaxCharacterTimelineId,
     getCharacterTimelineKey,
+    parseCharacterTimelineKey,
 } from './timelineLogic';
 import { characterExternalTextMessageTypes } from '../dictionaries/messageTypes';
 import type {
@@ -67,12 +68,13 @@ const DIVISIVE_NORM_SIGMA = 0.12;
 /** Law 8: Beggs & Plenz (2003) 4-connected neuronal avalanche clustering gain */
 const AVALANCHE_NEIGHBOR_GAIN = 0.35;
 
-/** Law 10: Sirois & Mareschal (2002) per-tile neural habituation EMA decay */
+/** Law 10: Sirois & Mareschal (2002) per-500ms-reference neural habituation EMA decay */
 const HABITUATION_DECAY = 0.88;
 const HABITUATION_SUPPRESSION_MAX = 0.82;
 
-/** Law 11: Posner & Cohen (1984) Inhibition of Return (IOR) decay */
+/** Law 11: Posner & Cohen (1984) Inhibition of Return (IOR) per-500ms-reference decay */
 const IOR_DECAY = 0.92;
+const CORTICAL_REFERENCE_TICK_SEC = 0.5;
 
 /** Law 14: Stein & Meredith (1993) multisensory inverse-effectiveness coupling gamma */
 const STEIN_MEREDITH_GAMMA = 1.35;
@@ -141,6 +143,28 @@ export const GOFFMAN_RESPONSE_CRIES: ReadonlySet<string> = new Set([
     'cough',
     'throat-clearing',
     'sneeze',
+    'shout',
+]);
+
+const PASSIVE_DISENGAGEMENT_SHUTTERS: ReadonlySet<VisualShutterType | ScreenShutterType> = new Set([
+    'dozing_off',
+    'gaze_away',
+]);
+
+const OSTENSIVE_DEICTIC_SHUTTERS: ReadonlySet<VisualShutterType | ScreenShutterType> = new Set([
+    'eye_contact',
+    'looming_freeze',
+    'lean_in',
+    'hand_wave',
+    'pointing_up',
+    'open_palm',
+    'thumbs_up',
+    'thumbs_down',
+    'peace_sign',
+    'ok_sign',
+    'love_you',
+    'head_nod',
+    'head_shake',
 ]);
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -175,7 +199,6 @@ export function sampleShiftedWald(
 
     const mu = meanAccumulationMs;
     const lambda = shapeLambdaMs;
-
     const nu = sampleStandardNormal();
     const y = nu * nu;
     const muSqY = mu * mu * y;
@@ -219,8 +242,10 @@ export function computeSilentReadingDurationMs(observableText: string): number {
 export function computeHumanReadingAndInitDurationMs(observableText: string): number {
     const readingMs = computeSilentReadingDurationMs(observableText);
     if (readingMs <= 0) return 0;
+
     const motorInitiationMs =
         LEVINSON_CLAUSE_PLANNING_MS + STANDARD_WORD_KEYSTROKES * DHAKAL_MEAN_INTER_KEYSTROKE_MS;
+
     return readingMs + motorInitiationMs;
 }
 
@@ -318,8 +343,9 @@ export class ScreenCorticalGridState {
     private activeMaskScratch: Uint8Array;
 
     private burstPeakVelocity = 0;
-    private activeBurstTicks = 0;
-    private quietSettleTicks = 0;
+    private activeBurstDurationMs = 0;
+    private quietSettleDurationMs = 0;
+    private lastEvalAt = 0;
     private lastShutterAt = 0;
     private patchEnteredAt = Date.now();
 
@@ -361,8 +387,9 @@ export class ScreenCorticalGridState {
         this.habituation.fill(0);
         this.iorTrace.fill(0);
         this.burstPeakVelocity = 0;
-        this.activeBurstTicks = 0;
-        this.quietSettleTicks = 0;
+        this.activeBurstDurationMs = 0;
+        this.quietSettleDurationMs = 0;
+        this.lastEvalAt = 0;
         this.patchEnteredAt = Date.now();
     }
 
@@ -374,6 +401,7 @@ export class ScreenCorticalGridState {
         if (!this.prevLuma || this.prevLuma.length !== this.totalTiles) {
             this.prevLuma = new Float32Array(currentLuma);
             this.meanLuma.set(currentLuma);
+            this.lastEvalAt = now;
             this.patchEnteredAt = now;
             return {
                 effectiveDelta: 0,
@@ -384,6 +412,16 @@ export class ScreenCorticalGridState {
                 shutter: null,
             };
         }
+
+        const dtMs = this.lastEvalAt > 0 && now > this.lastEvalAt ? now - this.lastEvalAt : 500;
+        const dtSec = dtMs / 1000;
+        this.lastEvalAt = now;
+
+        const tickScale = dtSec / CORTICAL_REFERENCE_TICK_SEC;
+        const habDecay = Math.pow(HABITUATION_DECAY, tickScale);
+        const habGain = 1 - habDecay;
+        const iorDecay = Math.pow(IOR_DECAY, tickScale);
+        const lumaAlpha = 1 - Math.pow(0.88, tickScale);
 
         let rawDeltaSum = 0;
         let activeTileCount = 0;
@@ -406,8 +444,8 @@ export class ScreenCorticalGridState {
                 (predError * predError) / (2 * (sigmaSq + 0.0015));
             const boundedSurprise = (4.0 * wowSurprise) / (4.0 + wowSurprise);
 
-            this.meanLuma[i] = mu + 0.12 * predError;
-            this.varLuma[i] = 0.88 * sigmaSq + 0.12 * (predError * predError);
+            this.meanLuma[i] = mu + lumaAlpha * predError;
+            this.varLuma[i] = (1 - lumaAlpha) * sigmaSq + lumaAlpha * (predError * predError);
 
             let irreversibilityFactor = 1.0;
             if (hasPrevPrev && rawDiff > 0.015) {
@@ -422,10 +460,10 @@ export class ScreenCorticalGridState {
             const prevHab = this.habituation[i];
             const noveltyFactor = 1 - HABITUATION_SUPPRESSION_MAX * prevHab;
             this.habituation[i] =
-                HABITUATION_DECAY * prevHab + (1 - HABITUATION_DECAY) * (isTileActive ? 1 : 0);
+                habDecay * prevHab + habGain * (isTileActive ? 1 : 0);
 
             const ior = this.iorTrace[i];
-            this.iorTrace[i] = ior * IOR_DECAY;
+            this.iorTrace[i] = ior * iorDecay;
             const iorFactor = 1 - 0.5 * ior;
 
             if (isTileActive) {
@@ -474,9 +512,9 @@ export class ScreenCorticalGridState {
                         surroundCount++;
                     }
                 }
+
                 const surroundMean = surroundCount > 0 ? surroundSum / surroundCount : 0;
                 const popOut = centerExc > surroundMean ? centerExc - surroundMean : 0;
-
                 const avalancheMultiplier = 1 + AVALANCHE_NEIGHBOR_GAIN * activeNeighbors4;
                 const combinedTile =
                     (centerExc + CENTER_SURROUND_POP_GAIN * popOut) * avalancheMultiplier;
@@ -495,7 +533,6 @@ export class ScreenCorticalGridState {
         const rawDelta = rawDeltaSum / this.totalTiles;
         const activeTileRatio = activeTileCount / this.totalTiles;
         const meanExcitation = pooledExcitation / this.totalTiles;
-
         const normalizedSalience =
             meanExcitation > 0
                 ? meanExcitation / (DIVISIVE_NORM_SIGMA + meanExcitation)
@@ -506,7 +543,7 @@ export class ScreenCorticalGridState {
 
         const isSceneJump = activeTileRatio >= 0.42 && rawDelta >= 0.085;
         const isSaccadicPanning =
-            !isSceneJump && activeTileRatio >= 0.55 && this.activeBurstTicks >= 2;
+            !isSceneJump && activeTileRatio >= 0.55 && this.activeBurstDurationMs >= 800;
 
         let shutter: ScreenShutterType | null = null;
         const canFireShutter = now - this.lastShutterAt >= shutterCooldownMs;
@@ -514,35 +551,35 @@ export class ScreenCorticalGridState {
         if (isSceneJump) {
             this.patchEnteredAt = now;
             this.burstPeakVelocity = 0;
-            this.activeBurstTicks = 0;
-            this.quietSettleTicks = 0;
+            this.activeBurstDurationMs = 0;
+            this.quietSettleDurationMs = 0;
             if (canFireShutter) {
                 shutter = 'screen_scene_change';
                 this.lastShutterAt = now;
                 this.stampInhibitionOfReturn();
             }
         } else if (activeTileRatio >= 0.045 || normalizedSalience >= 0.08) {
-            this.activeBurstTicks++;
-            this.quietSettleTicks = 0;
+            this.activeBurstDurationMs += dtMs;
+            this.quietSettleDurationMs = 0;
             if (normalizedSalience > this.burstPeakVelocity) {
                 this.burstPeakVelocity = normalizedSalience;
             }
-        } else if (this.activeBurstTicks >= 2 && this.burstPeakVelocity >= 0.1) {
-            this.quietSettleTicks++;
-            if (this.quietSettleTicks >= 2) {
+        } else if (this.activeBurstDurationMs >= 800 && this.burstPeakVelocity >= 0.1) {
+            this.quietSettleDurationMs += dtMs;
+            if (this.quietSettleDurationMs >= 800) {
                 if (canFireShutter) {
                     shutter = 'screen_activity_settle';
                     this.lastShutterAt = now;
                     this.stampInhibitionOfReturn();
                 }
-                this.activeBurstTicks = 0;
+                this.activeBurstDurationMs = 0;
                 this.burstPeakVelocity = 0;
-                this.quietSettleTicks = 0;
+                this.quietSettleDurationMs = 0;
             }
         } else {
-            this.activeBurstTicks = 0;
+            this.activeBurstDurationMs = 0;
             this.burstPeakVelocity = 0;
-            this.quietSettleTicks = 0;
+            this.quietSettleDurationMs = 0;
         }
 
         const panningFilter = isSaccadicPanning ? 0.35 : 1.0;
@@ -573,10 +610,11 @@ export class ScreenCorticalGridState {
 export class WebcamSocialRealismTracker {
     private baselineFaceArea = 0;
     private prevFaceArea = 0;
+    private lastProxemicLoomingBoost = 1.0;
     private ostensiveEyeTrace = 0;
     private lastEyeUpdateAt = 0;
-    private lastGazeMode: GazeMode = 'neutral';
     private gazeAvertedSince = 0;
+    private aversionLeftAt = 0;
     private kendonWindowUntil = 0;
     private lastHeadVelocity = 0;
     private lastHandVelocity = 0;
@@ -584,10 +622,11 @@ export class WebcamSocialRealismTracker {
     public reset(): void {
         this.baselineFaceArea = 0;
         this.prevFaceArea = 0;
+        this.lastProxemicLoomingBoost = 1.0;
         this.ostensiveEyeTrace = 0;
         this.lastEyeUpdateAt = 0;
-        this.lastGazeMode = 'neutral';
         this.gazeAvertedSince = 0;
+        this.aversionLeftAt = 0;
         this.kendonWindowUntil = 0;
         this.lastHeadVelocity = 0;
         this.lastHandVelocity = 0;
@@ -624,7 +663,6 @@ export class WebcamSocialRealismTracker {
 
         this.lastHeadVelocity = 0.7 * this.lastHeadVelocity + 0.3 * relHead;
         this.lastHandVelocity = 0.7 * this.lastHandVelocity + 0.3 * distalHand;
-
         const leakageRatio =
             this.lastHandVelocity / (this.lastHeadVelocity + 0.025);
 
@@ -648,48 +686,65 @@ export class WebcamSocialRealismTracker {
 
         if (gazeMode === 'eye_contact') {
             this.ostensiveEyeTrace = 1.0;
+            const transitValid =
+                this.aversionLeftAt === 0 || now - this.aversionLeftAt <= 800;
             if (
-                (this.lastGazeMode === 'looking_away' ||
-                    this.lastGazeMode === 'looking_down') &&
                 this.gazeAvertedSince > 0 &&
+                transitValid &&
                 now - this.gazeAvertedSince >= 1200
             ) {
                 this.kendonWindowUntil = now + 3000;
             }
             this.gazeAvertedSince = 0;
+            this.aversionLeftAt = 0;
         } else {
             this.ostensiveEyeTrace *= Math.exp(-dtSec / 3.5);
-            if (
-                gazeMode === 'looking_away' ||
-                gazeMode === 'looking_down'
-            ) {
+            if (gazeMode === 'looking_away' || gazeMode === 'looking_down') {
                 if (this.gazeAvertedSince === 0) {
                     this.gazeAvertedSince = now;
                 }
+                this.aversionLeftAt = 0;
+            } else if (this.gazeAvertedSince > 0) {
+                // Preserve gazeAvertedSince across brief (<800ms) 'neutral' saccade transit frames
+                if (this.aversionLeftAt === 0) {
+                    this.aversionLeftAt = now;
+                } else if (now - this.aversionLeftAt > 800) {
+                    this.gazeAvertedSince = 0;
+                    this.aversionLeftAt = 0;
+                }
             }
         }
-        this.lastGazeMode = gazeMode;
 
         let proxemicLoomingBoost = 1.0;
         if (faceBoxAreaRatio && faceBoxAreaRatio > 0) {
-            if (this.baselineFaceArea <= 0) {
+            let expansionRate = 0;
+            if (this.baselineFaceArea <= 0 || this.prevFaceArea <= 0) {
                 this.baselineFaceArea = faceBoxAreaRatio;
+                this.prevFaceArea = faceBoxAreaRatio;
             } else {
+                const areaAlpha = 1 - Math.pow(0.96, dtSec > 0 ? dtSec / 0.225 : 1);
                 this.baselineFaceArea =
-                    0.96 * this.baselineFaceArea + 0.04 * faceBoxAreaRatio;
+                    (1 - areaAlpha) * this.baselineFaceArea + areaAlpha * faceBoxAreaRatio;
+                expansionRate =
+                    faceBoxAreaRatio > this.prevFaceArea
+                        ? faceBoxAreaRatio - this.prevFaceArea
+                        : 0;
+                this.prevFaceArea = faceBoxAreaRatio;
             }
-            const areaRatio = faceBoxAreaRatio / (this.baselineFaceArea + 0.005);
-            const expansionRate =
-                faceBoxAreaRatio > this.prevFaceArea ? faceBoxAreaRatio - this.prevFaceArea : 0;
-            this.prevFaceArea = faceBoxAreaRatio;
 
+            const areaRatio = faceBoxAreaRatio / (this.baselineFaceArea + 0.005);
             const peripersonalExp = Math.exp(0.45 * Math.tanh((areaRatio - 1) * 1.2));
             const argyleDeanSynergy =
                 gazeMode === 'eye_contact' && expansionRate > 0
                     ? 1 + (0.5 * (expansionRate * 8)) / (0.5 + expansionRate * 8)
                     : 1.0;
+
             proxemicLoomingBoost = peripersonalExp * argyleDeanSynergy;
+        } else {
+            this.prevFaceArea = 0;
         }
+
+        this.lastProxemicLoomingBoost = proxemicLoomingBoost;
 
         const kendonGazeWindowBoost = now < this.kendonWindowUntil ? 1.45 : 1.0;
         const ratio =
@@ -713,8 +768,9 @@ export class WebcamSocialRealismTracker {
         const excessRatio = ratio > 1.5 ? ratio - 1.5 : 0;
         const ekmanLeakageBoost =
             excessRatio > 0 ? 1 + (0.45 * excessRatio * 0.15) / (0.45 + excessRatio * 0.15) : 1.0;
+
         return {
-            proxemicLoomingBoost: 1.0,
+            proxemicLoomingBoost: this.lastProxemicLoomingBoost,
             ostensiveEyeContactTrace: this.ostensiveEyeTrace,
             kendonGazeWindowBoost,
             ekmanLeakageBoost,
@@ -825,21 +881,34 @@ export function computeRealismEventSensoryPoints(params: {
         accumulatedAudio,
         isSaccadicPanning,
         detectedAudioEvent,
+        shutterType,
         webcamSnapshot,
     } = params;
 
     if (basePoints <= 0 || observerSensitivity <= 0) return 0;
 
     let multiplier = 1.0;
+    const isPassiveDisengagement = Boolean(
+        shutterType && PASSIVE_DISENGAGEMENT_SHUTTERS.has(shutterType),
+    );
+    const isOstensiveGesture = Boolean(
+        shutterType && OSTENSIVE_DEICTIC_SHUTTERS.has(shutterType),
+    );
 
-    if (webcamSnapshot) {
+    if (webcamSnapshot && !isPassiveDisengagement) {
         multiplier *=
             webcamSnapshot.proxemicLoomingBoost *
             webcamSnapshot.kendonGazeWindowBoost *
+            webcamSnapshot.ekmanLeakageBoost *
             (1 + 0.45 * webcamSnapshot.ostensiveEyeContactTrace);
     }
 
+    if (isOstensiveGesture) {
+        multiplier *= 1.15;
+    }
+
     if (
+        !isPassiveDisengagement &&
         hasScreenshotPerception &&
         accumulatedScreenMotion > 0.08 &&
         isFreshGaze &&
@@ -899,7 +968,6 @@ export function stepOrnsteinUhlenbeckSensoryScore(params: {
 
     const dt = elapsedSec > 0 ? elapsedSec : 0;
     const tau = tauSec > 0 ? tauSec : 1;
-
     const decayFactor = prevScore > 0 && dt > 0 ? Math.exp(-dt / tau) : 1;
     const decayed = prevScore > 0 ? prevScore * decayFactor : 0;
 
@@ -913,14 +981,14 @@ export function stepOrnsteinUhlenbeckSensoryScore(params: {
         stochasticResonanceNoise = 0.06 * proximityToThreshold * ouTimeScale * z;
     }
 
-    const nextScore = Math.abs(
-        decayed + (driftPoints > 0 ? driftPoints : 0) + stochasticResonanceNoise,
-    );
+    const rawNext = decayed + (driftPoints > 0 ? driftPoints : 0) + stochasticResonanceNoise;
+    const nextScore = rawNext > 0 ? rawNext : 0;
 
     const hawkesExcitation =
         Number.isFinite(timeSinceLastTurnSec) && timeSinceLastTurnSec > 1.5
             ? 0.15 * Math.exp(-(timeSinceLastTurnSec - 1.5) / 12)
             : 0;
+
     const effectiveThresholdWithHawkes =
         effectiveThreshold / (1 + hawkesExcitation);
 
@@ -943,7 +1011,7 @@ function isSameActorMessage(
     characterId: string,
     timelineId?: number,
 ): boolean {
-    if (msg.character.id !== characterId) return false;
+    if (!msg.character || msg.character.id !== characterId) return false;
     return normalizeTimelineId(msg.timelineId) === normalizeTimelineId(timelineId);
 }
 
@@ -956,14 +1024,26 @@ function isCoLocatedWithProtagonist(
     const protagIds = data.protagonistIds || [];
     if (!hasLocations || protagIds.length === 0) return true;
 
-    const charLocId = getCurrentLocationId(data, character, timelineId);
+    const resolvedTimeline = normalizeTimelineId(timelineId);
+    const charLocId = getCurrentLocationId(data, character, resolvedTimeline);
     if (charLocId === undefined) return false;
 
+    const allInstances = getCharacterTimelineInstances(data);
+    for (const inst of allInstances) {
+        if (!inst.isProtagonistInstance) continue;
+        if (getCurrentLocationId(data, inst.character, inst.timelineId) === charLocId) {
+            return true;
+        }
+    }
+
     return protagIds.some(pId => {
-        const p = data.participants.find(part => part.id === pId);
+        const parsed = parseCharacterTimelineKey(pId);
+        const p = data.participants.find(part => part.id === parsed.characterId);
         if (!p) return false;
-        const pMaxTimeline = getMaxCharacterTimelineId(data, p.id);
-        return getCurrentLocationId(data, p, pMaxTimeline) === charLocId;
+        const pTimeline = parsed.explicitBaseTimeline
+            ? undefined
+            : (parsed.timelineId ?? getMaxCharacterTimelineId(data, p.id));
+        return getCurrentLocationId(data, p, pTimeline) === charLocId;
     });
 }
 
@@ -977,21 +1057,50 @@ export function getLiveChatStaminaRatio(
     timelineId?: number,
 ): number {
     const profile = data.profile;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
-    if (maxChat <= 0 || maxChat === Number.POSITIVE_INFINITY) {
+    if (maxChat <= 0 || !Number.isFinite(maxChat)) {
         return 1.0;
     }
 
-    const latest = findLatestMessage(data, character, undefined, timelineId);
-    const savedChat = latest?.message?.remainingChatStamina ?? maxChat;
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
+    const rawSaved = latest?.message?.remainingChatStamina;
+    const savedChat =
+        rawSaved !== undefined && Number.isFinite(rawSaved) ? rawSaved : maxChat;
     const { chatRegen } = computeModulatedStaminaRegenerationAmounts(
         character,
         data,
-        timelineId,
+        resolvedTimeline,
     );
     const rawLive = savedChat + chatRegen;
     if (rawLive <= 0) return 0;
     return rawLive >= maxChat ? 1.0 : rawLive / maxChat;
+}
+
+export function getLiveActionStaminaRatio(
+    character: Character,
+    data: InteractionData,
+    timelineId?: number,
+): number {
+    const profile = data.profile;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
+    const maxAction = getEffectiveMaximumActionStamina(character, profile);
+    if (maxAction <= 0 || !Number.isFinite(maxAction)) {
+        return 1.0;
+    }
+
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
+    const rawSaved = latest?.message?.remainingActionStamina;
+    const savedAction =
+        rawSaved !== undefined && Number.isFinite(rawSaved) ? rawSaved : maxAction;
+    const { actionRegen } = computeModulatedStaminaRegenerationAmounts(
+        character,
+        data,
+        resolvedTimeline,
+    );
+    const rawLive = savedAction + actionRegen;
+    if (rawLive <= 0) return 0;
+    return rawLive >= maxAction ? 1.0 : rawLive / maxAction;
 }
 
 function getRealTimeSensoryBoost(
@@ -1001,12 +1110,13 @@ function getRealTimeSensoryBoost(
 ): number {
     const profile = data.profile;
     if (!profile?.realTimeMode) return 1;
-    if (!isCoLocatedWithProtagonist(character, data, timelineId)) return 1;
+
+    const resolvedTimeline = normalizeTimelineId(timelineId);
+    if (!isCoLocatedWithProtagonist(character, data, resolvedTimeline)) return 1;
 
     const enableVisual = Boolean(profile.enableVisualPerception);
     const enableScreen = Boolean(profile.enableScreenPerception);
     const enableAudio = Boolean(profile.enableAudioPerception);
-
     if (!enableVisual && !enableScreen && !enableAudio) return 1;
 
     const isFreshGaze =
@@ -1027,7 +1137,9 @@ function getRealTimeSensoryBoost(
 
 export function countParagraphs(text: string): number {
     if (!text) return 0;
-    return (text.match(/\n\n/g) || []).length + 1;
+    const trimmed = text.trim();
+    if (!trimmed) return 0;
+    return trimmed.split(/\n\s*\n/).filter(p => p.trim().length > 0).length;
 }
 
 export function getTurnsSinceLastSpoken(
@@ -1052,7 +1164,9 @@ export function getConsecutiveTurnsByCharacter(
 ): number {
     let count = 0;
     for (let i = history.length - 1; i >= 0; i--) {
-        if (isSameActorMessage(history[i], characterId, timelineId)) {
+        const msg = history[i];
+        if (!hasText(msg)) continue;
+        if (isSameActorMessage(msg, characterId, timelineId)) {
             count++;
         } else {
             break;
@@ -1066,7 +1180,8 @@ export function getTimeSinceLastActionMs(
     character: Character,
     timelineId?: number,
 ): number {
-    const latest = findLatestMessage(data, character, undefined, timelineId);
+    const resolvedTimeline = normalizeTimelineId(timelineId);
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
     if (!latest) return Number.POSITIVE_INFINITY;
     const stamp = getCompletedMessageTimestamp(latest.message);
     const now = Date.now();
@@ -1080,11 +1195,14 @@ export function getParticipationMomentum(
 ): number {
     let recentWeight = 0;
     let totalWeight = 0;
+    let textAge = 0;
     for (let i = history.length - 1; i >= 0; i--) {
-        const age = history.length - 1 - i;
-        const decay = 1 / (1 + age);
+        const msg = history[i];
+        if (!hasText(msg)) continue;
+        const decay = 1 / (1 + textAge);
+        textAge++;
         totalWeight += decay;
-        if (isSameActorMessage(history[i], charId, timelineId)) recentWeight += decay;
+        if (isSameActorMessage(msg, charId, timelineId)) recentWeight += decay;
     }
     return totalWeight === 0 ? 1 : recentWeight / totalWeight;
 }
@@ -1094,43 +1212,45 @@ export function getLocalInitiativeRank(
     data: InteractionData,
     timelineId?: number,
 ): number {
-    const targetTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, character.id);
+    const targetTimeline = normalizeTimelineId(timelineId);
     const charLocId = getCurrentLocationId(data, character, targetTimeline);
     if (!charLocId) return 1;
 
     const allInstances = getCharacterTimelineInstances(data);
     const coLocated = allInstances.filter(inst => {
-        if (inst.character.id === character.id && inst.timelineId === targetTimeline)
+        if (
+            inst.character.id === character.id &&
+            normalizeTimelineId(inst.timelineId) === targetTimeline
+        ) {
             return false;
+        }
         const pLocId = getCurrentLocationId(data, inst.character, inst.timelineId);
         return pLocId === charLocId;
     });
-
     if (coLocated.length === 0) return 1;
 
     const locObj = getCurrentLocation(data, character, targetTimeline);
     const instanceKey = getCharacterTimelineKey(character.id, targetTimeline);
+    const totalEntities = Math.max(data.participants.length, allInstances.length) + 1;
+
     let exclusivityBoost = 0;
     if (locObj?.characterIdBindings && locObj.characterIdBindings.length > 0) {
-        const totalParticipants = data.participants.length + 1;
         const boundCount = locObj.characterIdBindings.length;
-        const exclusivity = 1 - boundCount / totalParticipants;
+        const rawExclusivity = 1 - boundCount / totalEntities;
+        const exclusivity = rawExclusivity > 0 ? rawExclusivity : 0;
         if (
             locObj.characterIdBindings.includes(instanceKey) ||
-            locObj.characterIdBindings.includes(character.id)
+            (targetTimeline === undefined && locObj.characterIdBindings.includes(character.id))
         ) {
             exclusivityBoost = exclusivity;
         }
     }
 
     if (isLocationOwner(character, locObj, targetTimeline)) {
-        const totalParticipants = data.participants.length + 1;
         const ownerCount = locObj?.ownerIdBindings?.length ?? 0;
-        const ownerExclusivity =
-            ownerCount > 0 ? 1 - ownerCount / totalParticipants : 0;
+        const rawOwnerExclusivity =
+            ownerCount > 0 ? 1 - ownerCount / totalEntities : 0;
+        const ownerExclusivity = rawOwnerExclusivity > 0 ? rawOwnerExclusivity : 0;
         if (ownerExclusivity > exclusivityBoost) {
             exclusivityBoost = ownerExclusivity;
         }
@@ -1152,27 +1272,9 @@ export function computeGlobalScore(
     timelineId?: number,
 ): number {
     const profile = data.profile;
-    const resolvedTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, character.id);
-    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
-    const lastMsg = latest?.message;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
 
-    const maxAction = getEffectiveMaximumActionStamina(character, profile);
-    const maxChat = getEffectiveMaximumChatStamina(character, profile);
-    const remainingAction = lastMsg?.remainingActionStamina ?? maxAction;
-    const remainingChat = lastMsg?.remainingChatStamina ?? maxChat;
-
-    const maxTotal = maxAction + maxChat;
-    const rawTotal = remainingAction + remainingChat;
-    const staminaRatio =
-        maxTotal <= 0 || maxTotal === Number.POSITIVE_INFINITY
-            ? 1.0
-            : rawTotal > 0
-              ? rawTotal / maxTotal
-              : 0;
-
+    const staminaRatio = getLiveTotalStaminaRatio(character, data, resolvedTimeline);
     if (staminaRatio <= 0) return 0;
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
@@ -1192,7 +1294,9 @@ export function computeGlobalScore(
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
     const timeSince = getTimeSinceLastActionMs(data, character, resolvedTimeline);
-    const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
+    const timeMultiplier = Number.isFinite(timeSince)
+        ? 1 + Math.log1p(timeSince / 1000)
+        : 2.5;
 
     const sensoryBoost = getRealTimeSensoryBoost(character, data, resolvedTimeline);
 
@@ -1205,30 +1309,12 @@ export function computeChatScore(
     timelineId?: number,
 ): number {
     const profile = data.profile;
-    const resolvedTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, character.id);
-    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
-    const lastMsg = latest?.message;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
 
-    const maxChat = getEffectiveMaximumChatStamina(character, profile);
-    const remainingChat = lastMsg?.remainingChatStamina ?? maxChat;
-
-    if (
-        maxChat > 0 &&
-        maxChat !== Number.POSITIVE_INFINITY &&
-        remainingChat <= 0
-    ) {
+    const rawStaminaRatio = getLiveChatStaminaRatio(character, data, resolvedTimeline);
+    if (rawStaminaRatio <= 0) {
         return 0;
     }
-
-    const rawStaminaRatio =
-        maxChat <= 0 || maxChat === Number.POSITIVE_INFINITY
-            ? 1.0
-            : remainingChat >= maxChat
-              ? 1.0
-              : remainingChat / maxChat;
 
     const staminaWillingness = Math.pow(rawStaminaRatio, 1.5);
 
@@ -1251,43 +1337,36 @@ export function computeChatScore(
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
     const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
-    const localChatMsgs = getPerspectiveMessageHistory(
-        data,
-        character,
-        characterExternalTextMessageTypes,
-        undefined,
-        resolvedTimeline,
-    );
     const momentum = getParticipationMomentum(
-        localChatMsgs,
+        thread,
         character.id,
         resolvedTimeline,
     );
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
     const timeSince = getTimeSinceLastActionMs(data, character, resolvedTimeline);
-    const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
+    const timeMultiplier = Number.isFinite(timeSince)
+        ? 1 + Math.log1p(timeSince / 1000)
+        : 2.5;
 
     const turnsSince = getTurnsSinceLastSpoken(
-        localChatMsgs,
+        thread,
         character.id,
         resolvedTimeline,
     );
-
     const charLocId = getCurrentLocationId(data, character, resolvedTimeline);
     let localActivityDensity = 0;
-
     if (charLocId) {
         const locHistory = getLocationMessageHistory(data, charLocId, characterExternalTextMessageTypes);
+        let textAge = 0;
         for (let i = locHistory.length - 1; i >= 0; i--) {
             const msg = locHistory[i];
             if (!hasText(msg)) continue;
+            const currentAge = textAge++;
             if (isSameActorMessage(msg, character.id, resolvedTimeline)) continue;
-            const age = locHistory.length - 1 - i;
-            localActivityDensity += 1 / (1 + age);
+            localActivityDensity += 1 / (1 + currentAge);
         }
     }
-
     const patienceBoost = Math.log1p(localActivityDensity);
     const effectiveImpatience = impatience / (1 + patienceBoost);
     const compressedImpatience =
@@ -1321,28 +1400,12 @@ export function computeActionScore(
     timelineId?: number,
 ): number {
     const profile = data.profile;
-    const resolvedTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, character.id);
-    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
-    const lastMsg = latest?.message;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
 
-    const maxAction = getEffectiveMaximumActionStamina(character, profile);
-    const remainingAction = lastMsg?.remainingActionStamina ?? maxAction;
-
-    if (
-        maxAction > 0 &&
-        maxAction !== Number.POSITIVE_INFINITY &&
-        remainingAction <= 0
-    ) {
+    const staminaRatio = getLiveActionStaminaRatio(character, data, resolvedTimeline);
+    if (staminaRatio <= 0) {
         return 0;
     }
-
-    const staminaRatio =
-        maxAction <= 0 || maxAction === Number.POSITIVE_INFINITY
-            ? 1.0
-            : remainingAction / maxAction;
 
     const baseInitiative = getEffectiveInitiativeWeight(character, profile);
     const localRank = getLocalInitiativeRank(character, data, resolvedTimeline);
@@ -1361,7 +1424,9 @@ export function computeActionScore(
     const effectiveInitiative = baseInitiative * localRank * (1 + momentum);
 
     const timeSince = getTimeSinceLastActionMs(data, character, resolvedTimeline);
-    const timeMultiplier = 1 + Math.log1p(timeSince / 1000);
+    const timeMultiplier = Number.isFinite(timeSince)
+        ? 1 + Math.log1p(timeSince / 1000)
+        : 2.5;
 
     const moverLocId = getCurrentLocationId(data, character, resolvedTimeline);
     const reachable = getReachableLocations(
@@ -1369,7 +1434,7 @@ export function computeActionScore(
         moverLocId,
         triggeringMessageText,
     );
-    const totalLocs = data.locations?.length ?? 1;
+    const totalLocs = Math.max(1, data.locations?.length ?? 1);
     const reachabilitySignal = Math.log1p(reachable.length) / Math.log1p(totalLocs);
 
     return (
@@ -1403,19 +1468,26 @@ export function weightedSample<T>(
 
     let weights = cleanWeights;
     let totalWeight = weights.reduce((sum, w) => sum + w, 0);
+
     if (!Number.isFinite(totalWeight)) {
         const maxW = Math.max(...weights);
         weights = weights.map(w => w / maxW);
         totalWeight = weights.reduce((sum, w) => sum + w, 0);
     }
-    if (totalWeight <= 0) return pool[pool.length - 1].item;
+
+    if (totalWeight <= 0) return null;
 
     let roll = Math.random() * totalWeight;
     for (let i = 0; i < pool.length; i++) {
+        if (weights[i] <= 0) continue;
         roll -= weights[i];
         if (roll <= 0) return pool[i].item;
     }
-    return pool[pool.length - 1].item;
+
+    for (let i = pool.length - 1; i >= 0; i--) {
+        if (weights[i] > 0) return pool[i].item;
+    }
+    return null;
 }
 
 export function computeModulatedStaminaRegenerationAmounts(
@@ -1424,15 +1496,17 @@ export function computeModulatedStaminaRegenerationAmounts(
     timelineId?: number,
 ): { chatRegen: number; actionRegen: number } {
     const profile = data.profile;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
     const maxAction = getEffectiveMaximumActionStamina(character, profile);
-    const latest = findLatestMessage(data, character, undefined, timelineId);
+
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
     const lastMsg = latest?.message;
 
     if (!lastMsg) {
         return {
-            chatRegen: maxChat > 1 ? maxChat : 1,
-            actionRegen: maxAction > 1 ? maxAction : 1,
+            chatRegen: Number.isFinite(maxChat) && maxChat > 1 ? maxChat : 1,
+            actionRegen: Number.isFinite(maxAction) && maxAction > 1 ? maxAction : 1,
         };
     }
 
@@ -1450,7 +1524,7 @@ export function computeModulatedStaminaRegenerationAmounts(
         profile,
     );
 
-    const currentLocation = getCurrentLocation(data, character, timelineId);
+    const currentLocation = getCurrentLocation(data, character, resolvedTimeline);
     const chatMultiplier =
         currentLocation?.chatStaminaRegenerationRateMultiplier ?? 1;
     const actionMultiplier =
@@ -1459,9 +1533,18 @@ export function computeModulatedStaminaRegenerationAmounts(
     const effectiveChatRate = baseChatRate * chatMultiplier;
     const effectiveActionRate = baseActionRate * actionMultiplier;
 
+    const rawChatRegen =
+        Number.isFinite(effectiveChatRate) && effectiveChatRate > 0
+            ? elapsedSeconds * effectiveChatRate
+            : 0;
+    const rawActionRegen =
+        Number.isFinite(effectiveActionRate) && effectiveActionRate > 0
+            ? elapsedSeconds * effectiveActionRate
+            : 0;
+
     return {
-        chatRegen: elapsedSeconds * effectiveChatRate,
-        actionRegen: elapsedSeconds * effectiveActionRate,
+        chatRegen: Number.isFinite(maxChat) && maxChat > 0 ? Math.min(maxChat, rawChatRegen) : 0,
+        actionRegen: Number.isFinite(maxAction) && maxAction > 0 ? Math.min(maxAction, rawActionRegen) : 0,
     };
 }
 
@@ -1472,26 +1555,14 @@ export function computeEffectiveSkip(
     timelineId?: number,
 ): number {
     const profile = data.profile;
-    const resolvedTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, character.id);
+    const resolvedTimeline = normalizeTimelineId(timelineId);
+
     const rawBaseSkip = getEffectiveSkipProbability(character, profile);
     if (rawBaseSkip >= 1) return 1;
-
     const baseSkip = rawBaseSkip > 0 ? rawBaseSkip : 0;
     const baseOdds = baseSkip / (1 - baseSkip);
 
-    const maxChat = getEffectiveMaximumChatStamina(character, profile);
-    const latest = findLatestMessage(data, character, undefined, resolvedTimeline);
-    const lastMsg = latest?.message;
-    const currentChat = lastMsg?.remainingChatStamina ?? maxChat;
-    const staminaRatio =
-        maxChat <= 0 || maxChat === Number.POSITIVE_INFINITY
-            ? 1
-            : currentChat > 0
-              ? currentChat / maxChat
-              : 0;
+    const staminaRatio = getLiveChatStaminaRatio(character, data, resolvedTimeline);
 
     const thread = getPerspectiveMessageHistory(
         data,
@@ -1505,7 +1576,6 @@ export function computeEffectiveSkip(
         character.id,
         resolvedTimeline,
     );
-
     const monologueHazard = consecutiveTurns * 0.45;
     const depletionHazard =
         staminaRatio < 1 ? ((1 - staminaRatio) / (staminaRatio + 0.25)) * 0.25 : 0;
@@ -1513,6 +1583,7 @@ export function computeEffectiveSkip(
     const winnerLocId = getCurrentLocationId(data, character, resolvedTimeline);
     const instanceKey = getCharacterTimelineKey(character.id, resolvedTimeline);
     let weightedEscapeValue = 0;
+
     if (winnerLocId && data.locations) {
         const reachable = getReachableLocations(
             data.locations,
@@ -1522,10 +1593,10 @@ export function computeEffectiveSkip(
         for (const location of reachable) {
             const charWeight =
                 location.characterWeights?.[instanceKey] ??
-                location.characterWeights?.[character.id];
+                (resolvedTimeline === undefined ? location.characterWeights?.[character.id] : undefined);
             const weight =
                 charWeight !== undefined ? charWeight : (location.globalWeight ?? 0);
-            if (weight > 0) weightedEscapeValue += weight;
+            if (weight > 0 && Number.isFinite(weight)) weightedEscapeValue += weight;
         }
     }
     const escapeHazard = Math.log1p(weightedEscapeValue) * 0.06;
@@ -1536,7 +1607,6 @@ export function computeEffectiveSkip(
 
     const totalSkipOdds =
         baseOdds + monologueHazard + depletionHazard + escapeHazard + patienceHazard;
-
     return totalSkipOdds / (1 + totalSkipOdds);
 }
 
@@ -1556,18 +1626,35 @@ export function getLiveTotalStaminaRatio(
     timelineId?: number,
 ): number {
     const profile = data.profile;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
     const maxChat = getEffectiveMaximumChatStamina(character, profile);
     const maxAction = getEffectiveMaximumActionStamina(character, profile);
-    const maxTotal = maxChat + maxAction;
-    if (maxTotal <= 0 || maxTotal === Number.POSITIVE_INFINITY) return 1;
-    const latest = findLatestMessage(data, character, undefined, timelineId)?.message;
-    const savedChat = latest?.remainingChatStamina ?? maxChat;
-    const savedAction = latest?.remainingActionStamina ?? maxAction;
+
+    const hasFiniteChat = maxChat > 0 && Number.isFinite(maxChat);
+    const hasFiniteAction = maxAction > 0 && Number.isFinite(maxAction);
+
+    if (!hasFiniteChat && !hasFiniteAction) return 1.0;
+    if (hasFiniteChat && !hasFiniteAction) {
+        return getLiveChatStaminaRatio(character, data, resolvedTimeline);
+    }
+    if (!hasFiniteChat && hasFiniteAction) {
+        return getLiveActionStaminaRatio(character, data, resolvedTimeline);
+    }
+
+    const latest = findLatestMessage(data, character, undefined, resolvedTimeline)?.message;
+    const rawSavedChat = latest?.remainingChatStamina;
+    const rawSavedAction = latest?.remainingActionStamina;
+    const savedChat =
+        rawSavedChat !== undefined && Number.isFinite(rawSavedChat) ? rawSavedChat : maxChat;
+    const savedAction =
+        rawSavedAction !== undefined && Number.isFinite(rawSavedAction) ? rawSavedAction : maxAction;
+
     const { chatRegen, actionRegen } = computeModulatedStaminaRegenerationAmounts(
         character,
         data,
-        timelineId,
+        resolvedTimeline,
     );
+
     const liveChat =
         savedChat + chatRegen <= 0
             ? 0
@@ -1580,7 +1667,8 @@ export function getLiveTotalStaminaRatio(
             : savedAction + actionRegen >= maxAction
               ? maxAction
               : savedAction + actionRegen;
-    const ratio = (liveChat + liveAction) / maxTotal;
+
+    const ratio = (liveChat + liveAction) / (maxChat + maxAction);
     return ratio >= 1 ? 1 : ratio <= 0 ? 0 : ratio;
 }
 
@@ -1600,6 +1688,7 @@ export function computeEffectiveWakeSkip(
 }
 
 interface SleepStimulusCategory { weight: number; pattern: RegExp }
+
 const SLEEP_STIMULUS_CATEGORIES: readonly SleepStimulusCategory[] = [
     { weight: 3.0, pattern: /\b(?:wake(?:s|d|n)?(?:\s+up)?|waking(?:\s+up)?|awake(?:n(?:s|ed|ing)?)?|rise\s+and\s+shine|get\s+up|bangun(?:kan)?|kejut(?:kan)?|jaga)\b/i },
     { weight: 2.5, pattern: /\b(?:shake[sd]?|shaking|slap(?:s|ped)?|kick(?:s|ed)?|punch(?:es|ed)?|poke[sd]?|prod(?:s|ded)?|hurt(?:s|ing)?|pain(?:ful)?|sting(?:s|ing)?|sakit|tampar|sepak|tumbuk|cubit)\b/i },
@@ -1629,13 +1718,16 @@ export function computeStimulusWakeProbability(
     timelineId?: number,
 ): number {
     if (stimulusScore <= 0) return 0;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
     const lightness = 1 - computeUnconsciousDepth(remainingTurns);
     const rawAud = getEffectiveAudioSensitivity(character, data.profile);
     const audioSens = rawAud > 0 ? rawAud : 0;
     const rawName = getEffectiveNameSensitivity(character, data.profile);
     const nameSens = rawName > 0 ? rawName : 0;
-    const nameDrive = getNameMentionCount(character, data, timelineId) * nameSens;
+    const nameDrive = getNameMentionCount(character, data, resolvedTimeline) * nameSens;
+
     const statWakeOdds = ((stimulusScore * (0.5 + 0.5 * audioSens) + nameDrive) * lightness) / 2;
+
     if (dmWakeProb !== undefined && dmWakeProb > 0 && dmWakeProb < 1) {
         const posteriorOdds = statWakeOdds * (dmWakeProb / (1 - dmWakeProb));
         return posteriorOdds / (1 + posteriorOdds);
@@ -1665,20 +1757,17 @@ export function computeChatStaminaConsumptionCost(
 ): number {
     if (paragraphs <= 0) return 0;
 
-    const hasLocations = data.locations && data.locations.length > 0;
+    const hasLocations = Boolean(data.locations && data.locations.length > 0);
     const allInstances = getCharacterTimelineInstances(data);
-    const targetTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, speaker.id);
-    let coLocatedCount: number;
+    const targetTimeline = normalizeTimelineId(timelineId);
 
+    let coLocatedCount: number;
     if (!hasLocations) {
         const others = allInstances.filter(
             inst =>
                 !(
                     inst.character.id === speaker.id &&
-                    inst.timelineId === targetTimeline
+                    normalizeTimelineId(inst.timelineId) === targetTimeline
                 ),
         ).length;
         coLocatedCount = others > 1 ? others : 1;
@@ -1691,7 +1780,7 @@ export function computeChatStaminaConsumptionCost(
                 inst =>
                     !(
                         inst.character.id === speaker.id &&
-                        inst.timelineId === targetTimeline
+                        normalizeTimelineId(inst.timelineId) === targetTimeline
                     ) &&
                     getCurrentLocationId(
                         data,
@@ -1743,10 +1832,7 @@ export function computeInterSpeakerTurnOffsetMs(
     } = params;
 
     const profile = data.profile;
-    const resolvedTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, speaker.id);
+    const resolvedTimeline = normalizeTimelineId(timelineId);
 
     const readingShiftMs = !wasPrecedingTurnVoiced
         ? computeSilentReadingDurationMs(precedingObservableText)
@@ -1790,6 +1876,7 @@ export function computeInterSpeakerTurnOffsetMs(
     const meanAccumulationMs =
         BASELINE_POST_OFFSET_SPEECH_PLANNING_MS /
         (totalDriftRate > 0 ? totalDriftRate : 0.1);
+
     const shapeLambdaMs = 3 * meanAccumulationMs;
 
     return sampleShiftedWald(shiftMs, meanAccumulationMs, shapeLambdaMs);
@@ -1801,10 +1888,7 @@ export function computeAutonomousTickDelay(
     timelineId?: number,
 ): number {
     const profile = data.profile;
-    const resolvedTimeline =
-        timelineId !== undefined
-            ? normalizeTimelineId(timelineId)
-            : getMaxCharacterTimelineId(data, character.id);
+    const resolvedTimeline = normalizeTimelineId(timelineId);
 
     const baseLapseMs =
         profile?.autonomousInteractionIntervalMs !== undefined &&
@@ -1958,6 +2042,7 @@ export function computeBargeInInterruptProbability(params: {
     } = params;
 
     const profile = data.profile;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
     const rawAudSens = getEffectiveAudioSensitivity(speaker, profile);
     const audioSensitivity = rawAudSens > 0 ? rawAudSens : 0;
     if (audioSensitivity <= 0) return 0;
@@ -1972,12 +2057,13 @@ export function computeBargeInInterruptProbability(params: {
 
     const rawSkip = getEffectiveSkipProbability(speaker, profile);
     const skipProb = rawSkip > 0 ? rawSkip : 0;
+
     const yieldStatWeight = audioSensitivity * gazeAudioMultiplier * (1 + skipProb);
 
-    const staminaRatio = getLiveChatStaminaRatio(speaker, data, timelineId);
+    const staminaRatio = getLiveChatStaminaRatio(speaker, data, resolvedTimeline);
     const rawInit = getEffectiveInitiativeWeight(speaker, profile);
     const initiative = rawInit > 0 ? rawInit : 0;
-    const localRank = getLocalInitiativeRank(speaker, data, timelineId);
+    const localRank = getLocalInitiativeRank(speaker, data, resolvedTimeline);
     const rawImp = getEffectiveChatImpatienceSensitivity(speaker, profile);
     const impatience = rawImp > 0 ? rawImp : 0;
 
@@ -1986,12 +2072,12 @@ export function computeBargeInInterruptProbability(params: {
         speaker,
         characterExternalTextMessageTypes,
         undefined,
-        timelineId,
+        resolvedTimeline,
     );
     const consecutiveTurns = getConsecutiveTurnsByCharacter(
         thread,
         speaker.id,
-        timelineId,
+        resolvedTimeline,
     );
 
     const holdStatWeight =
@@ -2000,10 +2086,13 @@ export function computeBargeInInterruptProbability(params: {
         localRank *
         ((1 + impatience) / (1 + consecutiveTurns));
 
-    const totalYieldWeight = yieldStatWeight * yieldDmProb;
-    const totalHoldWeight = holdStatWeight * holdDmProb;
-    const denominator = totalYieldWeight + totalHoldWeight;
-    if (denominator <= 0) return 0;
+    const safeYieldDm = Number.isFinite(yieldDmProb) && yieldDmProb >= 0 ? yieldDmProb : 0.5;
+    const safeHoldDm = Number.isFinite(holdDmProb) && holdDmProb >= 0 ? holdDmProb : 0.5;
 
+    const totalYieldWeight = yieldStatWeight * safeYieldDm;
+    const totalHoldWeight = holdStatWeight * safeHoldDm;
+    const denominator = totalYieldWeight + totalHoldWeight;
+
+    if (denominator <= 0) return 0;
     return totalYieldWeight / denominator;
 }

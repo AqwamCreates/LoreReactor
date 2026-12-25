@@ -5,6 +5,8 @@ import type {
     PromptBlock, tool, ChatMessage, LanguageModel, Profile,
     ToolExecutionResult, WhisperMessage, NarrationMessage, ToolMessage, HistoryMessage
 } from '../types';
+import { useChatStore } from '../hooks/useChatStore';
+import { useGenerationStore } from '../hooks/useGenerationStore';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { saveRawModelUsageData } from '../storages/serverStorage';
 import { buildTurnRequestBody, addMessageToInteractionData } from '../utilities/interactionDataLogic';
@@ -14,6 +16,7 @@ import {
     detectUnsummarizedLocationDepartures,
     prepareTurnPromptSnapshot,
     createInitialTurnWorkingState,
+    sanitizeThinkingSyntax,
     type PreparedTurnPromptSnapshot,
     type EphemeralVisualAttachment,
 } from '../utilities/promptLogic';
@@ -23,6 +26,7 @@ import { getEffectiveTools, initializeClothingWearingStatuses } from '../utiliti
 import { sentimentAnalysisEngine } from './SentimentAnalysisEngine';
 import { notSafeForWorkEngine } from './NotSafeForWorkEngine';
 import { getLanguageModelEngine, type StreamCallbacks } from './LanguageModelEngine';
+import { getSpeechToTextModelEngine } from './SpeechToTextModelEngine';
 import { ToolInvocationParser, type ToolInvocation } from './ToolInvocationParser';
 import { defaultModelUsageData } from '../dictionaries/defaults';
 import { executeTools, formatToolDisplay, type ToolExecutionContext, type ToolResult } from './ToolExecutor';
@@ -33,7 +37,12 @@ import {
 } from '../utilities/locationLogic';
 import { sliceTransportHistoriesUpToTimestamp } from '../utilities/transportLogic';
 import { getLatestLockedLocations } from '../utilities/securityLogic';
-import { getGlobalMessageHistory, clearTimelineCache } from '../utilities/timelineLogic';
+import {
+    getGlobalMessageHistory,
+    getMaxCharacterTimelineId,
+    parseCharacterTimelineKey,
+    clearTimelineCache,
+} from '../utilities/timelineLogic';
 import { toolResultStartString, toolResultEndString } from '../dictionaries/stringList';
 import type { StreamingVoiceTracker } from './StreamingVoiceTracker';
 import { compileMessageDisplayText, resolveToolUsageDisplay } from '../utilities/textDisplayCompiler';
@@ -148,6 +157,17 @@ function extractPromptTextFromBody(body: Record<string, unknown>): string {
     return '';
 }
 
+function resolveModelPricing(model: LanguageModel | null | undefined): ModelPricing {
+    const cacheMiss = model?.inputCacheMissCostPerOneMillionOfTokens ?? 0;
+    const cacheHit = (model as any)?.inputCacheHitCostPerOneMillionOfTokens ?? cacheMiss;
+    const output = model?.outputCostPerOneMillionOfTokens ?? 0;
+    return {
+        cacheHitPerMillion: cacheHit,
+        cacheMissPerMillion: cacheMiss,
+        outputPerMillion: output,
+    };
+}
+
 // ─── Dual-Text Tool Processing ──────────────────────────────────────
 
 async function processToolInvocations(
@@ -180,7 +200,7 @@ async function processToolInvocations(
                 toolType: inv.toolType,
                 args: inv.args,
                 text: 'Tool is currently disabled',
-                displayReplacement: ""
+                displayReplacement: '',
             };
         } else {
             try {
@@ -189,7 +209,7 @@ async function processToolInvocations(
                     toolType: inv.toolType,
                     args: inv.args,
                     text: 'Something went wrong',
-                    displayReplacement: ''
+                    displayReplacement: '',
                 };
             } catch (e) {
                 console.error('[CharacterActor] executeTools failed:', e);
@@ -197,7 +217,7 @@ async function processToolInvocations(
                     toolType: inv.toolType,
                     args: inv.args,
                     text: 'Something went wrong',
-                    displayReplacement: ''
+                    displayReplacement: '',
                 };
             }
         }
@@ -268,7 +288,7 @@ function applyToolReplacements(
     const compiled = compileMessageDisplayText(
         currentRaw,
         character,
-        acc.collectedExecutionResults,
+        acc.allExecutionResultsForDisplay(),
         timelineId
     );
     acc.setDisplay(compiled);
@@ -306,14 +326,22 @@ function nukeHallucinatedResults(text: string): string {
     return clean;
 }
 
-function createTextAccumulationState(initialText: string) {
+function createTextAccumulationState(
+    initialText: string,
+    priorExecutionResults: ToolExecutionResult[] = [],
+) {
     const sanitizedText = nukeHallucinatedResults(initialText);
 
     let rawAcc = sanitizedText;
     let displayAcc = sanitizedText;
-    let lastRawLen = sanitizedText.length;
+    let lastRawLen = 0;
     let pendingInvs: ToolInvocation[] = [];
     const collectedExecutionResults: ToolExecutionResult[] = [];
+
+    const getAllExecutionResultsForDisplay = (): ToolExecutionResult[] =>
+        priorExecutionResults.length > 0
+            ? [...priorExecutionResults, ...collectedExecutionResults]
+            : collectedExecutionResults;
 
     return {
         get: () => ({
@@ -327,6 +355,7 @@ function createTextAccumulationState(initialText: string) {
             addPendingInvocation: (inv: ToolInvocation) => { pendingInvs.push(inv); },
             clearPendingInvocations: () => { pendingInvs = []; },
             collectedExecutionResults,
+            allExecutionResultsForDisplay: getAllExecutionResultsForDisplay,
             addExecutionResults: (results: ToolExecutionResult[]) => {
                 collectedExecutionResults.push(...results);
             },
@@ -336,6 +365,7 @@ function createTextAccumulationState(initialText: string) {
         getPending: () => pendingInvs,
         clearPending: () => { pendingInvs = []; },
         getCollectedExecutionResults: () => collectedExecutionResults,
+        getAllExecutionResultsForDisplay,
     };
 }
 
@@ -359,7 +389,7 @@ export class CharacterActor {
         }
 
         const strat = strategyOverride ?? activeLanguageModelStrategy;
-        const pricing: ModelPricing = { cacheHitPerMillion: 0, cacheMissPerMillion: 0, outputPerMillion: 0 };
+        let pricing: ModelPricing = resolveModelPricing(borrowedModel ?? selectedLanguageModel);
 
         const statsDelta: TurnStats = {
             numberOfRequests: 0,
@@ -371,13 +401,14 @@ export class CharacterActor {
         let latestTtft = 0;
         let latestExpression: string | null = null;
         let previousExpression: string | null = null;
+        let isAnalyzingExpression = false;
+        let lastAnalyzedExpressionText = '';
         let latestNotSafeForWorkAction: string | null = null;
         let previousNotSafeForWorkAction: string | null | undefined = undefined;
         let isAnalyzingNotSafeForWorkAction = false;
         let lastAnalyzedNotSafeForWorkActionLen = 0;
         let lastIsCompleted = true;
 
-        const isResuming = Boolean(resumingMessageId || (existingCharacterText && existingCharacterText.length > 0));
         const seedText = existingCharacterText || prefillText || '';
 
         // ─── CAUSAL SHADOW CONTEXT EXTRACTION ─────────────────────────
@@ -417,6 +448,10 @@ export class CharacterActor {
             ? getMessageById(data, resumingMessageId)?.message
             : findLatestMessage(data, character, undefined, timelineId)?.message;
 
+        const isUpdatingExistingMessage = Boolean(
+            resumingMessageId && latestMsg && latestMsg.id === resumingMessageId
+        );
+
         const effectiveTimelineId = timelineId !== undefined ? timelineId : latestMsg?.timelineId;
         const filteredMessages = getFilteredTextMessages(dataForPrompt, character.id, allPromptBlocks, effectiveTimelineId);
         const knownCharacterNames = detectName(character, filteredMessages);
@@ -429,6 +464,25 @@ export class CharacterActor {
             .filter(Boolean)
             .join('\n');
 
+        // Determine if speaker is co-located with the local protagonist for full-duplex voice barge-in gating
+        const storeLocalProtag = useChatStore.getState().localProtagonist;
+        const rawProtagId = storeLocalProtag?.id ?? data.protagonistIds?.[0];
+        const baseProtagId = rawProtagId ? parseCharacterTimelineKey(rawProtagId).characterId : undefined;
+        const localProtagChar = baseProtagId
+            ? (data.participants.find(p => p.id === baseProtagId) ?? storeLocalProtag)
+            : null;
+        const hasLocations = Boolean(data.locations && data.locations.length > 0);
+        const protagLocId = (hasLocations && localProtagChar)
+            ? (getCurrentLocationId(data, localProtagChar, getMaxCharacterTimelineId(data, localProtagChar.id)) || 'global')
+            : speakerCurrentLocId;
+        const isCoLocatedWithProtagonist = !hasLocations || speakerCurrentLocId === protagLocId;
+
+        const narratorBehaviour = data.profile?.textGenerationBehaviourOnNarration ?? 'wait';
+        const bargeInArmedByTurn = isCoLocatedWithProtagonist && narratorBehaviour !== 'continue';
+        if (bargeInArmedByTurn) {
+            getSpeechToTextModelEngine().setBargeInMode(true);
+        }
+
         const isToolMessage = latestMsg?.messageType === 'tool';
 
         const workingState = createInitialTurnWorkingState(
@@ -440,6 +494,7 @@ export class CharacterActor {
             effectiveTimelineId,
             latestMsg,
         );
+        const initialPendingToolActionCount = workingState.pendingToolActions.length;
 
         const isFreshTurn = !existingCharacterText || existingCharacterText.length === 0;
         let hasResolvedClothing = false;
@@ -544,37 +599,32 @@ export class CharacterActor {
         };
 
         try {
-            let currentExistingText = seedText;
+            const priorExecutionResults =
+                isUpdatingExistingMessage &&
+                latestMsg &&
+                latestMsg.messageType !== 'narration' &&
+                Array.isArray((latestMsg as ChatMessage).toolExecutionResults)
+                    ? [...((latestMsg as ChatMessage).toolExecutionResults!)]
+                    : [];
+
+            const streamToolParser = new ToolInvocationParser();
+            const accState = createTextAccumulationState(seedText, priorExecutionResults);
+            let currentExistingText = accState.getRaw();
             let finalModelUsageData: ModelUsageData | null = null;
             let lastPromptText = '';
 
-            const streamToolParser = new ToolInvocationParser();
-            const accState = createTextAccumulationState(currentExistingText);
-
             const createStreamCallbacks = (
                 parser: ToolInvocationParser,
-                getAccumulators: () => {
-                    raw: string;
-                    display: string;
-                    setRaw: (v: string) => void;
-                    setDisplay: (v: string) => void;
-                    getLastRawLen: () => number;
-                    setLastRawLen: (v: number) => void;
-                    pendingInvocations: ToolInvocation[];
-                    addPendingInvocation: (inv: ToolInvocation) => void;
-                    clearPendingInvocations: () => void;
-                    collectedExecutionResults: ToolExecutionResult[];
-                },
+                getAccumulators: ReturnType<typeof createTextAccumulationState>['get'],
                 turnAbortCtrl: AbortController,
                 baseLength: number
             ): StreamCallbacks => ({
-                onToken: async (s) => {
+                onToken: (s) => {
                     if (turnAbortCtrl.signal.aborted) return;
 
                     latestLatency = s.msPerToken;
                     callbacks?.onLatency(s.msPerToken);
 
-                    // Ensure timeToFirstToken only fires once when the first token arrives
                     if (s.timeToFirstToken > 0 && latestTtft === 0) {
                         latestTtft = s.timeToFirstToken;
                         callbacks?.onTimeToFirstToken(s.timeToFirstToken);
@@ -584,8 +634,6 @@ export class CharacterActor {
                     const lastLen = acc.getLastRawLen();
                     const delta = s.fullText.slice(lastLen);
                     acc.setLastRawLen(s.fullText.length);
-
-                    if (params.voiceTracker) params.voiceTracker.feed(s.fullText);
 
                     const parsed = parser.processChunk(delta);
                     let newRaw = acc.raw + delta;
@@ -600,6 +648,7 @@ export class CharacterActor {
                                 newRaw = newRaw.substring(0, hallucinationBeforeTool);
                                 acc.setRaw(newRaw);
                                 callbacks?.onRawText?.(newRaw);
+                                params.voiceTracker?.feed(newRaw);
                                 turnAbortCtrl.abort();
                                 return;
                             }
@@ -607,11 +656,12 @@ export class CharacterActor {
                         }
                         acc.setRaw(newRaw);
                         callbacks?.onRawText?.(newRaw);
+                        params.voiceTracker?.feed(newRaw);
 
                         const compiledOnTool = compileMessageDisplayText(
                             newRaw,
                             character,
-                            acc.collectedExecutionResults,
+                            acc.allExecutionResultsForDisplay(),
                             effectiveTimelineId
                         );
                         acc.setDisplay(compiledOnTool);
@@ -629,35 +679,54 @@ export class CharacterActor {
                         newRaw = newRaw.substring(0, hallucinationIdx);
                         acc.setRaw(newRaw);
                         callbacks?.onRawText?.(newRaw);
+                        params.voiceTracker?.feed(newRaw);
                         turnAbortCtrl.abort();
                         return;
                     }
 
                     acc.setRaw(newRaw);
                     callbacks?.onRawText?.(newRaw);
+                    params.voiceTracker?.feed(newRaw);
 
                     const compiled = compileMessageDisplayText(
                         newRaw,
                         character,
-                        acc.collectedExecutionResults,
+                        acc.allExecutionResultsForDisplay(),
                         effectiveTimelineId
                     );
                     acc.setDisplay(compiled);
                     callbacks?.onDisplayText(compiled);
 
+                    const observableStreamText = sanitizeThinkingSyntax(compiled).trim();
+
                     const enableExpression = data.profile?.enableCharacterExpression ?? false;
-                    if (enableExpression && sentimentAnalysisEngine.isReady() && s.fullText.length > 20) {
-                        sentimentAnalysisEngine.analyze(s.fullText).then((sentiment) => {
-                            if (!signal.aborted && sentiment && sentiment.topEmotion !== previousExpression) {
-                                previousExpression = sentiment.topEmotion;
-                                latestExpression = sentiment.topEmotion;
-                                callbacks?.onExpression(sentiment.topEmotion);
-                            }
-                        }).catch(() => {});
+                    if (
+                        enableExpression &&
+                        sentimentAnalysisEngine.isReady() &&
+                        !isAnalyzingExpression &&
+                        observableStreamText.length >= 16 &&
+                        observableStreamText !== lastAnalyzedExpressionText &&
+                        (/[.!?,;:\n*")]\s*$/.test(delta) || observableStreamText.length - lastAnalyzedExpressionText.length >= 64)
+                    ) {
+                        isAnalyzingExpression = true;
+                        lastAnalyzedExpressionText = observableStreamText;
+                        sentimentAnalysisEngine
+                            .analyze(observableStreamText)
+                            .then((sentiment) => {
+                                if (!signal.aborted && sentiment && sentiment.topEmotion !== previousExpression) {
+                                    previousExpression = sentiment.topEmotion;
+                                    latestExpression = sentiment.topEmotion;
+                                    callbacks?.onExpression(sentiment.topEmotion);
+                                }
+                            })
+                            .catch(() => {})
+                            .finally(() => {
+                                isAnalyzingExpression = false;
+                            });
                     }
 
-                    if (notSafeForWorkEngine.getIsEnabled() && newRaw.length > 12) {
-                        const fastAction = notSafeForWorkEngine.analyzeRegexFallback(newRaw);
+                    if (notSafeForWorkEngine.getIsEnabled() && observableStreamText.length > 12) {
+                        const fastAction = notSafeForWorkEngine.analyzeRegexFallback(observableStreamText);
                         if (fastAction && fastAction !== previousNotSafeForWorkAction && !isAnalyzingNotSafeForWorkAction) {
                             previousNotSafeForWorkAction = fastAction;
                             latestNotSafeForWorkAction = fastAction;
@@ -666,18 +735,18 @@ export class CharacterActor {
 
                         const isClauseBoundary =
                             /[.!?,;:\n*")]\s*$/.test(delta) ||
-                            (newRaw.length - lastAnalyzedNotSafeForWorkActionLen >= 120);
+                            (observableStreamText.length - lastAnalyzedNotSafeForWorkActionLen >= 120);
 
                         if (
                             !isAnalyzingNotSafeForWorkAction &&
                             isClauseBoundary &&
-                            newRaw.length - lastAnalyzedNotSafeForWorkActionLen >= 24
+                            observableStreamText.length - lastAnalyzedNotSafeForWorkActionLen >= 24
                         ) {
                             isAnalyzingNotSafeForWorkAction = true;
-                            lastAnalyzedNotSafeForWorkActionLen = newRaw.length;
-                            const snapshotRaw = newRaw;
+                            lastAnalyzedNotSafeForWorkActionLen = observableStreamText.length;
+                            const snapshotObservable = observableStreamText;
                             notSafeForWorkEngine
-                                .analyze(snapshotRaw, recentCoLocatedContext || undefined, signal)
+                                .analyze(snapshotObservable, recentCoLocatedContext || undefined, signal)
                                 .then((detectedAction) => {
                                     if (!signal.aborted && detectedAction !== previousNotSafeForWorkAction) {
                                         previousNotSafeForWorkAction = detectedAction;
@@ -754,6 +823,7 @@ export class CharacterActor {
             if (borrowedModel) {
                 this.engine.setRunningModels(runningLanguageModels);
                 this.engine.setContext(borrowedModel);
+                pricing = resolveModelPricing(borrowedModel);
 
                 const modelId = borrowedModel.id;
 
@@ -766,6 +836,8 @@ export class CharacterActor {
 
                     const { body } = buildTurnRequestBody(snapshot, workingState, currentExistingText);
                     body.session_id = data.id;
+                    lastPromptText = extractPromptTextFromBody(body);
+
                     await runSingleStreamPass(body, false);
                     if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
 
@@ -779,10 +851,8 @@ export class CharacterActor {
                     accState.get().addExecutionResults(toolResult.executionResults);
                     applyToolReplacements(accState, toolResult, character, effectiveTimelineId, callbacks);
 
-                    if (params.voiceTracker) {
-                        params.voiceTracker.resetPass();
-                        params.voiceTracker.seed(accState.getRaw());
-                    }
+                    // Feed post-tool accumulated raw text without aborting pre-tool TTS sentences
+                    params.voiceTracker?.feed(accState.getRaw());
 
                     streamToolParser.reset();
                     accState.clearPending();
@@ -838,6 +908,7 @@ export class CharacterActor {
                         : initialResult;
 
                     body.session_id = data.id;
+                    const prevBudgetSpent = lmse.getModelUsageData()?.totalLanguageModelBudgetSpent ?? 0;
 
                     await runSingleStreamPass(body, true);
                     if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
@@ -847,7 +918,10 @@ export class CharacterActor {
                         return { error: { message: 'Failed to get model usage data', type: 'budget' } };
                     }
                     await saveRawModelUsageData(finalModelUsageData);
-                    statsDelta.totalCost += (finalModelUsageData.totalLanguageModelBudgetSpent - mud.totalLanguageModelBudgetSpent);
+                    statsDelta.totalCost += Math.max(
+                        0,
+                        finalModelUsageData.totalLanguageModelBudgetSpent - prevBudgetSpent,
+                    );
 
                     const pendingInvs = accState.getPending();
                     if (pendingInvs.length === 0) break;
@@ -859,10 +933,7 @@ export class CharacterActor {
                     accState.get().addExecutionResults(toolResult.executionResults);
                     applyToolReplacements(accState, toolResult, character, effectiveTimelineId, callbacks);
 
-                    if (params.voiceTracker) {
-                        params.voiceTracker.resetPass();
-                        params.voiceTracker.seed(accState.getRaw());
-                    }
+                    params.voiceTracker?.feed(accState.getRaw());
 
                     streamToolParser.reset();
                     accState.clearPending();
@@ -882,6 +953,7 @@ export class CharacterActor {
 
                 this.engine.setRunningModels(runningLanguageModels);
                 this.engine.setContext(selectedLanguageModel);
+                pricing = resolveModelPricing(selectedLanguageModel);
 
                 const modelId = selectedLanguageModel.id || '';
 
@@ -894,6 +966,8 @@ export class CharacterActor {
 
                     const { body } = buildTurnRequestBody(snapshot, workingState, currentExistingText);
                     body.session_id = data.id;
+                    lastPromptText = extractPromptTextFromBody(body);
+
                     await runSingleStreamPass(body, false);
                     if (signal.aborted) return { error: { message: 'Aborted', type: 'aborted' } };
 
@@ -907,10 +981,7 @@ export class CharacterActor {
                     accState.get().addExecutionResults(toolResult.executionResults);
                     applyToolReplacements(accState, toolResult, character, effectiveTimelineId, callbacks);
 
-                    if (params.voiceTracker) {
-                        params.voiceTracker.resetPass();
-                        params.voiceTracker.seed(accState.getRaw());
-                    }
+                    params.voiceTracker?.feed(accState.getRaw());
 
                     streamToolParser.reset();
                     accState.clearPending();
@@ -922,13 +993,12 @@ export class CharacterActor {
                 return { error: { message: 'Aborted', type: 'aborted' } };
             }
 
-            let rawText = accState.getRaw();
+            const rawText = accState.getRaw();
             if (!rawText) {
                 return { error: { message: 'Empty response from model', type: 'inference' } };
             }
 
             // ─── FILE HISTORY INTERCEPTION & STATE UPDATE ──────────────────────
-            // Intercept Style B Difference command outputs, parse them, and apply modifications cleanly
             const diffApplication = await applyAllDifferenceCommandsToHistories(dataForPrompt, rawText);
             if (diffApplication.modifiedFiles.length > 0) {
                 dataForPrompt = diffApplication.updatedData;
@@ -939,12 +1009,42 @@ export class CharacterActor {
                 }
             }
 
+            const finalDisplayText = compileMessageDisplayText(
+                rawText,
+                character,
+                accState.getAllExecutionResultsForDisplay(),
+                effectiveTimelineId
+            );
+            const cleanFinalObservableText = sanitizeThinkingSyntax(finalDisplayText).trim();
+
+            const enableExpression = data.profile?.enableCharacterExpression ?? false;
+            if (
+                enableExpression &&
+                sentimentAnalysisEngine.isReady() &&
+                !signal.aborted &&
+                cleanFinalObservableText.length > 0 &&
+                cleanFinalObservableText !== lastAnalyzedExpressionText
+            ) {
+                try {
+                    const finalSentiment = await sentimentAnalysisEngine.analyze(cleanFinalObservableText);
+                    if (!signal.aborted && finalSentiment && finalSentiment.topEmotion !== previousExpression) {
+                        previousExpression = finalSentiment.topEmotion;
+                        latestExpression = finalSentiment.topEmotion;
+                        callbacks?.onExpression(finalSentiment.topEmotion);
+                    }
+                } catch {
+                    // ignore sentiment analysis error
+                }
+            }
+
             if (notSafeForWorkEngine.getIsEnabled() && !signal.aborted) {
-                const finalNotSafeForWorkAction = await notSafeForWorkEngine.analyze(
-                    rawText,
-                    recentCoLocatedContext || undefined,
-                    signal,
-                );
+                const finalNotSafeForWorkAction = cleanFinalObservableText.length > 0
+                    ? await notSafeForWorkEngine.analyze(
+                        cleanFinalObservableText,
+                        recentCoLocatedContext || undefined,
+                        signal,
+                    )
+                    : null;
                 if (signal.aborted) {
                     return { error: { message: 'Aborted', type: 'aborted' } };
                 }
@@ -955,32 +1055,24 @@ export class CharacterActor {
                 }
             }
 
-            const finalDisplayText = compileMessageDisplayText(
-                rawText,
-                character,
-                accState.get().collectedExecutionResults,
-                effectiveTimelineId
-            );
-
             let updatedData: InteractionData;
+            const newlyAddedPendingToolActions = workingState.pendingToolActions.slice(initialPendingToolActionCount);
 
-            if (isResuming) {
-                const allExecutionResults = accState.getCollectedExecutionResults();
+            if (isUpdatingExistingMessage && latestMsg) {
+                const newExecutionResults = accState.getCollectedExecutionResults();
                 const newHistories = { ...data.interactionHistories };
                 for (const [locId, msgs] of Object.entries(newHistories)) {
-                    const targetIdx = latestMsg
-                        ? msgs.findIndex(m => m.id === latestMsg.id)
-                        : -1;
+                    const targetIdx = msgs.findIndex(m => m.id === latestMsg.id);
 
                     if (targetIdx !== -1) {
                         newHistories[locId] = [...msgs];
                         const targetMsg = { ...msgs[targetIdx] } as ChatMessage | WhisperMessage | ToolMessage | NarrationMessage;
                         targetMsg.text = rawText;
 
-                        if (allExecutionResults.length > 0 && targetMsg.messageType !== 'narration') {
+                        if (newExecutionResults.length > 0 && targetMsg.messageType !== 'narration') {
                             targetMsg.toolExecutionResults = [
                                 ...(targetMsg.toolExecutionResults || []),
-                                ...allExecutionResults,
+                                ...newExecutionResults,
                             ];
                         }
                         if (latestExpression) {
@@ -993,10 +1085,10 @@ export class CharacterActor {
                                 delete targetMsg.characterNotSafeForWorkAction;
                             }
                         }
-                        if (workingState.pendingToolActions.length > 0) {
+                        if (newlyAddedPendingToolActions.length > 0) {
                             targetMsg.pendingToolActions = [
                                 ...(targetMsg.pendingToolActions || []),
-                                ...workingState.pendingToolActions,
+                                ...newlyAddedPendingToolActions,
                             ];
                         }
                         if (Object.keys(workingState.activeToolActions).length > 0 || targetMsg.activeToolActions !== undefined) {
@@ -1038,7 +1130,7 @@ export class CharacterActor {
                 updatedData = {
                     ...data,
                     interactionHistories: newHistories,
-                    fileHistories: dataForPrompt.fileHistories, // Persist clean indexed file updates
+                    fileHistories: dataForPrompt.fileHistories,
                     locationHistories: dataForPrompt.locationHistories,
                     transportHistories: dataForPrompt.transportHistories,
                     lastUpdatedTimestamp: Date.now(),
@@ -1075,7 +1167,7 @@ export class CharacterActor {
                     {
                         ...data,
                         interactionHistories: shadowCacheId ? data.interactionHistories : dataForPrompt.interactionHistories,
-                        fileHistories: dataForPrompt.fileHistories, // Persist clean indexed file updates
+                        fileHistories: dataForPrompt.fileHistories,
                         locationHistories: dataForPrompt.locationHistories,
                         transportHistories: dataForPrompt.transportHistories,
                     },
@@ -1105,6 +1197,18 @@ export class CharacterActor {
         } finally {
             if (shadowCacheId) {
                 clearTimelineCache(shadowCacheId);
+            }
+            if (bargeInArmedByTurn) {
+                if (params.voiceTracker && !signal.aborted && useGenerationStore.getState().isNarrating) {
+                    const unsub = useGenerationStore.subscribe((genState) => {
+                        if (!genState.isNarrating) {
+                            unsub();
+                            getSpeechToTextModelEngine().setBargeInMode(false);
+                        }
+                    });
+                } else {
+                    getSpeechToTextModelEngine().setBargeInMode(false);
+                }
             }
         }
     }
