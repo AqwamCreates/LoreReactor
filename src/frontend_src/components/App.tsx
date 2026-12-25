@@ -674,7 +674,7 @@ function App() {
     }, [allLanguageModels, mp.isMultiplayerClient, languageModels]);
 
     const modelStatusMessage = mp.isMultiplayerClient ? ''
-        : (!languageModels.selectedLanguageModelId ? 'No model selected- open Language Models to load one.'
+        : (!languageModels.selectedLanguageModelId ? 'No model selected.'
             : isModelLoading ? 'Model is warming up... please wait.' : '');
 
     // ─── Feature Hooks ───────────────────────────────────────────────

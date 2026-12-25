@@ -871,7 +871,7 @@ export class CharacterActor {
 
             } else {
                 if (!selectedLanguageModel) {
-                    return { error: { message: 'No model selected', type: 'no_model' } };
+                    return { error: { message: 'No language model selected', type: 'no_model' } };
                 }
 
                 const port = selectedLanguageModel.id ? runningLanguageModels[selectedLanguageModel.id]?.port : undefined;

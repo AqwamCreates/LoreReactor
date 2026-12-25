@@ -408,7 +408,7 @@ export function AIRecommendationModal() {
             return;
         }
         if (!activeModel) {
-            setError('No model selected. Please choose a language model for generation.');
+            setError('No language model selected. Please choose a language model for generation.');
             return;
         }
 
