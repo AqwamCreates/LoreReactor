@@ -114,7 +114,7 @@ import { collectActiveDialoguePromptContent, buildDialogueSearchSpace } from './
 import { STOP_STEMS, getStemmedContentWords } from './stemmerHelper';
 import {
   getCharacterImageUrl,
-  getCharacterImageUrlWithFallBack,
+  getCharacterImageUrlWithFallback,
   getContextImageUrl,
   getLocationImageUrl,
   getTransportImageUrl,
@@ -5243,7 +5243,7 @@ async function resolveCharacterPortraitBase64(
   }
 
   if (signal?.aborted) return null;
-  const fallbackPath = await getCharacterImageUrlWithFallBack(appearanceChar.id, charExpression);
+  const fallbackPath = await getCharacterImageUrlWithFallback(appearanceChar.id, charExpression);
   if (!fallbackPath || signal?.aborted) return null;
   if (fallbackPath.startsWith('data:')) {
     return normalizeImageDataString(fallbackPath) || null;
