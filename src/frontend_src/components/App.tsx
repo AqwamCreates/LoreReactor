@@ -664,7 +664,7 @@ function App() {
             && languageModels.runningLanguageModels[languageModels.selectedLanguageModelId]?.isIdle;
     }, [allLanguageModels, activeLanguageModelStrategy, mp.isMultiplayerClient, languageModels]);
 
-    const isModelLoading = useMemo(() => {
+    const isLanguageModelLoading = useMemo(() => {
         if (mp.isMultiplayerClient || !languageModels.selectedLanguageModelId) return false;
         if (languageModels.selectedLanguageModelId.startsWith('borrowed-')) return false;
         const sel = allLanguageModels.find((m: LanguageModel) => m.id === languageModels.selectedLanguageModelId);
@@ -675,7 +675,7 @@ function App() {
 
     const modelStatusMessage = mp.isMultiplayerClient ? ''
         : (!languageModels.selectedLanguageModelId ? 'No language model selected.'
-            : isModelLoading ? 'Model is warming up... please wait.' : '');
+            : isLanguageModelLoading ? 'Model is warming up... please wait.' : '');
 
     // ─── Feature Hooks ───────────────────────────────────────────────
     const actionMenu = useActionMenu({
@@ -2483,7 +2483,7 @@ function App() {
                             pendingFiles={pendingFiles} setPendingFiles={setPendingFiles}
                             isRecording={isRecording} isListening={isListening} isMicLoading={isMicLoading} isTranscribing={isTranscribing}
                             isLoading={isLoading} isModelReady={isModelReady}
-                            isModelLoading={isModelLoading} modelStatusMessage={modelStatusMessage}
+                            isLanguageModelLoading={isLanguageModelLoading} modelStatusMessage={modelStatusMessage}
                             hasSelectedSpeechToTextModel={Boolean(speechToTextModels.selectedSpeechToTextModelId || selectedSpeechToTextModelStrategyId)}
                             hasSelectedTextToSpeechModel={Boolean(textToSpeechModels.selectedTextToSpeechModelId || selectedTextToSpeechModelStrategyId)}
                             hasEnabledNarrationTextType={Boolean(interactionData?.profile?.narrateTexts && Object.values(interactionData.profile.narrateTexts).some(Boolean))}

@@ -20,7 +20,7 @@ interface ChatInputProps {
     isTranscribing?: boolean;
     isLoading: boolean;
     isModelReady: boolean | undefined;
-    isModelLoading: boolean;
+    isLanguageModelLoading: boolean;
     modelStatusMessage: string;
     hasSelectedSpeechToTextModel?: boolean;
     hasSelectedTextToSpeechModel?: boolean;
@@ -46,7 +46,7 @@ export function ChatInput({
     viewMode,
     inputText, setInputText, pendingFiles, setPendingFiles,
     isRecording, isListening = false, isMicLoading = false, isTranscribing = false,
-    isLoading, isModelReady, isModelLoading, modelStatusMessage,
+    isLoading, isModelReady, isLanguageModelLoading, modelStatusMessage,
     hasSelectedSpeechToTextModel = true,
     hasSelectedTextToSpeechModel = true,
     hasEnabledNarrationTextType = true,
@@ -147,7 +147,7 @@ export function ChatInput({
                     {showLmBanner && (
                         <div className={`model-status-banner ${!selectedLanguageModelId ? 'model-status-warning' : 'model-status-loading'}`}>
                             {!selectedLanguageModelId && <span className="model-status-icon">🤖</span>}
-                            {isModelLoading && <span className="model-status-spinner" />}
+                            {isLanguageModelLoading && <span className="model-status-spinner" />}
                             <span className="model-status-text">{modelStatusMessage}</span>
                             {!selectedLanguageModelId && (
                                 <button type="button" className="model-status-action-button" onClick={onOpenLanguageModels}>Open Language Models</button>
@@ -230,7 +230,7 @@ export function ChatInput({
                         onChange={e => setInputText(e.target.value)}
                         onKeyDown={handleKeyDown}
                         {...slash.inputAriaProps}
-                        placeholder={isModelReady ? `Chat as ${localProtagonist?.name || 'User'}. Type / for commands.` : isModelLoading ? 'Warming up... please wait' : 'Load a model to start chatting...'}
+                        placeholder={isModelReady ? `Chat as ${localProtagonist?.name || 'User'}. Type / for commands.` : isLanguageModelLoading ? 'Warming up... please wait' : 'Load a model to start chatting...'}
                         className="chat-input"
                     />
                 )}
