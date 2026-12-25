@@ -675,7 +675,7 @@ function App() {
 
     const modelStatusMessage = mp.isMultiplayerClient ? ''
         : (!languageModels.selectedLanguageModelId ? 'No language model selected.'
-            : isLanguageModelLoading ? 'Model is warming up... please wait.' : '');
+            : isLanguageModelLoading ? 'Language model is warming up.' : '');
 
     // ─── Feature Hooks ───────────────────────────────────────────────
     const actionMenu = useActionMenu({
