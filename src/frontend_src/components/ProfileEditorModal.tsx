@@ -205,6 +205,7 @@ export function ProfileEditorModal() {
     const [description, setDescription] = useState(selectedItem?.description || '');
     const [autonomousMode, setAutonomousMode] = useState(selectedItem?.autonomousMode ?? false);
     const [autonomousInteractionIntervalMs, setAutonomousInteractionIntervalMs] = useState<number>(selectedItem?.autonomousInteractionIntervalMs ?? 100);
+    const [proactiveMode, setProactiveMode] = useState<boolean>(selectedItem?.proactiveMode ?? false);
     const [realTimeMode, setRealTimeMode] = useState<boolean>(selectedItem?.realTimeMode ?? false);
     const [realTimeInteractionIntervalMs, setRealTimeInteractionIntervalMs] = useState<number>(selectedItem?.realTimeInteractionIntervalMs ?? 100);
     const [enableVisualPerception, setEnableVisualPerception] = useState<boolean>(selectedItem?.enableVisualPerception ?? false);
@@ -217,14 +218,12 @@ export function ProfileEditorModal() {
     const [voiceActivityProbabilityThreshold, setVoiceActivityProbabilityThreshold] = useState<number>(selectedItem?.voiceActivityProbabilityThreshold ?? 0.6);
     const [forceNameReveal, setForceNameReveal] = useState(selectedItem?.forceNameReveal ?? false);
     const [enableAmbientNarration, setEnableAmbientNarration] = useState(selectedItem?.enableAmbientNarration ?? false);
-
     const [nonProtagonistToolUsageDisplayMode, setNonProtagonistToolUsageDisplayMode] = useState<toolUsageDisplayMode>(selectedItem?.nonProtagonistToolUsageDisplayMode ?? 'icon');
     const [nonProtagonistToolUsageDisplayPlacementMode, setNonProtagonistToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(selectedItem?.nonProtagonistToolUsageDisplayPlacementMode ?? 'before sentence');
     const [nonSelfProtagonistToolUsageDisplayMode, setNonSelfProtagonistToolUsageDisplayMode] = useState<toolUsageDisplayMode>(selectedItem?.nonSelfProtagonistToolUsageDisplayMode ?? 'icon');
     const [nonSelfProtagonistToolUsageDisplayPlacementMode, setNonSelfProtagonistToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(selectedItem?.nonSelfProtagonistToolUsageDisplayPlacementMode ?? 'before sentence');
     const [selfProtagonistToolUsageDisplayMode, setSelfProtagonistToolUsageDisplayMode] = useState<toolUsageDisplayMode>(selectedItem?.selfProtagonistToolUsageDisplayMode ?? 'detailed');
     const [selfProtagonistToolUsageDisplayPlacementMode, setSelfProtagonistToolUsageDisplayPlacementMode] = useState<toolUsageDisplayPlacementMode>(selectedItem?.selfProtagonistToolUsageDisplayPlacementMode ?? 'before sentence');
-
     const [enableCharacterExpression, setEnableCharacterExpression] = useState(selectedItem?.enableCharacterExpression ?? false);
     const [textGenerationBehaviourOnNarration, setTextGenerationBehaviourOnNarration] = useState<textGenerationBehaviourOnNarration>(selectedItem?.textGenerationBehaviourOnNarration ?? 'wait');
     const [randomizeTextCharacterInjection, setRandomizeTextCharacterInjection] = useState<boolean>(selectedItem?.randomizeTextCharacterInjection ?? false);
@@ -252,11 +251,13 @@ export function ProfileEditorModal() {
     const [doNotInjectDefaultStopTokens, setDoNotInjectDefaultStopTokens] = useState(selectedItem?.doNotInjectDefaultStopTokens ?? false);
     const [enableSpeculativeMarkov, setEnableSpeculativeMarkov] = useState(selectedItem?.enableSpeculativeMarkov ?? false);
     const [volume, setVolume] = useState<number>(selectedItem?.volume ?? -1);
+
     const [visualPerceptionDeviceType, setFaceDetectionDeviceType] = useState<deviceType>(selectedItem?.visualPerceptionDeviceType ?? 'auto');
     const [audioPerceptionDeviceType, setAudioPerceptionDeviceType] = useState<deviceType>(selectedItem?.audioPerceptionDeviceType ?? 'auto');
     const [sentimentalAnalysisDeviceType, setSentimentalAnalysisDeviceType] = useState<deviceType>(selectedItem?.sentimentalAnalysisDeviceType ?? 'auto');
     const [voiceActivityDetectionDeviceType, setVoiceActivityDetectionDeviceType] = useState<deviceType>(selectedItem?.voiceActivityDetectionDeviceType ?? 'auto');
     const [embeddingDeviceType, setEmbeddingDeviceType] = useState<deviceType>(selectedItem?.embeddingDeviceType ?? 'auto');
+
     const [tools, setTools] = useState<Record<tool, tristateInteger>>(mergeToolsWithDefaults(selectedItem?.tools));
     const [toolSearchQuery, setToolSearchQuery] = useState('');
     const [narrateTexts, setNarrateTexts] = useState<Partial<Record<textType, boolean>>>(selectedItem?.narrateTexts ? { ...selectedItem.narrateTexts } : { ...defaultNarrateTexts });
@@ -277,6 +278,7 @@ export function ProfileEditorModal() {
 
     const [scenePositivePrompt, setScenePositivePrompt] = useState<string>(selectedItem?.scenePositivePrompt ?? '');
     const [sceneNegativePrompt, setSceneNegativePrompt] = useState<string>(selectedItem?.sceneNegativePrompt ?? '');
+
     const [sceneImageWidth, setSceneImageWidth] = useState<number>(initialSceneImageWidth);
     const [sceneImageHeight, setSceneImageHeight] = useState<number>(initialSceneImageHeight);
     const [sceneImageAspectRatio, setSceneImageAspectRatio] = useState<string>(() => matchExactAspectRatio(initialSceneImageWidth, initialSceneImageHeight));
@@ -293,17 +295,21 @@ export function ProfileEditorModal() {
 
     const [autoResumeSignals, setAutoResumeSignals] = useState<AutoResumeSignal[]>(selectedItem?.autoResumeSignals ?? []);
     const [expandedSignalIndex, setExpandedSignalIndex] = useState<number | null>(null);
+
     const [characterLanguageModelTokenSamplerId, setCharacterLanguageModelTokenSamplerId] = useState<string>(selectedItem?.characterLanguageModelTokenSampler?.id ?? '');
     const [characterTextToSpeechModelTokenSamplerId, setCharacterTextToSpeechModelTokenSamplerId] = useState<string>(selectedItem?.characterTextToSpeechModelTokenSampler?.id ?? '');
     const [webpageSummarizationTokenSamplerId, setWebSummarizationTokenSamplerId] = useState<string>(selectedItem?.webpageSummarizationTokenSampler?.id ?? '');
     const [interactionDataSummarizationTokenSamplerId, setInteractionDataSummarizationTokenSamplerId] = useState<string>(selectedItem?.interactionDataSummarizationTokenSampler?.id ?? '');
+
     const [characterStopPatternId, setCharacterStopPatternId] = useState<string>(selectedItem?.characterStopPattern?.id ?? '');
     const [webpageSummarizationStopPatternId, setWebSummarizationStopPatternId] = useState<string>(selectedItem?.webpageSummarizationStopPattern?.id ?? '');
     const [interactionDataSummarizationStopPatternId, setInteractionDataSummarizationStopPatternId] = useState<string>(selectedItem?.interactionDataSummarizationStopPattern?.id ?? '');
+
     const [dialogueRetrievalConfigurationId, setDialogueRetrievalConfigurationId] = useState<string>(selectedItem?.characterDialogueRetrievalConfiguration?.id ?? '');
     const [starterPromptRetrievalConfigurationId, setStarterPromptRetrievalConfigurationId] = useState<string>(selectedItem?.characterStarterPromptRetrievalConfiguration?.id ?? '');
     const [knowledgeRetrievalConfigurationId, setKnowledgeRetrievalConfigurationId] = useState<string>(selectedItem?.characterKnowledgeRetrievalConfiguration?.id ?? '');
     const [memoryRetrievalConfigurationId, setMemoryRetrievalConfigurationId] = useState<string>(selectedItem?.characterMemoryRetrievalConfiguration?.id ?? '');
+
     const [errors, setErrors] = useState<{ name?: string }>({});
 
     const [participantScopeModes, setParticipantScopeModes] = useState<Record<cacheConfigurationType, participantScopeMode>>(
@@ -483,12 +489,11 @@ export function ProfileEditorModal() {
 
     const handleToolChange = (toolName: tool, value: tristateInteger) => setTools(prev => ({ ...prev, [toolName]: value }));
     const handleNarrateToggle = (type: textType, checked: boolean) => setNarrateTexts(prev => ({ ...prev, [type]: checked }));
-
     const handleSelectAllTools = useCallback(() => setTools(prev => { const next = { ...prev }; for (const key of Object.keys(next) as tool[]) next[key] = 1; return next; }), []);
     const handleDeselectAllTools = useCallback(() => setTools(prev => { const next = { ...prev }; for (const key of Object.keys(next) as tool[]) next[key] = -1; return next; }), []);
     const handleResetToolsToDefaults = useCallback(() => setTools({ ...defaultProfileTools }), []);
-
     const handleAddAutoResumeSignal = useCallback(() => setAutoResumeSignals(prev => [...prev, { stopPattern: '', minimumLength: '0', maximumNumberOfAutoResumes: 10 }]), []);
+
     const handleUpdateAutoResumeSignal = useCallback((index: number, field: keyof AutoResumeSignal, value: string) => {
         setAutoResumeSignals(prev => {
             const next = [...prev];
@@ -501,6 +506,7 @@ export function ProfileEditorModal() {
             return next;
         });
     }, []);
+
     const handleRemoveAutoResumeSignal = useCallback((index: number) => {
         setAutoResumeSignals(prev => prev.filter((_, i) => i !== index));
         if (expandedSignalIndex === index) setExpandedSignalIndex(null);
@@ -518,7 +524,6 @@ export function ProfileEditorModal() {
         const getTokenSampler = (sId: string) => allTokenSamplers.find(s => s.id === sId);
         const getStopPattern = (spId: string) => allStopPatterns.find(sp => sp.id === spId);
         const getRetrievalConfiguration = (rcId: string) => allRetrievalConfigurations.find(rc => rc.id === rcId);
-
         const resolvedSummarizers = summarizerIds
             .map(sId => summarizerById.get(sId))
             .filter((s): s is Summarizer => s !== undefined);
@@ -529,6 +534,7 @@ export function ProfileEditorModal() {
             description: description || undefined,
             autonomousMode,
             autonomousInteractionIntervalMs,
+            proactiveMode,
             realTimeMode,
             realTimeInteractionIntervalMs,
             enableVisualPerception,
@@ -618,7 +624,6 @@ export function ProfileEditorModal() {
 
     const handleSubmit = async () => { if (!validate()) return; await onSave(buildProfile(selectedItem?.id || uuidv4(), name)); onClose(); };
     const handleClone = async () => { if (!validate()) return; await onSave(buildProfile(uuidv4(), `${name} (Clone)`)); onClose(); };
-
     const addBlock = (blockEntry: promptBlockType | string) => { if (!inputStrategy.includes(blockEntry)) setInputStrategy(prev => [...prev, blockEntry]); };
 
     const toggleSummarizer = useCallback((summarizerId: string) => {
@@ -722,7 +727,6 @@ export function ProfileEditorModal() {
         { id: 'cache', label: 'Cache', icon: '⚡' },
         { id: 'models', label: 'Models', icon: '🤖' }
     ];
-
     const cacheCategories: cacheConfigurationType[] = ['Character Name', 'System Prompt', 'Think Prompt'];
 
     // --- Array Configs to eliminate repetitive JSX ---
@@ -788,6 +792,7 @@ export function ProfileEditorModal() {
                         {!isReadOnly && <button type="button" className="editor-button editor-button-save" onClick={handleSubmit}>Save</button>}
                     </div>
                 </div>
+
                 <div className="entity-tab-bar" style={{ padding: '0 20px', marginBottom: 0, borderBottom: '1px solid var(--border)', background: 'var(--social-bg)' }}>
                     {profileTabs.map(tab => (
                         <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`entity-tab-button ${activeTab === tab.id ? 'entity-tab-button-active' : ''}`}>
@@ -795,6 +800,7 @@ export function ProfileEditorModal() {
                         </button>
                     ))}
                 </div>
+
                 <div className="modal-body editor-modal-body">
                     <fieldset disabled={isReadOnly} style={{ margin: 0, border: 'none', background: 'transparent', padding: 0, minWidth: 0 }}>
                         {activeTab === 'general' && (
@@ -808,6 +814,7 @@ export function ProfileEditorModal() {
                                     <label className="editor-label">Description</label>
                                     <textarea value={description} readOnly={isReadOnly} onChange={(e) => setDescription(e.target.value)} className="editor-textarea" placeholder="Describe when to use this profile" rows={2} />
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Agentic Roleplay</span>
                                     <ProfileCheckbox checked={autonomousMode} onChange={setAutonomousMode} label="Autonomous Mode" hint="When enabled, characters act independently in the background using weighted sampling based on initiative, stamina ratios, and skip probability." />
@@ -818,6 +825,17 @@ export function ProfileEditorModal() {
                                         </div>
                                     )}
                                 </div>
+
+                                <div className="editor-section">
+                                    <span className="editor-section-title">Proactive Follow-Up</span>
+                                    <ProfileCheckbox
+                                        checked={proactiveMode}
+                                        onChange={setProactiveMode}
+                                        label="Proactive Mode"
+                                        hint="When enabled, characters schedule context-aware follow-up check-ups after delivering text, voice, or scene responses, or after an interrupted voice turn."
+                                    />
+                                </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Real-Time Multimodal Perception</span>
                                     <ProfileCheckbox checked={realTimeMode} onChange={setRealTimeMode} label="Real-Time Mode" hint="Enable real-time sensory monitoring so characters can react to enabled visual, screen, and audio perception channels." />
@@ -828,6 +846,7 @@ export function ProfileEditorModal() {
                                         </div>
                                     )}
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Perception</span>
                                     <ProfileCheckbox
@@ -851,6 +870,7 @@ export function ProfileEditorModal() {
                                         spaced
                                     />
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Voice Activity Detection & Auto-Send</span>
                                     <ProfileCheckbox checked={enableAutoSpeechDetection} onChange={setEnableAutoSpeechDetection} label="Auto-Send Voice Input (Hands-Free VAD)" hint="Automatically detect when you start and stop speaking, transcribe your voice, and send the message without pressing stop or send." />
@@ -875,6 +895,7 @@ export function ProfileEditorModal() {
                                         </>
                                     )}
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Volume</span>
                                     <div style={{ marginBottom: '12px' }}>
@@ -883,6 +904,7 @@ export function ProfileEditorModal() {
                                         <div style={FIELD_HINT_STYLE}>-1 = use each track's own volume. ≥0 = override all tracks uniformly.</div>
                                     </div>
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Display</span>
                                     <ProfileCheckbox checked={forceNameReveal} onChange={setForceNameReveal} label="Force Name Reveal" hint='Always show character names instead of "Character X".' />
@@ -919,6 +941,7 @@ export function ProfileEditorModal() {
                                     })}
                                     <ProfileCheckbox checked={enableCharacterExpression} onChange={setEnableCharacterExpression} label="Enable Character Expression" hint="Use sentiment analysis to swap character images based on emotional tone. Disable to always use the neutral character images." />
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Voice Narration</span>
                                     <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Enable narration for specific text types and optionally assign a specific character to read them.</div>
@@ -949,6 +972,7 @@ export function ProfileEditorModal() {
                                 </div>
                             </>
                         )}
+
                         {activeTab === 'injection' && (
                             <>
                                 <div className="editor-section">
@@ -963,6 +987,7 @@ export function ProfileEditorModal() {
                                         </>
                                     )}
                                 </div>
+
                                 <div className="editor-section">
                                     <PriorityList
                                         title="Image Injection Order"
@@ -975,10 +1000,12 @@ export function ProfileEditorModal() {
                                         disabled={isReadOnly}
                                     />
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Context Injection</span>
                                     {renderOverrideSlider('Use Front Camera Image Override', useFrontCameraImage, -1, 1, 1, 0, (val) => setUseFrontCameraImage(Math.round(val) as tristateInteger), 'Replace protagonist stored image with live front camera snapshot. Camera activates on first use and auto-closes after 10 minutes idle.', useFrontCameraImage === -1 ? '(Force Off)' : useFrontCameraImage === 1 ? '(Force On)' : '(Per-Character default)')}
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Prompt Decay</span>
                                     <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Prompts are automatically removed from context after the character has sent this many messages. Set to 0 to disable immediately, or leave high to keep them active longer.</div>
@@ -990,6 +1017,7 @@ export function ProfileEditorModal() {
                                 </div>
                             </>
                         )}
+
                         {activeTab === 'behaviour' && (
                             <div className="editor-section">
                                 <span className="editor-section-title">Turn Sequencing</span>
@@ -998,6 +1026,7 @@ export function ProfileEditorModal() {
                                 {behaviourOverrides.map((cfg) => renderOverrideSlider(cfg.label, cfg.value, cfg.min, cfg.max, cfg.step, cfg.decimals, cfg.onChange, cfg.desc, cfg.valueLabel))}
                             </div>
                         )}
+
                         {activeTab === 'tools' && (
                             <div className="editor-section">
                                 <span className="editor-section-title">Tools</span>
@@ -1025,6 +1054,7 @@ export function ProfileEditorModal() {
                                 ))}
                             </div>
                         )}
+
                         {activeTab === 'pipeline' && (
                             <>
                                 <div className="editor-section">
@@ -1037,6 +1067,7 @@ export function ProfileEditorModal() {
                                         labels={promptBlockLabels}
                                         disabled={isReadOnly}
                                     />
+
                                     {!isReadOnly && (
                                         <div style={{ marginTop: '10px' }}>
                                             <EntitySelect
@@ -1055,6 +1086,7 @@ export function ProfileEditorModal() {
                                         </div>
                                     )}
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Prompt Format Mode (Envelope)</span>
                                     <div style={{ fontSize: '0.6rem', opacity: 0.5, marginBottom: '12px' }}>Controls how the assembled prompt blocks are structurally wrapped before being sent to the language model API.</div>
@@ -1067,6 +1099,7 @@ export function ProfileEditorModal() {
                                     />
                                     <div style={FIELD_HINT_STYLE}>{selectedPromptFormatMode.description}</div>
                                 </div>
+
                                 <div className="editor-section">
                                     <EntitySelectList
                                         label="Summarization Pipeline"
@@ -1081,6 +1114,7 @@ export function ProfileEditorModal() {
                                 </div>
                             </>
                         )}
+
                         {activeTab === 'scene' && (
                             <>
                                 <div className="editor-section">
@@ -1110,6 +1144,7 @@ export function ProfileEditorModal() {
                                         <div style={FIELD_HINT_STYLE}>Unwanted artifacts, styles, or defects to filter out during image and video scene generation. Leave empty to use system default.</div>
                                     </div>
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">🎨 Image Scene Settings</span>
                                     <div className="editor-row" style={{ marginBottom: '12px' }}>
@@ -1137,6 +1172,7 @@ export function ProfileEditorModal() {
                                     <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
                                         Active Image Size: {sceneImageWidth} × {sceneImageHeight}px ({sceneImageMegapixels} MP) • Closest Tier: {closestImageTier} ({closestImageAspectRatio})
                                     </div>
+
                                     <div style={{ marginBottom: '12px' }}>
                                         <div style={SLIDER_HEADER_STYLE}>
                                             <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Image Width</label>
@@ -1182,6 +1218,7 @@ export function ProfileEditorModal() {
                                         <div style={FIELD_HINT_STYLE}>Custom instructions used when the scene engine routes to static Image generation. Leave empty to use built-in default.</div>
                                     </div>
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">🎬 Video Scene Settings</span>
                                     <div className="editor-row" style={{ marginBottom: '12px' }}>
@@ -1209,6 +1246,7 @@ export function ProfileEditorModal() {
                                     <div style={{ ...FIELD_HINT_STYLE, marginBottom: '12px', opacity: 0.75 }}>
                                         Active Video Size: {sceneVideoWidth} × {sceneVideoHeight}px ({sceneVideoMegapixels} MP) • Closest Tier: {closestVideoTier} ({closestVideoAspectRatio})
                                     </div>
+
                                     <div style={{ marginBottom: '12px' }}>
                                         <div style={SLIDER_HEADER_STYLE}>
                                             <label className="editor-label editor-label-small" style={SLIDER_LABEL_STYLE}>Scene Video Width</label>
@@ -1288,6 +1326,7 @@ export function ProfileEditorModal() {
                                 </div>
                             </>
                         )}
+
                         {activeTab === 'cache' && (
                             <>
                                 <div className="editor-section">
@@ -1338,6 +1377,7 @@ export function ProfileEditorModal() {
                                 </div>
                             </>
                         )}
+
                         {activeTab === 'models' && (
                             <>
                                 <div className="editor-section">
@@ -1345,6 +1385,7 @@ export function ProfileEditorModal() {
                                     <ProfileCheckbox checked={enableSpeculativeMarkov} onChange={setEnableSpeculativeMarkov} label="Enable Speculative Markov" hint="Uses a local Markov chain trained on each character's own message history to predict and append highly confident tokens during streaming." />
                                     <ProfileCheckbox checked={doNotInjectDefaultStopTokens} onChange={setDoNotInjectDefaultStopTokens} label="Do Not Inject Default Stop Tokens" hint="Prevent default stop tokens from being injected into the request. Only custom stop patterns will be used." spaced />
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Hardware Acceleration</span>
                                     <div style={{ ...CHECKBOX_HINT_STYLE, marginLeft: 0, marginBottom: '12px' }}>Control which hardware backend is used for local browser-side AI models.</div>
@@ -1352,6 +1393,7 @@ export function ProfileEditorModal() {
                                         {hardwareConfigs.map(cfg => <DeviceTypeSelect key={cfg.id} {...cfg} disabled={isReadOnly} />)}
                                     </div>
                                 </div>
+
                                 <div className="editor-section">
                                     <div className="tokenSampler-section-header">
                                         <span className="editor-section-title" style={{ marginBottom: 0 }}>Auto-Resume Signals</span>
@@ -1388,18 +1430,21 @@ export function ProfileEditorModal() {
                                         {autoResumeSignals.length === 0 && (<div style={{ fontSize: '0.75rem', opacity: 0.5, fontStyle: 'italic', textAlign: 'center', padding: '12px 0' }}>No auto-resume signals configured.</div>)}
                                     </div>
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">TokenSamplers</span>
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
                                         {tokenSamplerConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allTokenSamplers} noneLabel="(System Default)" noneDescription={cfg.desc} disabled={isReadOnly} />)}
                                     </div>
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Stop Patterns</span>
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>
                                         {stopPatternConfigs.map((cfg, i) => <EntityDropdown key={i} label={cfg.label} value={cfg.value} onChange={cfg.onChange} items={allStopPatterns} noneLabel="(None)" disabled={isReadOnly} />)}
                                     </div>
                                 </div>
+
                                 <div className="editor-section">
                                     <span className="editor-section-title">Retrieval Configurations</span>
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '12px' }}>

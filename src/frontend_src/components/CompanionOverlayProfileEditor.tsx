@@ -91,6 +91,7 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
     const [description, setDescription] = useState(ep?.description || '');
     const [autonomousMode, setAutonomousMode] = useState(ep?.autonomousMode ?? false);
     const [autonomousInteractionIntervalMs, setAutonomousInteractionIntervalMs] = useState<number>(ep?.autonomousInteractionIntervalMs ?? 1000);
+    const [proactiveMode, setProactiveMode] = useState<boolean>(ep?.proactiveMode ?? false);
 
     const [realTimeMode, setRealTimeMode] = useState<boolean>(ep?.realTimeMode ?? false);
     const [realTimeInteractionIntervalMs, setRealTimeInteractionIntervalMs] = useState<number>(ep?.realTimeInteractionIntervalMs ?? 100);
@@ -164,6 +165,7 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
             description: description || undefined,
             autonomousMode,
             autonomousInteractionIntervalMs,
+            proactiveMode,
             realTimeMode,
             realTimeInteractionIntervalMs,
             enableVisualPerception,
@@ -225,6 +227,16 @@ export function CompanionOverlayProfileEditor({ profile, onClose, onSave, allCha
                                 <SliderInput label="" value={autonomousInteractionIntervalMs} minimumValue={100} maximumValue={600000} stepValue={100} decimals={0} onChange={(val) => setAutonomousInteractionIntervalMs(Math.round(val))} description="How often the engine evaluates characters for autonomous actions." />
                             </div>
                         )}
+                    </div>
+
+                    <div className="editor-section">
+                        <span className="editor-section-title">Proactive Follow-Up</span>
+                        <ProfileCheckbox
+                            checked={proactiveMode}
+                            onChange={setProactiveMode}
+                            label="Proactive Mode"
+                            hint="Schedule context-aware follow-up check-ups after delivering text, voice, or scene responses, or after an interrupted voice turn."
+                        />
                     </div>
 
                     <div className="editor-section">
