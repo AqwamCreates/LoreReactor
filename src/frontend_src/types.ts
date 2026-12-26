@@ -1602,6 +1602,7 @@ export type textGenerationBehaviourOnNarration = 'wait' | 'continue' | 'interrup
 export interface Profile extends ObjectData {
   autonomousMode: boolean;
   autonomousInteractionIntervalMs: number;
+  proactiveMode: boolean;
   realTimeMode: boolean; // Default is false.
   realTimeInteractionIntervalMs: number; // Default is 1000.
   enableVisualPerception: boolean;
@@ -1689,6 +1690,7 @@ export interface Profile extends ObjectData {
 export interface RawProfile extends RawData {
   autonomousMode: boolean;
   autonomousInteractionIntervalMs: number;
+  proactiveMode: boolean;
   realTimeMode: boolean; // Default is false.
   realTimeInteractionIntervalMs: number; // Default is 1000.
   enableVisualPerception: boolean;

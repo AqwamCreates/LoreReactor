@@ -2499,6 +2499,7 @@ function buildThinkInstructionsText(
     "Senses & Subtext: observations, unspoken / hidden cues, bodily sensations, self/other involvement and physical touch.",
     "Trajectory & Explicitness: escalate, maintain, or de-escalate; calibrate detail, impact, and spoken / narrative explicitness to match or heighten others' desires and register; name explicit anatomy and objects directly instead of pronouns.",
     "Craft & Format: show through concrete sensory action over telling; keep action, narration, and dialogue formatting distinct.",
+    "Neccessity: evaluate if describing things through spoek language are necessary",
     "Anti-Loop Pivot: spot any repeated topic, syntax, or body / prose phrasing in history; state a fresh angle, beat, or phrasing instead of listing old words.",
     hasEnabledTools
       ? "Tools & Self-Check: whether to call tools; if this draft itself loops or stalls, close {{draftEnd}} and write one sharper {{draftStart}}...{{draftEnd}} after it."

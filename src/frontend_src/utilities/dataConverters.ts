@@ -16,6 +16,7 @@ import type {
     textGenerationBehaviourOnNarration, promptFormatMode,
     participantScopeMode, participantInsertionMode,
 } from '../types';
+
 import { v4 as uuidv4 } from 'uuid';
 import { UUID_REGEX } from './dataTypes';
 import type { GeneratedOutput } from './dataTypes';
@@ -188,6 +189,7 @@ function parseVoices(raw: unknown): Voice[] | undefined {
 }
 
 const VALID_TOOL_USAGE_DISPLAY_MODES: toolUsageDisplayMode[] = ['none', 'icon', 'simple', 'detailed', 'full', 'raw'];
+
 function parseToolUsageDisplayMode(raw: unknown, fallback: toolUsageDisplayMode): toolUsageDisplayMode {
     if (typeof raw === 'string' && VALID_TOOL_USAGE_DISPLAY_MODES.includes(raw as toolUsageDisplayMode)) {
         return raw as toolUsageDisplayMode;
@@ -216,6 +218,7 @@ function parseToolUsageDisplayPlacementMode(
 }
 
 const VALID_PROMPT_FORMAT_MODES: promptFormatMode[] = ['none', 'instruction', 'chat', 'chat-instruction'];
+
 function parsePromptFormatMode(raw: unknown): promptFormatMode {
     if (typeof raw === 'string' && VALID_PROMPT_FORMAT_MODES.includes(raw as promptFormatMode)) {
         return raw as promptFormatMode;
@@ -244,9 +247,11 @@ function parseEntityType(raw: unknown): entityType {
         if (matched) return matched;
     }
     return 'character';
+
 }
 
 const VALID_DEVICE_TYPES: deviceType[] = ['auto', 'cpu', 'gpu'];
+
 function parseDeviceType(raw: unknown): deviceType {
     if (typeof raw === 'string' && VALID_DEVICE_TYPES.includes(raw as deviceType)) {
         return raw as deviceType;
@@ -739,9 +744,11 @@ function fillCharacterDefaults(c: Record<string, unknown>, tokenSamplers: TokenS
     const rawDialoguePrompts = Array.isArray(c.dialoguePrompts) ? c.dialoguePrompts as Record<string, unknown>[] : [];
     const rawKnowledgePrompts = Array.isArray(c.knowledgePrompts) ? c.knowledgePrompts as Record<string, unknown>[] : [];
     const rawStopPatterns = Array.isArray(c.stopPatterns) ? c.stopPatterns as Record<string, unknown>[] : [];
+
     const parsedLanguageModelTokenSampler = (c.languageModelTokenSampler && typeof c.languageModelTokenSampler === 'object')
         ? fillTokenSamplerDefaults(c.languageModelTokenSampler as Record<string, unknown>)
         : (tokenSamplers.length > 0 ? tokenSamplers[0] : undefined);
+
     const parsedTextToSpeechModelTokenSampler = (c.textToSpeechModelTokenSampler && typeof c.textToSpeechModelTokenSampler === 'object')
         ? fillTokenSamplerDefaults(c.textToSpeechModelTokenSampler as Record<string, unknown>)
         : (tokenSamplers.length > 0 ? tokenSamplers[0] : undefined);
@@ -1062,12 +1069,14 @@ function parseNarrateTextCharacterIds(raw: unknown): Partial<Record<textType, st
 function fillProfileDefaults(p: Record<string, unknown>): Profile {
     const now = Date.now();
     const rawNarrateTexts = (p.narrateTexts && typeof p.narrateTexts === 'object') ? p.narrateTexts as Record<string, unknown> : {};
+
     return {
         id: ensureId(p),
         name: (p.name as string) || 'Unnamed',
         description: (p.description as string) || undefined,
         autonomousMode: (p.autonomousMode as boolean) ?? false,
         autonomousInteractionIntervalMs: (p.autonomousInteractionIntervalMs as number) ?? 10000,
+        proactiveMode: typeof p.proactiveMode === 'boolean' ? p.proactiveMode : false,
         realTimeMode: typeof p.realTimeMode === 'boolean' ? p.realTimeMode : false,
         realTimeInteractionIntervalMs: typeof p.realTimeInteractionIntervalMs === 'number' && Number.isFinite(p.realTimeInteractionIntervalMs) ? Math.max(50, p.realTimeInteractionIntervalMs) : 1000,
         enableVisualPerception: typeof p.enableVisualPerception === 'boolean' ? p.enableVisualPerception : false,
@@ -1187,11 +1196,9 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
     try {
         const parsed: any = parseJsonLenient(text);
         if (!parsed || typeof parsed !== 'object') return null;
-
         // Models invent IDs ("b2g3h4i5-..."). ensureId() keeps them, but filterValidUuids() then silently drops
         // every reference to them, so swap them for real UUIDs (and rewrite the references) before anything else.
         repairInvalidIds(parsed as Record<string, unknown>);
-
         const result: GeneratedOutput = {};
 
         if (Array.isArray(parsed.characters)) {
@@ -1270,6 +1277,7 @@ export function tryParseGeneratedOutput(text: string, tokenSamplers: TokenSample
         if (Array.isArray(parsed.entityFolders)) {
             result.entityFolders = parsed.entityFolders.map((f: Record<string, unknown>) => fillEntityFolderDefaults(f));
         }
+
         if (parsed.world && typeof parsed.world === 'object') {
             const w = parsed.world as Record<string, unknown>;
             result.world = {
@@ -1477,11 +1485,13 @@ export function fillAuthoredEntityDefaults(root: Record<string, unknown>): void 
  * through the fillers instead.
  */
 type SlimFiller = (raw: Record<string, unknown>) => unknown;
+
 interface SlimNode {
     id: string;
     fill: SlimFiller;
     children?: Record<string, { node: SlimNode; many: boolean }>;
 }
+
 type EmptyKind = 'string' | 'array' | 'object';
 
 const slimStopPattern: SlimNode = { id: 'stopPattern', fill: fillStopPatternDefaults };
@@ -1511,6 +1521,7 @@ const slimCharacter: SlimNode = {
         textToSpeechModelTokenSampler: { node: slimTokenSampler, many: false },
     },
 };
+
 const slimProfile: SlimNode = {
     id: 'profile',
     fill: fillProfileDefaults,

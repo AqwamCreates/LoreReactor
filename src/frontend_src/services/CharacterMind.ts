@@ -1,0 +1,579 @@
+// src/frontend_src/services/CharacterMind.ts
+
+import type {
+    InteractionData,
+    Character,
+    PromptBlock,
+    RawInteractionData,
+} from '../types';
+import {
+    runTurnSequence,
+    type TurnExecutionOutcome,
+} from './InteractionOrchestrator';
+import {
+    computePostDeliveryCheckUpDelayMs,
+    HELDNER_VOICELESS_STOP_SILENCE_MS,
+    JEFFERSON_CONVERSATIONAL_LAPSE_MS,
+} from '../utilities/characterRealismLogic';
+import {
+    findLatestMessage,
+    getCharacterTimelineInstances,
+    type CharacterTimelineInstance,
+} from '../utilities/messageLogic';
+import { getCurrentLocationId } from '../utilities/locationLogic';
+import {
+    getCharacterTimelineKey,
+    getMaxCharacterTimelineId,
+    parseCharacterTimelineKey,
+} from '../utilities/timelineLogic';
+import { processPendingToolActions } from './ToolExecutor';
+
+const MAX_SAFE_TIMEOUT_MS = 2_147_483_647;
+
+type ProactiveTurnExecutor = (
+    data: InteractionData,
+    character: Character,
+    signal: AbortSignal,
+    timelineId?: number,
+) => Promise<TurnExecutionOutcome | null>;
+
+export interface ProactiveCheckUpRecord {
+    characterId: string;
+    timelineId: number | undefined;
+    dueAt: number | null;
+    lastTurnEndedAt: number;
+    lastSampledDelayMs: number;
+    unreciprocatedCount: number;
+}
+
+export interface ScheduleProactiveCheckUpParams {
+    sessionId: string;
+    character: Character;
+    timelineId?: number;
+    dueAt: number;
+    turnEndedAt: number;
+    sampledDelayMs: number;
+    unreciprocatedCount: number;
+}
+
+function isInstanceConscious(
+    data: InteractionData,
+    inst: { character: Character; timelineId?: number },
+): boolean {
+    const latest = findLatestMessage(data, inst.character, undefined, inst.timelineId)?.message;
+    return !(latest?.unconsciousDuration !== undefined && latest.unconsciousDuration > 0);
+}
+
+function resolveProtagonistLocationIds(
+    data: InteractionData,
+    allInstances: CharacterTimelineInstance[],
+): Set<string> {
+    const protagonistLocIds = new Set<string>();
+    const hasLocations = Boolean(data.locations && data.locations.length > 0);
+    if (!hasLocations) return protagonistLocIds;
+
+    for (const inst of allInstances) {
+        if (!inst.isProtagonistInstance) continue;
+        const locId = getCurrentLocationId(data, inst.character, inst.timelineId);
+        if (locId !== undefined) protagonistLocIds.add(locId);
+    }
+
+    if (protagonistLocIds.size === 0) {
+        for (const pId of (data.protagonistIds || [])) {
+            const baseId = parseCharacterTimelineKey(pId).characterId;
+            const participant = data.participants.find(p => p.id === baseId);
+            if (!participant) continue;
+            const maxTimeline = getMaxCharacterTimelineId(data, participant.id);
+            const locId = getCurrentLocationId(data, participant, maxTimeline);
+            if (locId !== undefined) protagonistLocIds.add(locId);
+        }
+    }
+
+    return protagonistLocIds;
+}
+
+function isInstanceCoLocatedWithProtagonist(
+    data: InteractionData,
+    inst: CharacterTimelineInstance,
+    protagonistLocIds: Set<string>,
+): boolean {
+    const hasLocations = Boolean(data.locations && data.locations.length > 0);
+    if (!hasLocations || protagonistLocIds.size === 0) return true;
+    const locId = getCurrentLocationId(data, inst.character, inst.timelineId);
+    return locId !== undefined && protagonistLocIds.has(locId);
+}
+
+export class CharacterMind {
+    private sessionId: string | null = null;
+    private records = new Map<string, ProactiveCheckUpRecord>();
+
+    private timeoutId: ReturnType<typeof setTimeout> | null = null;
+    private abortController: AbortController | null = null;
+    private isRunning = false;
+    private isExecuting = false;
+    private runGeneration = 0;
+
+    private executor: ProactiveTurnExecutor | null = null;
+    private checkCanAct: (() => boolean) | null = null;
+    private getData: (() => InteractionData | null) | null = null;
+    private setData: ((data: InteractionData) => void) | null = null;
+    private onSpeakerChange: ((char: Character | null) => void) | null = null;
+    private acquireLock: (() => boolean) | null = null;
+    private releaseLock: (() => void) | null = null;
+    private activeLockRelease: (() => void) | null = null;
+    private getHoldOffDelayMs: (() => number) | null = null;
+    private getPromptBlocks: ((data: InteractionData) => PromptBlock[]) | null = null;
+    private getRawInteractionDataShells: (() => RawInteractionData[]) | null = null;
+
+    private sanitizeDelayMs(delayMs: number, fallbackMs: number): number {
+        const safe = Number.isFinite(delayMs) ? delayMs : fallbackMs;
+        const clampedMin = safe > HELDNER_VOICELESS_STOP_SILENCE_MS
+            ? Math.round(safe)
+            : HELDNER_VOICELESS_STOP_SILENCE_MS;
+        return clampedMin > MAX_SAFE_TIMEOUT_MS ? MAX_SAFE_TIMEOUT_MS : clampedMin;
+    }
+
+    public syncSession(sessionId: string): void {
+        if (this.sessionId !== sessionId) {
+            this.sessionId = sessionId;
+            this.records.clear();
+            this.clearScheduledTimer();
+        }
+    }
+
+    public getRecord(sessionId: string, charKey: string): ProactiveCheckUpRecord | undefined {
+        if (this.sessionId !== sessionId) return undefined;
+        return this.records.get(charKey);
+    }
+
+    public scheduleCheckUp(params: ScheduleProactiveCheckUpParams): void {
+        this.syncSession(params.sessionId);
+        const charKey = getCharacterTimelineKey(params.character.id, params.timelineId);
+        this.records.set(charKey, {
+            characterId: params.character.id,
+            timelineId: params.timelineId,
+            dueAt: params.dueAt,
+            lastTurnEndedAt: params.turnEndedAt,
+            lastSampledDelayMs: params.sampledDelayMs,
+            unreciprocatedCount: params.unreciprocatedCount,
+        });
+
+        if (this.isRunning && !this.isExecuting) {
+            this.armTimer(this.runGeneration);
+        }
+    }
+
+    public clearForCharacterKeys(keys: Iterable<string>): void {
+        let mutated = false;
+        for (const key of keys) {
+            if (this.records.delete(key)) {
+                mutated = true;
+            }
+        }
+        if (mutated && this.isRunning && !this.isExecuting) {
+            this.armTimer(this.runGeneration);
+        }
+    }
+
+    public clearAll(): void {
+        this.records.clear();
+        this.clearScheduledTimer();
+    }
+
+    private clearScheduledTimer(): void {
+        if (this.timeoutId !== null) {
+            clearTimeout(this.timeoutId);
+            this.timeoutId = null;
+        }
+    }
+
+    private pruneIneligibleDueSchedules(data: InteractionData): Map<string, CharacterTimelineInstance> {
+        const allInstances = getCharacterTimelineInstances(data);
+        const protagonistLocIds = resolveProtagonistLocationIds(data, allInstances);
+        const validAiByKey = new Map<string, CharacterTimelineInstance>();
+
+        for (const inst of allInstances) {
+            if (inst.isProtagonistInstance) continue;
+            const key = getCharacterTimelineKey(inst.character.id, inst.timelineId);
+            validAiByKey.set(key, inst);
+        }
+
+        for (const [key, rec] of this.records.entries()) {
+            const inst = validAiByKey.get(key);
+            if (!inst) {
+                this.records.delete(key);
+                continue;
+            }
+            if (
+                rec.dueAt !== null &&
+                (!isInstanceConscious(data, inst) ||
+                    !isInstanceCoLocatedWithProtagonist(data, inst, protagonistLocIds))
+            ) {
+                rec.dueAt = null;
+            }
+        }
+
+        return validAiByKey;
+    }
+
+    private resolveEarliestDueAt(data: InteractionData): number | null {
+        if (this.sessionId !== data.id) return null;
+        this.pruneIneligibleDueSchedules(data);
+
+        let earliest: number | null = null;
+        for (const rec of this.records.values()) {
+            if (rec.dueAt === null) continue;
+            if (earliest === null || rec.dueAt < earliest) {
+                earliest = rec.dueAt;
+            }
+        }
+        return earliest;
+    }
+
+    public rearm(): void {
+        if (!this.isRunning || this.isExecuting) return;
+        this.armTimer(this.runGeneration);
+    }
+
+    public start(
+        executor: ProactiveTurnExecutor,
+        checkCanAct: () => boolean,
+        getData: () => InteractionData | null,
+        setData: (data: InteractionData) => void,
+        onSpeakerChange: (char: Character | null) => void,
+        acquireLock: () => boolean,
+        releaseLock: () => void,
+        getHoldOffDelayMs: () => number,
+        getPromptBlocks: (data: InteractionData) => PromptBlock[],
+        getRawInteractionDataShells: () => RawInteractionData[],
+    ): void {
+        const initialData = getData();
+        if (!initialData || !initialData.profile?.proactiveMode) {
+            this.stop(true);
+            return;
+        }
+
+        this.syncSession(initialData.id);
+
+        if (this.isRunning) {
+            if (!this.isExecuting) {
+                this.armTimer(this.runGeneration);
+            }
+            return;
+        }
+
+        const myRunId = ++this.runGeneration;
+        this.isRunning = true;
+        this.isExecuting = false;
+        this.abortController = new AbortController();
+        this.executor = executor;
+        this.checkCanAct = checkCanAct;
+        this.getData = getData;
+        this.setData = setData;
+        this.onSpeakerChange = onSpeakerChange;
+        this.acquireLock = acquireLock;
+        this.releaseLock = releaseLock;
+        this.getHoldOffDelayMs = getHoldOffDelayMs;
+        this.getPromptBlocks = getPromptBlocks;
+        this.getRawInteractionDataShells = getRawInteractionDataShells;
+
+        this.armTimer(myRunId);
+    }
+
+    private armTimer(myRunId: number, minimumOverrideDelayMs = 0): void {
+        if (!this.isRunning || this.isExecuting || this.runGeneration !== myRunId) return;
+
+        this.clearScheduledTimer();
+
+        const data = this.getData?.() ?? null;
+        if (!data || !data.profile?.proactiveMode) {
+            this.stop(true);
+            return;
+        }
+
+        const earliestDueAt = this.resolveEarliestDueAt(data);
+        if (earliestDueAt === null) {
+            // Event-driven: stay armed with zero polling until a turn or voice interruption schedules a check-up
+            return;
+        }
+
+        const now = Date.now();
+        const dueRemainingMs = earliestDueAt > now ? earliestDueAt - now : 0;
+        const holdOffMs = this.getHoldOffDelayMs ? this.getHoldOffDelayMs() : 0;
+        const rawDelayMs = Math.max(dueRemainingMs, holdOffMs, minimumOverrideDelayMs);
+        const safeDelayMs = this.sanitizeDelayMs(rawDelayMs, HELDNER_VOICELESS_STOP_SILENCE_MS);
+
+        this.timeoutId = setTimeout(async () => {
+            this.timeoutId = null;
+            if (!this.isRunning || this.isExecuting || this.runGeneration !== myRunId) return;
+
+            const currentData = this.getData?.() ?? null;
+            if (!currentData || !currentData.profile?.proactiveMode) {
+                this.stop(true);
+                return;
+            }
+
+            if (this.sessionId !== currentData.id) {
+                this.syncSession(currentData.id);
+                return;
+            }
+
+            const checkCanActFn = this.checkCanAct;
+            const executorFn = this.executor;
+            const setDataFn = this.setData;
+            const onSpeakerChangeFn = this.onSpeakerChange;
+            const acquireLockFn = this.acquireLock;
+            const releaseLockFn = this.releaseLock;
+
+            if (!checkCanActFn || !executorFn || !setDataFn || !onSpeakerChangeFn) {
+                this.stop(false);
+                return;
+            }
+
+            const activeHoldOffMs = this.getHoldOffDelayMs ? this.getHoldOffDelayMs() : 0;
+            if (!checkCanActFn() || activeHoldOffMs > 0) {
+                const retryFloor = Math.max(activeHoldOffMs, JEFFERSON_CONVERSATIONAL_LAPSE_MS);
+                this.armTimer(myRunId, retryFloor);
+                return;
+            }
+
+            const validAiByKey = this.pruneIneligibleDueSchedules(currentData);
+            if (validAiByKey.size === 0) {
+                return;
+            }
+
+            const tickNow = Date.now();
+            const dueKeys = new Set<string>();
+            for (const [key, rec] of this.records.entries()) {
+                if (rec.dueAt !== null && rec.dueAt <= tickNow) {
+                    dueKeys.add(key);
+                }
+            }
+
+            if (dueKeys.size === 0) {
+                this.armTimer(myRunId);
+                return;
+            }
+
+            if (!checkCanActFn() || (acquireLockFn && !acquireLockFn())) {
+                this.armTimer(myRunId, JEFFERSON_CONVERSATIONAL_LAPSE_MS);
+                return;
+            }
+
+            let runOwnsLock = false;
+            const releaseRunLockOnce = () => {
+                if (!runOwnsLock) return;
+                runOwnsLock = false;
+                if (this.activeLockRelease === releaseRunLockOnce) {
+                    this.activeLockRelease = null;
+                }
+                releaseLockFn?.();
+            };
+
+            if (acquireLockFn) {
+                runOwnsLock = true;
+                this.activeLockRelease = releaseRunLockOnce;
+            }
+
+            if (!this.isRunning || this.runGeneration !== myRunId) {
+                releaseRunLockOnce();
+                return;
+            }
+
+            // Exclude every AI instance whose proactive check-up timer has NOT fired
+            const excludeFromSequence = new Set<string>();
+            for (const key of validAiByKey.keys()) {
+                if (!dueKeys.has(key)) {
+                    excludeFromSequence.add(key);
+                }
+            }
+
+            // Consume dueAt before execution; if the character speaks, recordCheckUpState schedules the next one
+            for (const key of dueKeys) {
+                const rec = this.records.get(key);
+                if (rec) {
+                    rec.dueAt = null;
+                }
+            }
+
+            this.isExecuting = true;
+            const turnAbortController = new AbortController();
+            this.abortController = turnAbortController;
+
+            const safeSetData = (updated: InteractionData): void => {
+                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) return;
+                setDataFn(updated);
+            };
+
+            let didExecuteTurn = false;
+            const trackedExecutor: ProactiveTurnExecutor = async (d, c, sig, tId) => {
+                const outcome = await executorFn(d, c, sig, tId);
+                if (outcome) {
+                    didExecuteTurn = true;
+                }
+                return outcome;
+            };
+
+            try {
+                const result = await runTurnSequence(
+                    currentData,
+                    trackedExecutor,
+                    turnAbortController,
+                    onSpeakerChangeFn,
+                    safeSetData,
+                    {
+                        singleTurn: true,
+                        excludeFromSequence: excludeFromSequence.size > 0 ? excludeFromSequence : undefined,
+                        allPromptBlocks: this.getPromptBlocks ? this.getPromptBlocks(currentData) : undefined,
+                        allRawInteractionDataShells: this.getRawInteractionDataShells ? this.getRawInteractionDataShells() : undefined,
+                    },
+                );
+
+                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
+                    return;
+                }
+
+                const freshDataAfterTurn = this.getData?.() ?? null;
+                if (!freshDataAfterTurn || !freshDataAfterTurn.profile?.proactiveMode) {
+                    this.stop(true);
+                    return;
+                }
+
+                // If past time-travel branched to a new session ID, let useChatSession bind the new session
+                if (freshDataAfterTurn.id !== currentData.id) {
+                    this.stop(true);
+                    return;
+                }
+
+                if (result && result.interactionData.id === freshDataAfterTurn.id) {
+                    const dataWithTools = processPendingToolActions(result.interactionData);
+
+                    if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
+                        return;
+                    }
+
+                    const hadPostSequenceMutation = dataWithTools !== result.interactionData;
+                    const hadSequenceMutation = result.interactionData !== currentData;
+
+                    if (didExecuteTurn || hadSequenceMutation || hadPostSequenceMutation) {
+                        const mergedScenes =
+                            freshDataAfterTurn.scenes || dataWithTools.scenes
+                                ? {
+                                      ...(dataWithTools.scenes || {}),
+                                      ...(freshDataAfterTurn.scenes || {}),
+                                  }
+                                : undefined;
+
+                        const mergedData: InteractionData = {
+                            ...dataWithTools,
+                            ...(mergedScenes ? { scenes: mergedScenes } : {}),
+                            profile: freshDataAfterTurn.profile,
+                            lastUpdatedTimestamp: hadPostSequenceMutation
+                                ? Date.now()
+                                : (freshDataAfterTurn.lastUpdatedTimestamp ?? dataWithTools.lastUpdatedTimestamp),
+                        };
+                        safeSetData(mergedData);
+                    }
+                }
+
+                const finalData = this.getData?.() ?? currentData;
+                if (!finalData.profile?.proactiveMode) {
+                    this.stop(true);
+                    return;
+                }
+
+                // If a due character chose silence / skipped, reschedule with progressive k+1 Wald backoff
+                if (!didExecuteTurn) {
+                    const postTurnAiByKey = this.pruneIneligibleDueSchedules(finalData);
+                    const settledNow = Date.now();
+                    for (const key of dueKeys) {
+                        const rec = this.records.get(key);
+                        const inst = postTurnAiByKey.get(key);
+                        if (!rec || rec.dueAt !== null || !inst) continue;
+
+                        const nextK = rec.unreciprocatedCount + 1;
+                        const backoffDelayMs = computePostDeliveryCheckUpDelayMs({
+                            character: inst.character,
+                            data: finalData,
+                            observableText: '',
+                            wasVoiced: true,
+                            additionalMediaDurationMs: 0,
+                            unreciprocatedCount: nextK,
+                            staminaRecoveryMs: 0,
+                            carriedDelayMs: rec.lastSampledDelayMs,
+                            timelineId: inst.timelineId,
+                        });
+
+                        rec.unreciprocatedCount = nextK;
+                        rec.lastTurnEndedAt = settledNow;
+                        rec.lastSampledDelayMs = backoffDelayMs;
+                        rec.dueAt = settledNow + backoffDelayMs;
+                    }
+                }
+
+                // Release turn lock BEFORE re-arming so perception suppression syncs cleanly
+                releaseRunLockOnce();
+            } catch (e) {
+                if ((e as Error).name !== 'AbortError') {
+                    console.warn('CharacterMind evaluation failed:', e);
+                }
+                releaseRunLockOnce();
+            } finally {
+                if (this.runGeneration === myRunId) {
+                    this.isExecuting = false;
+                    if (this.abortController === turnAbortController) {
+                        this.abortController = null;
+                    }
+                }
+                releaseRunLockOnce();
+
+                if (this.isRunning && this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
+                    this.armTimer(myRunId);
+                }
+            }
+        }, safeDelayMs);
+    }
+
+    public abortCurrentTurn(): void {
+        if (this.abortController) {
+            this.abortController.abort();
+        }
+    }
+
+    public stop(clearRecords = false): void {
+        this.runGeneration++;
+        this.isRunning = false;
+        this.isExecuting = false;
+
+        const activeRelease = this.activeLockRelease;
+        this.activeLockRelease = null;
+        this.executor = null;
+        this.checkCanAct = null;
+        this.getData = null;
+        this.setData = null;
+        this.onSpeakerChange = null;
+        this.acquireLock = null;
+        this.releaseLock = null;
+        this.getHoldOffDelayMs = null;
+        this.getPromptBlocks = null;
+        this.getRawInteractionDataShells = null;
+
+        this.clearScheduledTimer();
+
+        if (this.abortController) {
+            this.abortController.abort();
+            this.abortController = null;
+        }
+
+        if (clearRecords) {
+            this.records.clear();
+        }
+
+        // Release coordinator lock immediately if stop() was invoked mid-turn
+        activeRelease?.();
+    }
+
+    public getIsRunning(): boolean {
+        return this.isRunning;
+    }
+}

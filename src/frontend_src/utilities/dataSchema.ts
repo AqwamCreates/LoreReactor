@@ -542,6 +542,7 @@ ${characterToolsSchema}
     "description": "string (display only, NOT used as AI input)",
     "autonomousMode": "boolean (default false)",
     "autonomousInteractionIntervalMs": "number (100-60000, default 10000)",
+    "proactiveMode": "boolean (default false). Enables event-driven follow-up check-ups after character text/voice/scene delivery or interrupted voice turns.",
     "realTimeMode": "boolean (default false)",
     "realTimeInteractionIntervalMs": "number (100-60000, default 1000)",
     "enableVisualPerception": "boolean (default false). Enables real-time front-camera visual perception (face presence, gaze, head/hand gestures) when realTimeMode is true.",

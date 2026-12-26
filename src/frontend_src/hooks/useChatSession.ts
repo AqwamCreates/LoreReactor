@@ -244,8 +244,9 @@ export function useChatSession(options: UseChatSessionOptions) {
         return () => { cancelled = true; clearTimeout(timer); };
     }, [interactionData, setNumberOfTokens, lmEngine]);
 
-    // Autonomous Simulation Lifecycle
+    // Proactive Follow-Up & Autonomous Simulation Lifecycles
     const activeChatId = interactionData?.id;
+    const proactiveMode = Boolean(interactionData?.profile?.proactiveMode);
     const autonomousMode = Boolean(interactionData?.profile?.autonomousMode);
 
     useEffect(() => {
@@ -253,6 +254,17 @@ export function useChatSession(options: UseChatSessionOptions) {
             cancelPendingToolPermission();
         };
     }, [activeChatId, cancelPendingToolPermission]);
+
+    useEffect(() => {
+        if (proactiveMode && activeChatId && !options.isMultiplayerClient) {
+            chatSessionCoordinator.startProactiveMode();
+        } else {
+            chatSessionCoordinator.stopProactiveMode(true);
+        }
+        return () => {
+            chatSessionCoordinator.stopProactiveMode(true);
+        };
+    }, [proactiveMode, activeChatId, options.isMultiplayerClient]);
 
     useEffect(() => {
         if (autonomousMode && activeChatId && !options.isMultiplayerClient) {
