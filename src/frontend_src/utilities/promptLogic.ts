@@ -2487,7 +2487,7 @@ function buildThinkInstructionsText(
   canEnterToolMessageMode: boolean,
 ): string {
   const lines: string[] = [
-    "I will begin to create my internal thoughts inside {{draftStart}}...{{draftEnd}} using terse telegraphic fragments, covering all items even if prior turns omit thoughts:",
+    "I will begin to create my internal thoughts inside {{draftStart}}...{{draftEnd}} at the very start of my response using terse telegraphic fragments, covering all items even if prior turns omit thoughts:",
   ];
   if (hasEnabledTools && canEnterToolMessageMode) {
     lines.push(

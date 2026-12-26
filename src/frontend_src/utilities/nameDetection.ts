@@ -1,208 +1,163 @@
 // src/frontend_src/utilities/nameDetection.ts
 
 import type { Character, TextMessage } from '../types';
+import { sanitizeThinkingSyntax, sanitizeToolSyntax } from './promptLogic';
 
-// ─── Normalization Layer ──────────────────────────────────────────
-const INTERNET_SPEAK_MAP: Record<string, string> = {
-    "u": "you",
-    "ur": "your",
-    "r": "are",
-    "im": "i am",
-    "ive": "i have",
-    "id": "i would",
-    "gonna": "going to",
-    "wanna": "want to",
-    "gotta": "got to",
-    "y": "why",
-    "k": "okay",
-    "ya": "you",
-    "ye": "yes",
-    "yea": "yes",
-    "yeah": "yes",
-    "yup": "yes",
-    "yep": "yes",
-};
+// A name is unlocked only by explicit evidence: a self-introduction, someone
+// addressing or introducing the character, or a confirmed answer/guess.
+// Merely mentioning a name is not evidence.
 
-function stripFormatting(text: string): string {
+const RECENT_MESSAGE_WINDOW = 6;
+
+interface Utterance {
+    speakerId: string;
+    text: string;
+}
+
+// ─── Patterns ─────────────────────────────────────────────────────
+// "§" stands for the name being tested (see `toSentences`).
+
+// What may follow a name. Rejects "I'm Nilou's friend" and "that's silver wolf fur".
+const END = String.raw`(?=\s*(?:[.,!?;:…"()–—]|-\s|$|(?:and|but|though|from|by the way)\b))`;
+const TITLE = String.raw`(?:(?:mr|mrs|ms|miss|master|lady|lord|dr)\.? )?`;
+
+const pattern = (source: string): RegExp => new RegExp(source, 'iu');
+
+// Said by the character about themselves.
+const SELF_INTRODUCTION = [
+    pattern(String.raw`\b(?:i am|i'm|im|it's|it is|this is)(?: just)? §${END}`),
+    pattern(String.raw`\b(?:it's|it is) me,? §${END}`),
+    pattern(String.raw`\b(?:my name is|my name's|the name is|the name's|name's) §${END}`),
+    pattern(String.raw`(?<!\b(?:don't|never|not) )\bcall me §${END}`),
+    pattern(String.raw`\b(?:i go by|(?:i am|i'm) (?:known as|called)) §${END}`),
+    pattern(String.raw`^\W*(?:(?:hey|hi|hello|yo),? )?§ here${END}`),
+    pattern(String.raw`§(?:'s| is) (?:my|the) name\b`),
+];
+
+// Said by someone else, using the name for the character.
+const ADDRESS_OR_INTRODUCTION = [
+    pattern(String.raw`^["'(]*${TITLE}§\s*[,!]`),                       // "Nilou, wait."
+    pattern(String.raw`,\s*${TITLE}§["')]*[.!?]*["')]*$`),              // "Thanks, Nilou."
+    pattern(String.raw`\b(?:hey|hi|hello|yo|greetings|thanks|thank you|sorry|excuse me|wait|listen),? ${TITLE}§${END}`),
+    pattern(String.raw`\b(?:this is|that's|that is|meet|(?:his|her|their) name is|(?:his|her|their) name's) §${END}`),
+    pattern(String.raw`\b(?:you're|you are|your name is|your name's) §${END}`),
+];
+
+// Said by someone else, but unsure. Needs the character's confirmation.
+const GUESS = [
+    pattern(String.raw`^["'(]*§\s*\?`),
+    pattern(String.raw`\b(?:(?:are|r|aren't|were|weren't) (?:you|u)|could you be|is (?:this|that|it)(?: you,?)?) §.*\?`),
+    pattern(String.raw`\b(?:you're|you are|youre|ur|u r|your name is|your name's) §.*\?`),
+    pattern(String.raw`§,? (?:right|correct|is it|isn't it|was it|wasn't it|yes|yeah|huh|eh|no)\s*\?`),
+    pattern(String.raw`\b(?:you must be|i thought you were|you look like) §${END}`),
+];
+
+const CONFIRMATION = /^["'(]*(?:yes|yeah|yea|yep|yup|correct|indeed|exactly|precisely|that's (?:me|right|correct|my name)|that is (?:me|right|correct)|it's me|it is me|the one and only|in the flesh|you got it|i am(?=\s*(?:[.!,]|$)))(?![\p{L}\p{N}])(?!\s*\?)/iu;
+const NEGATION = /\b(?:no|not|nope|nah|wrong|incorrect|isn't)\b/i;
+
+const ASKS_FOR_NAME = /\b(?:what(?:'s| is) (?:your|ur) name|who (?:are you|might you be|is this)|(?:tell me|may i (?:have|know|ask)) your name|what (?:should|can|do|may) i call you|and you are\s*\?|your name\s*\?)/i;
+const OFFERS_NAME = /\b(?:(?:do|would) you (?:want|like) to (?:know|hear) my name|(?:shall|should|can|may) i (?:tell|give) you my name)\b/i;
+const BARE_NAME = /^["'(]*(?:(?:it's|it is|i'm|i am|just|the name's) )?§["')]*[.!]*$/i;
+const HYPOTHETICAL_OR_QUESTION = /^(?:if\b|(?:do|does|did|is|am|are|what|why|who|how|would|could|can|will|should|have|has)\b.*\?$)/i;
+
+// ─── Text Preparation ─────────────────────────────────────────────
+
+function cleanText(text: string): string {
     return text
-        // Remove *action* or _italic_ wrappers while keeping inner text or stripping pure stage directions
+        // Put a leading *stage direction* on its own line
+        .replace(/(^|[.!?…"\n]\s*)\*([^*\n]+)\*/g, '$1$2\n')
         .replace(/[*_~`]+/g, ' ')
-        // Normalize curly quotes/apostrophes to straight ones
         .replace(/[\u2018\u2019\u201B]/g, "'")
         .replace(/[\u201C\u201D\u201F]/g, '"')
-        .replace(/\s+/g, ' ')
+        .replace(/§/g, ' ')
+        .replace(/[^\S\n]+/g, ' ')
         .trim();
 }
 
-function normalizeText(text: string): string {
-    let normalized = ` ${stripFormatting(text).toLowerCase()} `;
-    for (const [shorthand, formal] of Object.entries(INTERNET_SPEAK_MAP)) {
-        normalized = normalized.replace(new RegExp(`\\b${shorthand}\\b`, 'gi'), formal);
-    }
-    return normalized.replace(/\s+/g, ' ');
+// What others can perceive. Reasoning and tool calls can't reveal a name.
+function observableText(text: string, message?: TextMessage): string {
+    return sanitizeToolSyntax(sanitizeThinkingSyntax(text), message?.toolExecutionResults, true);
 }
 
-// ─── Regex Patterns ───────────────────────────────────────────────
-const NAME_TERMINATOR = String.raw`(?:\s+and|\s+but|\s+who|\s+by\s+the\s+way|\s+though|\s+nice|\s+pleased|\.|,|!|\?|;|:|-|$)`;
-const NAME_CAPTURE = String.raw`([a-zA-Z0-9_'’\-\s]{1,50}?)`;
+// The name is replaced before splitting, so "Dr. Ratio" survives the split.
+function toSentences(text: string, nameRegex: RegExp): string[] {
+    return cleanText(text)
+        .replace(nameRegex, '§')
+        .split(/\n+|(?<=[.!?…]["')]?)(?<!\b(?:mr|mrs|ms|dr)\.)\s+/i)
+        .map((sentence) => sentence.trim())
+        .filter(Boolean);
+}
 
-const SELF_NAME_REVEAL_PATTERNS = [
-    // "I am Nilou", "I'm Nilou"
-    new RegExp(`\\b(?:i am|i'm)\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "My name is Nilou", "My name's Nilou", "The name is Nilou", "The name's Nilou", "Name's Nilou"
-    new RegExp(`\\b(?:(?:my|the)\\s+)?name(?:\\s+is|'s)\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "It's me, Nilou", "It is me, Nilou", "It's Nilou", "This is Nilou"
-    new RegExp(`\\b(?:it's|it is|this is)\\s+(?:me[,\\s]+)?${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "Call me Nilou", "You can call me Nilou", "Just call me Nilou", "People call me Nilou", "They call me Nilou"
-    new RegExp(`\\b(?:(?:you|they|people|everyone|friends)\\s+(?:can|may|usually|just)\\s+)?call\\s+me\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "I go by Nilou", "I'm known as Nilou", "I am called Nilou"
-    new RegExp(`\\bi\\s+(?:go\\s+by|(?:am|'m)\\s+(?:known\\s+as|called))\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "Nilou is my name", "Nilou's the name"
-    new RegExp(`\\b${NAME_CAPTURE}\\s+(?:is\\s+(?:my|the)\\s+name|'s\\s+(?:my|the)\\s+name)\\b`, 'i'),
-    // "Nilou here", "It's just Nilou", "Just Nilou"
-    new RegExp(`\\b(?:it's\\s+just|just)\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    new RegExp(`(?:^|[.!?]\\s+)${NAME_CAPTURE}\\s+here${NAME_TERMINATOR}`, 'i'),
-];
+// ─── Logic Helpers ────────────────────────────────────────────────
 
-const NAME_REVEAL_QUESTION_PATTERNS = [
-    /\bwhat(?:'s|\s+is|\s+are)\s+(?:your|you)\s+(?:name|called)\b/i,
-    /\bwho\s+(?:are\s+you|might\s+you\s+be|is\s+this)\b/i,
-    /\b(?:what|tell\s+me)\s+your\s+name\b/i,
-    /\b(?:what\s+(?:should|can|do|may)\s+i\s+)?(?:call|address)\s+you(?:\s+by)?\b/i,
-    /\bmay\s+i\s+(?:have|know|ask)\s+your\s+name\b/i,
-    /\band\s+you\s+are\s*\?/i,
-    /\byour\s+name\s*\?/i,
-    /\bname\s*\?/i,
-];
+const matchesAny = (text: string, patterns: RegExp[]): boolean =>
+    patterns.some((p) => p.test(text));
 
-const NAME_PERMISSION_QUESTION_PATTERNS = [
-    /\b(?:do|would|can)\s+you\s+want\s+(?:to\s+)?(?:know|hear)\s+(?:my|our)\s+name\b/i,
-    /\b(?:shall|should|can|may)\s+i\s+(?:tell|give)\s+you\s+(?:my|our)\s+name\b/i,
-];
-
-const PASSIVE_ADDRESS_PATTERNS = [
-    // "Nilou, ...", "Nilou! ...", "Nilou? ..."
-    new RegExp(`(?:^|[.!?]\\s+)${NAME_CAPTURE}[,:!?.]+`, 'i'),
-    // Vocative greetings: "Hey Nilou", "Hello, Nilou", "Hi Nilou", "Oh, Nilou", "Wait, Nilou", "Listen, Nilou"
-    new RegExp(`\\b(?:hey|hi|hello|yo|greetings|oh|ah|wait|listen|look|excuse me|sorry|thanks|thank you|mr\\.?|mrs\\.?|ms\\.?|miss|master|lady|lord)\\s*,?\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // Trailing vocative: "..., Nilou." / "..., Nilou?" / "..., Nilou!"
-    new RegExp(`,\\s+${NAME_CAPTURE}\\s*[.!?]+(?:\\s|$)`, 'i'),
-];
-
-const CONTEXTUAL_PROBE_PATTERNS = [
-    // "Nilou, right?", "Nilou, isn't it?", "Nilou, was it?", "Nilou, correct?", "Nilou, yeah?"
-    new RegExp(`\\b${NAME_CAPTURE}\\s*,?\\s+(?:right|isn't\\s+it|was\\s+it|wasn't\\s+it|is\\s+it|correct|yes|yeah|huh|eh|no)\\s*\\?`, 'i'),
-    // "Right, Nilou?", "Isn't it, Nilou?"
-    new RegExp(`\\b(?:right|isn't\\s+it|wasn't\\s+it|correct)\\s*,?\\s+${NAME_CAPTURE}\\s*\\?`, 'i'),
-    // "Your name is Nilou?", "Your name's Nilou, right?"
-    new RegExp(`\\byour\\s+name(?:\\s+is|'s)\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "You're Nilou, right?", "You are Nilou?", "So you're Nilou"
-    new RegExp(`\\b(?:so\\s+)?you(?:'re|\\s+are)\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "Are you Nilou?", "Aren't you Nilou?", "Could you be Nilou?", "Wait, are you Nilou?"
-    new RegExp(`\\b(?:are|aren't|were|weren't|could)\\s+you\\s+(?:be\\s+)?${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "Is this Nilou?", "Is that you, Nilou?", "Is it Nilou?"
-    new RegExp(`\\bis\\s+(?:this|that|it)\\s+(?:you\\s*,?\\s*)?${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-    // "I thought you were Nilou", "You must be Nilou", "You look like Nilou"
-    new RegExp(`\\b(?:i\\s+thought\\s+you\\s+were|you\\s+must\\s+be|i\\s+hear\\s+you(?:'re|\\s+are)|they\\s+say\\s+you(?:'re|\\s+are))\\s+${NAME_CAPTURE}${NAME_TERMINATOR}`, 'i'),
-];
-
-const AFFIRMATIVE_CONFIRMATION_PATTERNS = [
-    /\b(?:yes|yeah|yep|yup|sure|correct|indeed|affirmative|right|exactly|precisely)\b/i,
-    /\b(?:that's|that\s+is)\s+(?:me|right|correct|my\s+name|it)\b/i,
-    /\b(?:it's|it\s+is)\s+me\b/i,
-    /\bi\s+am\b/i,
-    /\byou\s+got\s+it\b/i,
-];
-
-const NEGATIVE_REJECTION_PATTERNS = [
-    /\b(?:no|nope|nah|wrong|incorrect|not\s+me|that's\s+not|it's\s+not|i'm\s+not|i\s+am\s+not)\b/i,
-];
-
-const FALSE_POSITIVE_PHRASES = [
-    /\b(?:i'?m|i\s+am)\s+(?:going|gonna|coming|leaving|heading|running|walking|moving|trying|looking|waiting|hoping|thinking|wondering|afraid|sure|not|just|still|already|almost|really|very|so|too|here|there|done|finished|ready|happy|sad|angry|tired|hungry|thirsty|cold|hot|fine|okay|ok|good|bad|sorry|glad|excited|nervous|scared|worried|confused|lost|stuck|trapped|alone|bored|busy|free|late|early|back|home|away|out|in|up|down|on|off|a|an|the|your|her|his|their|our)\b/i,
-];
-
-// ─── Logic Helpers ───────────────────────────────────────────────
-
-function matchesAnyPattern(text: string, patterns: RegExp[]): boolean {
-    const normalized = normalizeText(text);
-    for (const pattern of patterns) {
-        if (pattern.test(normalized)) return true;
+function getAllNameVariants(character: Character): string[] {
+    const variants = new Map<string, string>();
+    for (const name of [character.name, ...(character.aliases ?? [])]) {
+        const trimmed = name?.trim();
+        if (trimmed) variants.set(trimmed.toLowerCase(), trimmed);
     }
+    return [...variants.values()];
+}
+
+function isNameRevealed(characterId: string, name: string, messages: Utterance[]): boolean {
+    const escaped = cleanText(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!escaped) return false;
+    // Unicode-aware word boundaries, so accented and non-Latin names work
+    const nameRegex = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'giu');
+
+    let guessed = false;       // Someone asked "Are you X?"
+    let nameExpected = false;  // The character was asked, or offered, their name
+
+    for (const { speakerId, text } of messages) {
+        const sentences = toSentences(text, nameRegex);
+
+        if (speakerId === characterId) {
+            const introduced = sentences.some(
+                (s) => !HYPOTHETICAL_OR_QUESTION.test(s) && matchesAny(s, SELF_INTRODUCTION),
+            );
+            const answered = nameExpected && sentences.some((s) => BARE_NAME.test(s));
+            const confirmed = guessed
+                && sentences.some((s) => CONFIRMATION.test(s))
+                && !sentences.some((s) => NEGATION.test(s));
+            if (introduced || answered || confirmed) return true;
+
+            // A guess or question only applies to the character's next reply
+            guessed = false;
+            nameExpected = sentences.some((s) => OFFERS_NAME.test(s));
+        } else {
+            for (const sentence of sentences) {
+                if (matchesAny(sentence, GUESS)) guessed = true;
+                else if (matchesAny(sentence, ADDRESS_OR_INTRODUCTION)) return true;
+                if (ASKS_FOR_NAME.test(sentence)) nameExpected = true;
+            }
+        }
+    }
+
     return false;
 }
 
-function isFalsePositive(text: string): boolean {
-    return matchesAnyPattern(text, FALSE_POSITIVE_PHRASES);
-}
-
-function extractAllCapturedNames(text: string, patterns: RegExp[]): string[] {
-    const normalized = normalizeText(text);
-    const results: string[] = [];
-    for (const pattern of patterns) {
-        const match = normalized.match(pattern);
-        if (match?.[1]) {
-            results.push(match[1].trim());
-        }
-    }
-    return results;
-}
-
-function getAllNameVariants(character: Character): string[] {
-    const variants: string[] = [];
-    const seenLower = new Set<string>();
-    const addVariant = (v?: string) => {
-        const trimmed = v?.trim();
-        if (!trimmed) return;
-        const lower = trimmed.toLowerCase();
-        if (!seenLower.has(lower)) {
-            seenLower.add(lower);
-            variants.push(trimmed);
-        }
-    };
-    addVariant(character.name);
-    if (character.aliases) {
-        for (const alias of character.aliases) {
-            addVariant(alias);
-        }
-    }
-    return variants;
-}
-
-function matchCharacterVariantsInCapturedText(captured: string, character: Character): string[] {
-    const capturedLower = captured.toLowerCase().trim();
-    const matchedVariants: string[] = [];
-    for (const variant of getAllNameVariants(character)) {
-        const variantLower = variant.toLowerCase();
-        const escaped = variantLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (capturedLower === variantLower || new RegExp(`\\b${escaped}\\b`, 'i').test(capturedLower)) {
-            matchedVariants.push(variant);
-        }
-    }
-    return matchedVariants;
-}
-
-function findMentionedVariants(text: string, character: Character): string[] {
-    const normalized = normalizeText(text);
-    const mentioned: string[] = [];
-    for (const variant of getAllNameVariants(character)) {
-        const escaped = variant.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (new RegExp(`\\b${escaped}\\b`, 'i').test(normalized)) {
-            mentioned.push(variant);
-        }
-    }
-    return mentioned;
-}
-
-function isAffirmativeConfirmation(text: string): boolean {
-    return (
-        matchesAnyPattern(text, AFFIRMATIVE_CONFIRMATION_PATTERNS) &&
-        !matchesAnyPattern(text, NEGATIVE_REJECTION_PATTERNS)
-    );
+/**
+ * Adds the character's own names. Use it for prompts and tools, not for the
+ * record stored on a message, where an own name means "has revealed it".
+ */
+export function withOwnNames(
+    knownNames: Record<string, Record<string, boolean>>,
+    character: Character,
+): Record<string, Record<string, boolean>> {
+    const ownNames = Object.fromEntries(getAllNameVariants(character).map((name) => [name, true]));
+    return { ...knownNames, [character.id]: { ...knownNames[character.id], ...ownNames } };
 }
 
 // ─── Main Detection Function ──────────────────────────────────────
 
+/**
+ * Returns the names `authorCharacter` has learned: stored knowledge plus any
+ * reveal in the recent messages. The author's own name appears only once they
+ * have actually revealed it. `currentMessageText` is assumed to be theirs.
+ */
 export function detectName(
     authorCharacter: Character,
     filteredMessages: TextMessage[],
@@ -212,137 +167,38 @@ export function detectName(
 
     const unlockName = (charId: string, nameVariant: string) => {
         if (!charId || !nameVariant) return;
-        if (!result[charId]) result[charId] = {};
-        result[charId][nameVariant] = true;
+        (result[charId] ??= {})[nameVariant] = true;
     };
 
-    // 1. Seed from authorCharacter.knownCharacterNames and previous messages
-    if (authorCharacter.knownCharacterNames) {
-        for (const [charId, names] of Object.entries(authorCharacter.knownCharacterNames)) {
-            for (const n of names) unlockName(charId, n);
-        }
+    // 1. Carry over what the author already knew
+    for (const [charId, names] of Object.entries(authorCharacter.knownCharacterNames ?? {})) {
+        for (const name of names) unlockName(charId, name);
     }
-
     for (const msg of filteredMessages) {
-        if (msg.character.id === authorCharacter.id && msg.knownCharacterNames) {
-            for (const [charId, nameMap] of Object.entries(msg.knownCharacterNames)) {
-                for (const [nameVariant, isKnown] of Object.entries(nameMap)) {
-                    if (isKnown) unlockName(charId, nameVariant);
-                }
+        if (msg.character?.id !== authorCharacter.id) continue;
+        for (const [charId, nameMap] of Object.entries(msg.knownCharacterNames ?? {})) {
+            for (const [name, isKnown] of Object.entries(nameMap)) {
+                if (isKnown) unlockName(charId, name);
             }
         }
     }
 
-    // Author always knows all of their own names/aliases
-    if (authorCharacter.id) {
-        for (const name of getAllNameVariants(authorCharacter)) {
-            unlockName(authorCharacter.id, name);
-        }
+    // 2. Look for new reveals in the recent conversation
+    const messages: Utterance[] = filteredMessages
+        .slice(-RECENT_MESSAGE_WINDOW)
+        .map((m) => ({ speakerId: m.character?.id ?? '', text: observableText(m.text ?? '', m) }));
+    if (currentMessageText && currentMessageText !== filteredMessages[filteredMessages.length - 1]?.text) {
+        messages.push({ speakerId: authorCharacter.id, text: observableText(currentMessageText) });
     }
 
-    const textToEvaluate = currentMessageText || filteredMessages[filteredMessages.length - 1]?.text || '';
-    if (!textToEvaluate) return result;
-
-    // 2. Check recent conversation context (was a name asked or probed?)
-    let nameQuestionRecentlyAsked = false;
-    const recentProbedNamesByCharId = new Map<string, string[]>();
-
-    const recentWindow = filteredMessages.slice(-6);
-    for (const msg of recentWindow) {
-        if (
-            matchesAnyPattern(msg.text, NAME_REVEAL_QUESTION_PATTERNS) ||
-            matchesAnyPattern(msg.text, NAME_PERMISSION_QUESTION_PATTERNS)
-        ) {
-            nameQuestionRecentlyAsked = true;
-        }
-
-        // Check if someone probed a specific name, e.g., "Nilou, right?" or "Are you Nilou?"
-        const probedCaptures = extractAllCapturedNames(msg.text, CONTEXTUAL_PROBE_PATTERNS);
-        if (probedCaptures.length > 0) {
-            for (const otherMsg of filteredMessages) {
-                const candidateChar = otherMsg.character;
-                for (const captured of probedCaptures) {
-                    const matchedVariants = matchCharacterVariantsInCapturedText(captured, candidateChar);
-                    if (matchedVariants.length > 0) {
-                        const existing = recentProbedNamesByCharId.get(candidateChar.id) || [];
-                        recentProbedNamesByCharId.set(candidateChar.id, Array.from(new Set([...existing, ...matchedVariants])));
-                    }
-                }
-            }
-        }
-    }
-
-    const answerToNameQuestionPatterns = [
-        // Standalone or short answer when directly asked: "Nilou.", "Nilou!", "It's Nilou.", "Just Nilou."
-        new RegExp(`^\\s*(?:it's|it is|i'm|i am|just)?\\s*${NAME_CAPTURE}\\s*[.!?,]*\\s*$`, 'i'),
-    ];
-
-    // 3. Detect Self-Reveal in `textToEvaluate`
-    const authorMentionedVariants = findMentionedVariants(textToEvaluate, authorCharacter);
-    if (authorMentionedVariants.length > 0) {
-        const candidateCaptures = [
-            ...extractAllCapturedNames(textToEvaluate, SELF_NAME_REVEAL_PATTERNS),
-            ...extractAllCapturedNames(textToEvaluate, CONTEXTUAL_PROBE_PATTERNS),
-            ...(nameQuestionRecentlyAsked ? extractAllCapturedNames(textToEvaluate, answerToNameQuestionPatterns) : []),
-        ];
-
-        for (const captured of candidateCaptures) {
-            for (const matched of matchCharacterVariantsInCapturedText(captured, authorCharacter)) {
-                unlockName(authorCharacter.id, matched);
-            }
-        }
-    }
-
-    // 4. Detect Other Participants' Names (Self-Reveals, Confirmations, Probes, Direct Address)
-    const participants = new Map<string, Character>();
+    const characters = new Map<string, Character>([[authorCharacter.id, authorCharacter]]);
     for (const msg of filteredMessages) {
-        if (msg.character?.id && msg.character.id !== authorCharacter.id) {
-            participants.set(msg.character.id, msg.character);
-        }
+        if (msg.character) characters.set(msg.character.id, msg.character);
     }
 
-    // Evaluate both the latest message (`textToEvaluate`) and recent participant messages
-    const messagesToInspect: { speaker: Character | null; text: string }[] = [
-        ...recentWindow.map(m => ({ speaker: m.character, text: m.text })),
-        { speaker: null, text: textToEvaluate },
-    ];
-
-    for (const [, participant] of participants) {
-        // Case A: Participant was asked "Nilou, right?" / "Are you Nilou?" and replied "Yes" / "It's me" / "That's right"
-        const probedVariants = recentProbedNamesByCharId.get(participant.id);
-        if (probedVariants && probedVariants.length > 0) {
-            for (const entry of messagesToInspect) {
-                if ((!entry.speaker || entry.speaker.id === participant.id) && isAffirmativeConfirmation(entry.text)) {
-                    for (const variant of probedVariants) {
-                        unlockName(participant.id, variant);
-                    }
-                }
-            }
-        }
-
-        // Case B: Explicit name mention in current or recent messages
-        for (const entry of messagesToInspect) {
-            const mentionedVariants = findMentionedVariants(entry.text, participant);
-            if (mentionedVariants.length === 0) continue;
-
-            const captures: string[] = [];
-            if (!isFalsePositive(entry.text)) {
-                captures.push(...extractAllCapturedNames(entry.text, SELF_NAME_REVEAL_PATTERNS));
-            }
-            if (nameQuestionRecentlyAsked) {
-                captures.push(...extractAllCapturedNames(entry.text, answerToNameQuestionPatterns));
-            }
-            captures.push(
-                ...extractAllCapturedNames(entry.text, PASSIVE_ADDRESS_PATTERNS),
-                ...extractAllCapturedNames(entry.text, CONTEXTUAL_PROBE_PATTERNS),
-            );
-
-            for (const captured of captures) {
-                const matchedVariants = matchCharacterVariantsInCapturedText(captured, participant);
-                for (const matched of matchedVariants) {
-                    unlockName(participant.id, matched);
-                }
-            }
+    for (const [charId, character] of characters) {
+        for (const name of getAllNameVariants(character)) {
+            if (isNameRevealed(charId, name, messages)) unlockName(charId, name);
         }
     }
 
