@@ -145,6 +145,7 @@ interface DeferredCheckUpRecord {
     messageId: string | undefined;
     responseText: string;
     turnStartedAt: number;
+    isResumingExistingMessage?: boolean;
 }
 
 interface SingleTurnExecutionResult {
@@ -240,7 +241,7 @@ class ChatSessionCoordinator {
     private voiceTracker: StreamingVoiceTracker | null = null;
     private backgroundVoiceTracker: StreamingVoiceTracker | null = null;
     private backgroundVoiceMeta: DeferredCheckUpRecord | null = null;
-    private pendingInterruptedCheckUp: (DeferredCheckUpRecord & { wasVoiced: boolean }) | null = null;
+    private pendingInterruptedCheckUp: (DeferredCheckUpRecord & { wasVoiced: boolean; staminaConsumed: boolean }) | null = null;
     private wasStopped = false;
     private isSkippingThinking = false;
     private pendingSkipText: string | null = null;
@@ -514,11 +515,13 @@ class ChatSessionCoordinator {
                 responseText: finalSpokenText,
                 turnStartedAt: this.activeTurnStartedAt || Date.now(),
                 wasVoiced,
+                staminaConsumed: false,
             };
         } else if (this.backgroundVoiceMeta && this.backgroundVoiceMeta.sessionId === stateData.id) {
             this.pendingInterruptedCheckUp = {
                 ...this.backgroundVoiceMeta,
                 wasVoiced: true,
+                staminaConsumed: true,
             };
         }
     }
@@ -566,6 +569,8 @@ class ChatSessionCoordinator {
             turnEndedAt: settledAt,
             wasVoiced: interrupted.wasVoiced,
             additionalMediaDurationMs: 0,
+            staminaConsumed: interrupted.staminaConsumed,
+            isResumingExistingMessage: interrupted.isResumingExistingMessage,
             timelineId: interrupted.timelineId,
         }).finally(() => {
             if (this.isSessionActive(interrupted.sessionId) && !this.isPerceptualOutputActive()) {
@@ -1685,6 +1690,8 @@ class ChatSessionCoordinator {
         turnEndedAt: number;
         wasVoiced: boolean;
         additionalMediaDurationMs: number;
+        staminaConsumed?: boolean;
+        isResumingExistingMessage?: boolean;
         signal?: AbortSignal;
         timelineId?: number;
     }): Promise<void> {
@@ -1696,6 +1703,8 @@ class ChatSessionCoordinator {
             turnEndedAt,
             wasVoiced,
             additionalMediaDurationMs,
+            staminaConsumed = false,
+            isResumingExistingMessage = false,
             signal,
             timelineId,
         } = params;
@@ -1716,7 +1725,11 @@ class ChatSessionCoordinator {
             return;
         }
 
-        const k = (prevRec?.unreciprocatedCount || 0) + 1;
+        // First organic reply after protagonist activity starts at k = 0 (zero unreciprocated follow-ups so far);
+        // subsequent consecutive follow-ups increment k = 1, 2, ...
+        const k = prevRec
+            ? (isResumingExistingMessage ? prevRec.unreciprocatedCount : prevRec.unreciprocatedCount + 1)
+            : 0;
 
         const observableText = sanitizeToolSyntax(
             sanitizeThinkingSyntax(responseText),
@@ -1733,12 +1746,25 @@ class ChatSessionCoordinator {
         const currentLocation = getCurrentLocation(data, character, timelineId);
         const chatMultiplier = currentLocation?.chatStaminaRegenerationRateMultiplier ?? 1;
         const effectiveChatRate = baseChatRate * chatMultiplier;
-        const staminaRecoveryMs = (maxChat > 0 && maxChat !== Number.POSITIVE_INFINITY && effectiveChatRate > 0)
-            ? (chatCost / effectiveChatRate) * 1000
-            : 0;
+
+        // Only wait on stamina recovery if post-turn stamina actually dropped below the minimum needed to speak
+        let staminaRecoveryMs = 0;
+        if (maxChat > 0 && Number.isFinite(maxChat) && effectiveChatRate > 0) {
+            const latestCharMsg = findLatestMessage(data, character, undefined, timelineId)?.message;
+            const rawSavedChat = latestCharMsg?.remainingChatStamina;
+            const savedChat =
+                rawSavedChat !== undefined && Number.isFinite(rawSavedChat) ? rawSavedChat : maxChat;
+            const postTurnChatStamina = staminaConsumed
+                ? Math.max(0, savedChat)
+                : Math.max(0, savedChat - chatCost);
+            const minSpeakStamina = Math.min(1, maxChat);
+            const staminaDeficit =
+                postTurnChatStamina < minSpeakStamina ? minSpeakStamina - postTurnChatStamina : 0;
+            staminaRecoveryMs = staminaDeficit > 0 ? (staminaDeficit / effectiveChatRate) * 1000 : 0;
+        }
 
         let carriedDelayMs = 0;
-        if (prevEndAt !== undefined && prevDelayMs > 0) {
+        if (prevRec && prevEndAt !== undefined && prevDelayMs > 0) {
             const elapsedSincePrevEndMs = turnStartedAt > prevEndAt ? turnStartedAt - prevEndAt : 0;
             const extraQuietMs = elapsedSincePrevEndMs > prevDelayMs ? elapsedSincePrevEndMs - prevDelayMs : 0;
             carriedDelayMs = prevDelayMs / (1 + (extraQuietMs / prevDelayMs));
@@ -1749,7 +1775,6 @@ class ChatSessionCoordinator {
             return eff > 1.0 ? eff - 1.0 : 0;
         })();
 
-        const dmStartedAt = Date.now();
         const dmPacing = await this.computeCheckUpProbabilities(character, data, signal, timelineId);
         if (
             signal?.aborted ||
@@ -1758,7 +1783,6 @@ class ChatSessionCoordinator {
         ) {
             return;
         }
-        const dmElapsedMs = Date.now() - dmStartedAt;
 
         const rawInit = getEffectiveInitiativeWeight(character, profile);
         const initiative = rawInit > 0 ? rawInit : 0.1;
@@ -1776,7 +1800,7 @@ class ChatSessionCoordinator {
             Math.hypot(perceptualDurationMs, staminaRecoveryMs) / JEFFERSON_CONVERSATIONAL_LAPSE_MS,
         );
         const newThresholdExcess =
-            (carriedExcess + responseWeight * k) / (initiative * impatienceDrive);
+            (carriedExcess + responseWeight * (k + 1)) / (initiative * impatienceDrive);
 
         const sampledDelayMs = computePostDeliveryCheckUpDelayMs({
             character,
@@ -1792,9 +1816,13 @@ class ChatSessionCoordinator {
             timelineId,
         });
 
-        // Deduct wall-clock time already spent querying the Decision Model after delivery ended
-        const remainingDelayMs = sampledDelayMs > dmElapsedMs ? sampledDelayMs - dmElapsedMs : 0;
+        // Deduct all wall-clock time already spent since delivery ended (summarization + Decision Model query)
         const anchorNow = Date.now();
+        const postDeliveryElapsedMs = anchorNow > turnEndedAt ? anchorNow - turnEndedAt : 0;
+        const remainingDelayMs =
+            sampledDelayMs > postDeliveryElapsedMs ? sampledDelayMs - postDeliveryElapsedMs : 0;
+        const dueAt = anchorNow + remainingDelayMs;
+
         const sensoryClockStart =
             this.perceptualFloorReadyAt > anchorNow ? this.perceptualFloorReadyAt : anchorNow;
 
@@ -1803,7 +1831,7 @@ class ChatSessionCoordinator {
         this.lastSensoryUpdateAt[charKey] = sensoryClockStart;
         this.lastResponseEndAt[charKey] = turnEndedAt;
         this.lastRealTimeSequenceEndAt =
-            anchorNow + remainingDelayMs > this.lastRealTimeSequenceEndAt
+            dueAt > this.lastRealTimeSequenceEndAt
                 ? sensoryClockStart
                 : this.lastRealTimeSequenceEndAt;
 
@@ -1811,7 +1839,7 @@ class ChatSessionCoordinator {
             sessionId: data.id,
             character,
             timelineId,
-            dueAt: turnEndedAt + sampledDelayMs,
+            dueAt,
             turnEndedAt,
             sampledDelayMs,
             unreciprocatedCount: k,
@@ -1914,7 +1942,8 @@ class ChatSessionCoordinator {
         }
 
         if (baseThreshold > 1.0) {
-            const k = this.characterMind.getRecord(currentData.id, charKey)?.unreciprocatedCount || 0;
+            const rec = this.characterMind.getRecord(currentData.id, charKey);
+            const k = rec ? rec.unreciprocatedCount + 1 : 0;
             const rawImp = getEffectiveChatImpatienceSensitivity(character, currentData.profile);
             const impatience = rawImp > 0 ? rawImp : 0;
             if (impatience > 0) {
@@ -2105,6 +2134,8 @@ class ChatSessionCoordinator {
                     turnEndedAt: deliveredAt,
                     wasVoiced: scenePlayedTts || sceneVideoDurationMs > 0,
                     additionalMediaDurationMs: sceneVideoDurationMs,
+                    staminaConsumed: !item.isResumingExistingMessage,
+                    isResumingExistingMessage: item.isResumingExistingMessage,
                     signal,
                     timelineId: item.timelineId,
                 });
@@ -2412,7 +2443,7 @@ class ChatSessionCoordinator {
             },
             () => {
                 const now = Date.now();
-                return this.perceptualFloorReadyAt > now ? this.perceptualFloorReadyAt - now : 0;
+                return this.activeSceneMediaUntil > now ? this.activeSceneMediaUntil - now : 0;
             },
             (data: InteractionData) => this.getActivePromptBlocks(data),
             () => useEntitiesStore.getState().allRawInteractionDataShells,
@@ -2519,6 +2550,7 @@ class ChatSessionCoordinator {
         let activeData = currentData;
         const expectedSessionId = currentData.id;
         const ownerEpoch = expectedEpoch ?? this.currentLockEpoch;
+        const wasCallerResumingExistingMessage = Boolean(resumingMessageId);
         const isSuperseded = () =>
             this.currentLockEpoch !== ownerEpoch ||
             this.wasStopped ||
@@ -3096,6 +3128,7 @@ class ChatSessionCoordinator {
                             messageId: resumingMessageId,
                             responseText: result.rawText,
                             turnStartedAt,
+                            isResumingExistingMessage: wasCallerResumingExistingMessage,
                         };
                         this.backgroundVoiceTracker = trackerToFlush;
                         this.backgroundVoiceMeta = bgRecord;
@@ -3147,6 +3180,8 @@ class ChatSessionCoordinator {
                                             turnEndedAt: bgEndedAt,
                                             wasVoiced: true,
                                             additionalMediaDurationMs: 0,
+                                            staminaConsumed: !completedMeta.isResumingExistingMessage,
+                                            isResumingExistingMessage: completedMeta.isResumingExistingMessage,
                                             timelineId: completedMeta.timelineId,
                                         }).finally(() => {
                                             if (
@@ -3186,6 +3221,9 @@ class ChatSessionCoordinator {
                 this.activeMessageId = null;
             }
 
+            // Capture delivery timestamp immediately when visible/audible output finishes, BEFORE background summarization
+            const deliveredAt = Date.now();
+
             if (!turnProducedResponse && createdPlaceholderId && this.currentLockEpoch === ownerEpoch && this.isSessionActive(expectedSessionId)) {
                 const latestMsg = getMessageById(activeData, createdPlaceholderId)?.message;
                 const hasTextContent = Boolean(latestMsg && hasText(latestMsg) && latestMsg.text.trim().length > 0);
@@ -3223,19 +3261,21 @@ class ChatSessionCoordinator {
                         messageId: resumingMessageId,
                         responseText: currentExistingText,
                         turnStartedAt,
+                        isResumingExistingMessage: wasCallerResumingExistingMessage,
                     };
                 } else if (!handedOffVoiceTrackerToContinue) {
-                    const deliveredAt = Date.now();
                     const cleanObservable = sanitizeToolSyntax(
                         sanitizeThinkingSyntax(currentExistingText),
                         undefined,
                         true,
                     ).trim();
-                    const holdOffMs = turnWasVoiced
+                    const rawHoldOffMs = turnWasVoiced
                         ? HELDNER_VOICELESS_STOP_SILENCE_MS
                         : computeSilentReadingDurationMs(cleanObservable);
+                    const elapsedPostDeliveryMs = Math.max(0, Date.now() - deliveredAt);
+                    const remainingHoldOffMs = Math.max(0, rawHoldOffMs - elapsedPostDeliveryMs);
 
-                    this.anchorPerceptualFloorState(holdOffMs, {
+                    this.anchorPerceptualFloorState(remainingHoldOffMs, {
                         hadAudioOutput: turnWasVoiced,
                     });
 
@@ -3257,6 +3297,8 @@ class ChatSessionCoordinator {
                         turnEndedAt: deliveredAt,
                         wasVoiced: turnWasVoiced,
                         additionalMediaDurationMs: 0,
+                        staminaConsumed: false,
+                        isResumingExistingMessage: wasCallerResumingExistingMessage,
                         signal: this.abortController?.signal,
                         timelineId,
                     });
@@ -4173,6 +4215,7 @@ class ChatSessionCoordinator {
             ? this.activeSpeakerTimelineId
             : this.backgroundVoiceMeta?.timelineId;
         const stoppedStartedAt = this.activeTurnStartedAt || this.backgroundVoiceMeta?.turnStartedAt || Date.now();
+        const wasStoppedBackgroundVoice = !this.activeSpeaker && Boolean(this.backgroundVoiceMeta);
         const hadActiveVoice = Boolean(this.voiceTracker || this.backgroundVoiceTracker);
 
         this.wasStopped = true;
@@ -4305,6 +4348,7 @@ class ChatSessionCoordinator {
                     turnEndedAt: stoppedAt,
                     wasVoiced: hadActiveVoice,
                     additionalMediaDurationMs: 0,
+                    staminaConsumed: wasStoppedBackgroundVoice,
                     timelineId: stoppedTimelineId,
                 }).finally(() => {
                     if (this.isSessionActive(sessionIdAtStop) && !this.isPerceptualOutputActive()) {

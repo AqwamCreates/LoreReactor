@@ -98,6 +98,7 @@ export function createDemoData(): DemoDataBundle {
     description: `${TEMP_NOTICE} Default orchestration profile with hybrid retrieval, dynamic name reveal, and co-located participant scope.`,
     autonomousMode: false,
     autonomousInteractionIntervalMs: 30000,
+    proactiveMode: false,
     realTimeMode: false,
     realTimeInteractionIntervalMs: 100,
     enableVisualPerception: false,
