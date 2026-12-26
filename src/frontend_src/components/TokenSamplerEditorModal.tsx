@@ -1,7 +1,7 @@
 // src/frontend_src/components/TokenSamplerEditorModal.tsx
 
 import type React from 'react';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import type { TokenSampler, StopPattern } from '../types';
 import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { SliderInput } from './SliderInput';
@@ -185,7 +185,18 @@ export function TokenSamplerEditorModal() {
     const [stopPatternSearch, setStopPatternSearch] = useState('');
     const [maxTokens, setMaxTokens] = useState<number>(existingTokenSampler?.maximumNumberOfTokens || 2048);
     const [errors, setErrors] = useState<{ name?: string }>({});
-    const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
+    const paramListRef = useRef<HTMLDivElement | null>(null);
+    const activePointerIdRef = useRef<number | null>(null);
+    const previewKeysRef = useRef<string[] | null>(null);
+
+    const [draggedKey, setDraggedKey] = useState<string | null>(null);
+    const [previewParamKeys, setPreviewParamKeys] = useState<string[] | null>(null);
+
+    const displayedParamKeys = useMemo(
+        () => (previewParamKeys ?? activeParamKeys).filter(k => Boolean(PARAMETER_CONFIGS[k])),
+        [previewParamKeys, activeParamKeys]
+    );
 
     const handleParameterChange = (key: string, value: number | string | boolean) => {
         setParameters(prev => ({ ...prev, [key]: value }));
@@ -254,34 +265,99 @@ export function TokenSamplerEditorModal() {
         onClose();
     };
 
-    const handleDragStart = (e: React.DragEvent, index: number) => {
-        if (isReadOnly) return;
-        setDraggedIndex(index);
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', String(index));
-        setTimeout(() => { (e.target as HTMLElement).style.opacity = '0.5'; }, 0);
+    const resetDragState = (pointerId?: number) => {
+        if (
+            pointerId !== undefined &&
+            paramListRef.current?.hasPointerCapture(pointerId)
+        ) {
+            paramListRef.current.releasePointerCapture(pointerId);
+        }
+        activePointerIdRef.current = null;
+        previewKeysRef.current = null;
+        setDraggedKey(null);
+        setPreviewParamKeys(null);
     };
 
-    const handleDragEnd = (e: React.DragEvent) => {
-        (e.target as HTMLElement).style.opacity = '1';
-        setDraggedIndex(null);
-    };
+    const handleDragHandlePointerDown = (e: React.PointerEvent<HTMLDivElement>, key: string) => {
+        if (isReadOnly || e.button !== 0) return;
 
-    const handleDragOver = (e: React.DragEvent) => {
         e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
+        paramListRef.current?.setPointerCapture(e.pointerId);
+        activePointerIdRef.current = e.pointerId;
+
+        const initialOrder = activeParamKeys.filter(k => Boolean(PARAMETER_CONFIGS[k]));
+        previewKeysRef.current = initialOrder;
+        setDraggedKey(key);
+        setPreviewParamKeys(initialOrder);
     };
 
-    const handleDrop = (e: React.DragEvent, dropIndex: number) => {
-        e.preventDefault();
-        if (isReadOnly) return;
-        const dragIndex = Number.parseInt(e.dataTransfer.getData('text/plain'));
-        if (Number.isNaN(dragIndex) || dragIndex === dropIndex) return;
-        const newOrder = [...activeParamKeys];
-        const [removed] = newOrder.splice(dragIndex, 1);
-        newOrder.splice(dropIndex, 0, removed);
-        setActiveParamKeys(newOrder);
-        setDraggedIndex(null);
+    const handleParamListPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (
+            isReadOnly ||
+            activePointerIdRef.current !== e.pointerId ||
+            !draggedKey ||
+            !previewKeysRef.current ||
+            !paramListRef.current
+        ) {
+            return;
+        }
+
+        const currentOrder = previewKeysRef.current;
+        const currentIndex = currentOrder.indexOf(draggedKey);
+        if (currentIndex === -1) return;
+
+        const rowElements = paramListRef.current.children;
+        let targetIndex = currentIndex;
+
+        // Check downward displacement across row midpoints
+        for (let i = currentIndex + 1; i < rowElements.length; i++) {
+            const rect = rowElements[i].getBoundingClientRect();
+            if (e.clientY > rect.top + rect.height / 2) {
+                targetIndex = i;
+            } else {
+                break;
+            }
+        }
+
+        // Check upward displacement if we didn't move down
+        if (targetIndex === currentIndex) {
+            for (let i = currentIndex - 1; i >= 0; i--) {
+                const rect = rowElements[i].getBoundingClientRect();
+                if (e.clientY < rect.top + rect.height / 2) {
+                    targetIndex = i;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        if (targetIndex !== currentIndex) {
+            const nextOrder = [...currentOrder];
+            const [moved] = nextOrder.splice(currentIndex, 1);
+            nextOrder.splice(targetIndex, 0, moved);
+            previewKeysRef.current = nextOrder;
+            setPreviewParamKeys(nextOrder);
+        }
+    };
+
+    const handleParamListPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (activePointerIdRef.current !== e.pointerId) return;
+
+        const finalOrder = previewKeysRef.current;
+        resetDragState(e.pointerId);
+
+        if (
+            finalOrder &&
+            (finalOrder.length !== activeParamKeys.length ||
+                finalOrder.some((k, idx) => k !== activeParamKeys[idx]))
+        ) {
+            setActiveParamKeys(finalOrder);
+        }
+    };
+
+    const handleParamListPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (activePointerIdRef.current !== e.pointerId) return;
+        resetDragState(e.pointerId);
     };
 
     const availableParamOptions = useMemo<DropdownOption<string>[]>(
@@ -357,28 +433,51 @@ export function TokenSamplerEditorModal() {
                         </div>
                         <div className="editor-section">
                             <div className="tokenSampler-section-header editor-section-title">
-                                <span>Active Parameters ({activeParamKeys.length})</span>
+                                <span>Active Parameters ({displayedParamKeys.length})</span>
                                 {!isReadOnly && <span className="tokenSampler-drag-hint">↕ Drag To Reorder</span>}
                             </div>
-                            <div className="tokenSampler-param-list">
-                                {activeParamKeys.length === 0 && (
+                            <div
+                                ref={paramListRef}
+                                className="tokenSampler-param-list"
+                                onPointerMove={handleParamListPointerMove}
+                                onPointerUp={handleParamListPointerUp}
+                                onPointerCancel={handleParamListPointerCancel}
+                                onLostPointerCapture={() => {
+                                    if (activePointerIdRef.current !== null) {
+                                        resetDragState();
+                                    }
+                                }}
+                            >
+                                {displayedParamKeys.length === 0 && (
                                     <div className="tokenSampler-stop-empty">No active parameters.{!isReadOnly && ' Add some below.'}</div>
                                 )}
-                                {activeParamKeys.map((key, index) => {
+                                {displayedParamKeys.map((key) => {
                                     const config = PARAMETER_CONFIGS[key];
-                                    if (!config) return null;
-                                    const isDragging = draggedIndex === index;
+                                    const isDragging = draggedKey === key;
                                     return (
                                         <div
                                             key={key}
-                                            draggable={!isReadOnly}
-                                            onDragStart={(e) => handleDragStart(e, index)}
-                                            onDragEnd={handleDragEnd}
-                                            onDragOver={handleDragOver}
-                                            onDrop={(e) => handleDrop(e, index)}
                                             className={`tokenSampler-param-row ${isDragging ? 'tokenSampler-param-dragging' : ''}`}
+                                            style={{
+                                                opacity: isDragging ? 0.85 : 1,
+                                                borderColor: isDragging ? 'var(--accent)' : undefined,
+                                                boxShadow: isDragging ? '0 4px 12px rgba(0, 0, 0, 0.25)' : undefined,
+                                                position: 'relative',
+                                                zIndex: isDragging ? 2 : 1,
+                                            }}
                                         >
-                                            <div className="tokenSampler-drag-handle" title="Drag to reorder">⋮⋮</div>
+                                            <div
+                                                className="tokenSampler-drag-handle"
+                                                title={isReadOnly ? undefined : 'Drag to reorder'}
+                                                onPointerDown={(e) => handleDragHandlePointerDown(e, key)}
+                                                style={{
+                                                    cursor: isReadOnly ? 'default' : isDragging ? 'grabbing' : 'grab',
+                                                    touchAction: isReadOnly ? 'auto' : 'none',
+                                                    userSelect: 'none',
+                                                }}
+                                            >
+                                                ⋮⋮
+                                            </div>
                                             <div className="tokenSampler-param-content">
                                                 {!config.isBoolean && !config.isString ? (
                                                     <>

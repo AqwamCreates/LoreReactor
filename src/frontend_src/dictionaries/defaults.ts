@@ -315,6 +315,7 @@ export const defaultInputStrategyPositions: promptBlockType[] = [
     'Memory Prompt',
     'Events',
     'View-Specific Instructions',
+    'Mind Control Prompts',
     'Text Injection',
 ];
 
@@ -353,6 +354,7 @@ export const defaultInputStrategy: promptBlockType[] = [
     'Repetition Removal',
     'Events',
     'View-Specific Instructions',
+    'Mind Control Prompts',
     'Text Injection',
 ];
 
