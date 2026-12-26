@@ -649,6 +649,8 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
  	* Google's Gemini 4 Argon: For the middle-to-last mile coding tasks for high quality output despite slow throughput. Apparently, this model got taken away at 24 December 2026, presumably because I was using it excessively.
 
+	* Google's Gemini 4 Carbon: Apparently, good enough to be a replacement for Argon albeit a bit faster. Comes with a drawback that this model like to "add" codes to solve problems for things already have being solved due to this model does not catch the solved path already and assume that the solved path does not exist yet.
+
 	* Google's Gemini 4 Hydrogen (Extra Reasoning) and Flash (High Reasoning): For quick and simple tasks.
 
 	* Google's Gemini Flash Lite (High Reasoning): Surprisingly decent if I were to purposely pair it with Hydrogen / Flash as part of initial exploration or last mile polish.
