@@ -478,7 +478,10 @@ export class CharacterActor {
         const isCoLocatedWithProtagonist = !hasLocations || speakerCurrentLocId === protagLocId;
 
         const narratorBehaviour = data.profile?.textGenerationBehaviourOnNarration ?? 'wait';
-        const bargeInArmedByTurn = isCoLocatedWithProtagonist && narratorBehaviour !== 'continue';
+        const bargeInArmedByTurn =
+            Boolean(params.voiceTracker) &&
+            isCoLocatedWithProtagonist &&
+            narratorBehaviour !== 'continue';
         if (bargeInArmedByTurn) {
             getSpeechToTextModelEngine().setBargeInMode(true);
         }
@@ -1069,6 +1072,9 @@ export class CharacterActor {
                         const targetMsg = { ...msgs[targetIdx] } as ChatMessage | WhisperMessage | ToolMessage | NarrationMessage;
                         targetMsg.text = rawText;
 
+                        if (targetMsg.messageType !== 'narration') {
+                            targetMsg.knownCharacterNames = knownCharacterNames;
+                        }
                         if (newExecutionResults.length > 0 && targetMsg.messageType !== 'narration') {
                             targetMsg.toolExecutionResults = [
                                 ...(targetMsg.toolExecutionResults || []),
@@ -1203,7 +1209,9 @@ export class CharacterActor {
                     const unsub = useGenerationStore.subscribe((genState) => {
                         if (!genState.isNarrating) {
                             unsub();
-                            getSpeechToTextModelEngine().setBargeInMode(false);
+                            if (!useGenerationStore.getState().isTurnActive) {
+                                getSpeechToTextModelEngine().setBargeInMode(false);
+                            }
                         }
                     });
                 } else {

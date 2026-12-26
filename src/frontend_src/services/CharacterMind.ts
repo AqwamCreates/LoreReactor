@@ -109,6 +109,7 @@ export class CharacterMind {
     private isRunning = false;
     private isExecuting = false;
     private runGeneration = 0;
+    private turnGeneration = 0;
 
     private executor: ProactiveTurnExecutor | null = null;
     private checkCanAct: (() => boolean) | null = null;
@@ -402,12 +403,19 @@ export class CharacterMind {
                 }
             }
 
+            const myTurnId = ++this.turnGeneration;
             this.isExecuting = true;
             const turnAbortController = new AbortController();
             this.abortController = turnAbortController;
 
+            const isTurnStale = () =>
+                !this.isRunning ||
+                this.runGeneration !== myRunId ||
+                this.turnGeneration !== myTurnId ||
+                turnAbortController.signal.aborted;
+
             const safeSetData = (updated: InteractionData): void => {
-                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) return;
+                if (isTurnStale()) return;
                 setDataFn(updated);
             };
 
@@ -438,7 +446,7 @@ export class CharacterMind {
                     },
                 );
 
-                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
+                if (isTurnStale()) {
                     return;
                 }
 
@@ -457,7 +465,7 @@ export class CharacterMind {
                 if (result && result.interactionData.id === freshDataAfterTurn.id) {
                     const dataWithTools = processPendingToolActions(result.interactionData);
 
-                    if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
+                    if (isTurnStale()) {
                         return;
                     }
 
@@ -497,7 +505,8 @@ export class CharacterMind {
                         if (
                             !preTurnMessageIds.has(m.id) &&
                             (m.messageType === 'chat' || m.messageType === 'whisper') &&
-                            m.character?.id
+                            m.character?.id &&
+                            Boolean(m.text)
                         ) {
                             producedMessageKeys.add(getCharacterTimelineKey(m.character.id, m.timelineId));
                         }
@@ -551,7 +560,7 @@ export class CharacterMind {
                 }
                 releaseRunLockOnce();
             } finally {
-                if (this.runGeneration === myRunId) {
+                if (this.runGeneration === myRunId && this.turnGeneration === myTurnId) {
                     this.isExecuting = false;
                     if (this.abortController === turnAbortController) {
                         this.abortController = null;
@@ -559,7 +568,7 @@ export class CharacterMind {
                 }
                 releaseRunLockOnce();
 
-                if (this.isRunning && this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
+                if (this.isRunning && this.runGeneration === myRunId && !this.isExecuting) {
                     this.armTimer(myRunId);
                 }
             }
@@ -567,13 +576,17 @@ export class CharacterMind {
     }
 
     public abortCurrentTurn(): void {
+        this.turnGeneration++;
+        this.isExecuting = false;
         if (this.abortController) {
             this.abortController.abort();
+            this.abortController = null;
         }
     }
 
     public stop(clearRecords = false): void {
         this.runGeneration++;
+        this.turnGeneration++;
         this.isRunning = false;
         this.isExecuting = false;
 

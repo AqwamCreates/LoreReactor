@@ -13,7 +13,6 @@ import {
 import {
     computeGlobalScore,
     computeAutonomousTickDelay,
-    HELDNER_VOICELESS_STOP_SILENCE_MS,
     JEFFERSON_CONVERSATIONAL_LAPSE_MS,
 } from '../utilities/characterRealismLogic';
 import {
@@ -55,11 +54,13 @@ function selectMostUrgentInstance(
 }
 
 export class CharacterSoul {
+    private sessionId: string | null = null;
     private timeoutId: ReturnType<typeof setTimeout> | null = null;
     private abortController: AbortController | null = null;
     private isRunning = false;
     private isExecuting = false;
     private runGeneration = 0;
+    private turnGeneration = 0;
     private consecutiveNoOpTicks = 0;
     private acquireLock: (() => boolean) | null = null;
     private releaseLock: (() => void) | null = null;
@@ -75,13 +76,19 @@ export class CharacterSoul {
     }
 
     private sanitizeDelayMs(delayMs: number, fallbackMs: number): number {
-        const safe = Number.isFinite(delayMs) ? delayMs : fallbackMs;
-        return safe > HELDNER_VOICELESS_STOP_SILENCE_MS
-            ? Math.round(safe)
-            : HELDNER_VOICELESS_STOP_SILENCE_MS;
+        const candidate = Number.isFinite(delayMs) ? delayMs : fallbackMs;
+        return Number.isFinite(candidate) && candidate > 0 ? Math.ceil(candidate) : 0;
+    }
+
+    private syncSession(sessionId: string): void {
+        if (this.sessionId !== sessionId) {
+            this.sessionId = sessionId;
+            this.consecutiveNoOpTicks = 0;
+        }
     }
 
     private resolveNextTickDelay(data: InteractionData): number {
+        this.syncSession(data.id);
         const baseLapseMs = this.resolveBaseLapseMs(data);
         const aiInstances = getCharacterTimelineInstances(data).filter(
             inst => !inst.isProtagonistInstance && isInstanceConscious(data, inst),
@@ -91,17 +98,14 @@ export class CharacterSoul {
         }
 
         const mostUrgent = selectMostUrgentInstance(aiInstances, data);
-        let rawDelayMs = computeAutonomousTickDelay(mostUrgent.character, data, mostUrgent.timelineId);
+        const sampledDelayMs = computeAutonomousTickDelay(
+            mostUrgent.character,
+            data,
+            mostUrgent.timelineId,
+        );
+        const backoffScale = 1 + this.consecutiveNoOpTicks * 0.5;
 
-        if (this.consecutiveNoOpTicks > 0) {
-            const backoffMultiplier = Math.min(4, 1 + this.consecutiveNoOpTicks * 0.5);
-            const noOpFloorMs = baseLapseMs * backoffMultiplier;
-            if (rawDelayMs < noOpFloorMs) {
-                rawDelayMs = noOpFloorMs;
-            }
-        }
-
-        return this.sanitizeDelayMs(rawDelayMs, baseLapseMs);
+        return this.sanitizeDelayMs(sampledDelayMs * backoffScale, baseLapseMs);
     }
 
     start(
@@ -120,6 +124,8 @@ export class CharacterSoul {
             this.stop();
             return;
         }
+
+        this.syncSession(initialData.id);
 
         if (this.isRunning) return;
         const myRunId = ++this.runGeneration;
@@ -172,17 +178,17 @@ export class CharacterSoul {
                 return;
             }
 
+            this.syncSession(data.id);
             const baseLapseMs = this.resolveBaseLapseMs(data);
 
             if (!checkCanAct()) {
-                const holdOffDelay = Math.max(baseLapseMs, this.resolveNextTickDelay(data));
                 this.scheduleNextTick(
                     executor,
                     checkCanAct,
                     getData,
                     setData,
                     onSpeakerChange,
-                    holdOffDelay,
+                    this.resolveNextTickDelay(data),
                     myRunId,
                 );
                 return;
@@ -217,14 +223,13 @@ export class CharacterSoul {
             const releaseLockFn = this.releaseLock;
 
             if (!checkCanAct() || (acquireLockFn && !acquireLockFn())) {
-                const retryDelay = Math.max(baseLapseMs, this.resolveNextTickDelay(data));
                 this.scheduleNextTick(
                     executor,
                     checkCanAct,
                     getData,
                     setData,
                     onSpeakerChange,
-                    retryDelay,
+                    this.resolveNextTickDelay(data),
                     myRunId,
                 );
                 return;
@@ -250,20 +255,46 @@ export class CharacterSoul {
                 return;
             }
 
+            const preTurnMessageIds = new Set<string>();
+            for (const msgs of Object.values(data.interactionHistories || {})) {
+                for (const m of msgs) {
+                    preTurnMessageIds.add(m.id);
+                }
+            }
+
+            const myTurnId = ++this.turnGeneration;
             this.isExecuting = true;
             const turnAbortController = new AbortController();
             this.abortController = turnAbortController;
 
+            const isTurnStale = () =>
+                !this.isRunning ||
+                this.runGeneration !== myRunId ||
+                this.turnGeneration !== myTurnId ||
+                turnAbortController.signal.aborted;
+
             const safeSetData = (updated: InteractionData): void => {
-                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) return;
+                if (isTurnStale()) return;
                 setData(updated);
             };
 
-            let didExecuteTurn = false;
+            let didProduceSpokenMessage = false;
             const trackedExecutor: AutonomousTurnExecutor = async (d, c, sig, tId) => {
                 const outcome = await executor(d, c, sig, tId);
                 if (outcome) {
-                    didExecuteTurn = true;
+                    for (const msgs of Object.values(outcome.interactionData.interactionHistories || {})) {
+                        for (const m of msgs) {
+                            if (
+                                !preTurnMessageIds.has(m.id) &&
+                                (m.messageType === 'chat' || m.messageType === 'whisper') &&
+                                Boolean(m.text)
+                            ) {
+                                didProduceSpokenMessage = true;
+                                break;
+                            }
+                        }
+                        if (didProduceSpokenMessage) break;
+                    }
                 }
                 return outcome;
             };
@@ -282,14 +313,8 @@ export class CharacterSoul {
                     },
                 );
 
-                if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
+                if (isTurnStale()) {
                     return;
-                }
-
-                if (didExecuteTurn) {
-                    this.consecutiveNoOpTicks = 0;
-                } else {
-                    this.consecutiveNoOpTicks++;
                 }
 
                 const freshDataAfterTurn = getData();
@@ -304,17 +329,20 @@ export class CharacterSoul {
                     return;
                 }
 
+                let didMutateSession = didProduceSpokenMessage;
+
                 if (result && result.interactionData.id === freshDataAfterTurn.id) {
                     const dataWithTools = processPendingToolActions(result.interactionData);
 
-                    if (!this.isRunning || this.runGeneration !== myRunId || turnAbortController.signal.aborted) {
+                    if (isTurnStale()) {
                         return;
                     }
 
                     const hadPostSequenceMutation = dataWithTools !== result.interactionData;
                     const hadSequenceMutation = result.interactionData !== data;
 
-                    if (didExecuteTurn || hadSequenceMutation || hadPostSequenceMutation) {
+                    if (didProduceSpokenMessage || hadSequenceMutation || hadPostSequenceMutation) {
+                        didMutateSession = true;
                         const mergedScenes =
                             freshDataAfterTurn.scenes || dataWithTools.scenes
                                 ? {
@@ -335,6 +363,12 @@ export class CharacterSoul {
                     }
                 }
 
+                if (didMutateSession) {
+                    this.consecutiveNoOpTicks = 0;
+                } else {
+                    this.consecutiveNoOpTicks++;
+                }
+
                 const finalData = getData() ?? data;
                 if (!finalData.profile?.autonomousMode) {
                     this.stop();
@@ -343,66 +377,53 @@ export class CharacterSoul {
 
                 // Release turn lock BEFORE scheduling the next tick so perception suppression syncs cleanly
                 releaseRunLockOnce();
-
-                if (this.isRunning && this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
-                    const dynamicDelay = this.resolveNextTickDelay(finalData);
-                    this.scheduleNextTick(
-                        executor,
-                        checkCanAct,
-                        getData,
-                        setData,
-                        onSpeakerChange,
-                        dynamicDelay,
-                        myRunId,
-                    );
-                }
             } catch (e) {
                 if ((e as Error).name !== 'AbortError') {
                     console.warn('CharacterSoul evaluation failed:', e);
                 }
                 this.consecutiveNoOpTicks++;
                 releaseRunLockOnce();
-
-                const freshData = getData();
-                if (
-                    this.isRunning &&
-                    this.runGeneration === myRunId &&
-                    !turnAbortController.signal.aborted &&
-                    freshData?.profile?.autonomousMode
-                ) {
-                    const recoveryDelay = this.resolveNextTickDelay(freshData);
-                    this.scheduleNextTick(
-                        executor,
-                        checkCanAct,
-                        getData,
-                        setData,
-                        onSpeakerChange,
-                        recoveryDelay,
-                        myRunId,
-                    );
-                } else if (this.runGeneration === myRunId && !turnAbortController.signal.aborted) {
-                    this.stop();
-                }
             } finally {
-                if (this.runGeneration === myRunId) {
+                if (this.runGeneration === myRunId && this.turnGeneration === myTurnId) {
                     this.isExecuting = false;
                     if (this.abortController === turnAbortController) {
                         this.abortController = null;
                     }
                 }
                 releaseRunLockOnce();
+
+                if (this.isRunning && this.runGeneration === myRunId && !this.isExecuting && this.timeoutId === null) {
+                    const latestData = getData();
+                    if (latestData?.profile?.autonomousMode) {
+                        this.scheduleNextTick(
+                            executor,
+                            checkCanAct,
+                            getData,
+                            setData,
+                            onSpeakerChange,
+                            this.resolveNextTickDelay(latestData),
+                            myRunId,
+                        );
+                    } else {
+                        this.stop();
+                    }
+                }
             }
         }, safeDelay);
     }
 
     abortCurrentTurn(): void {
+        this.turnGeneration++;
+        this.isExecuting = false;
         if (this.abortController) {
             this.abortController.abort();
+            this.abortController = null;
         }
     }
 
     stop(): void {
         this.runGeneration++;
+        this.turnGeneration++;
         this.isRunning = false;
         this.isExecuting = false;
         this.consecutiveNoOpTicks = 0;
