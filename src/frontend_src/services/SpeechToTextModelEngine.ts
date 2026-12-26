@@ -159,7 +159,6 @@ function getMaxWindowRms(buffer: Float32Array, windowSize = 512): number {
         const rms = Math.sqrt(sum / windowSize);
         if (rms > maxRms) maxRms = rms;
     }
-
     if (i < buffer.length) {
         let sum = 0;
         const remaining = buffer.length - i;
@@ -169,7 +168,6 @@ function getMaxWindowRms(buffer: Float32Array, windowSize = 512): number {
         const rms = Math.sqrt(sum / remaining);
         if (rms > maxRms) maxRms = rms;
     }
-
     return maxRms;
 }
 
@@ -234,7 +232,11 @@ export class SpeechToTextModelEngine {
     private processorNode: ScriptProcessorNode | null = null;
     private muteGainNode: GainNode | null = null;
     private resumeGestureHandler: (() => void) | null = null;
-    private captureEpoch = 0;
+
+    // Separate stream lifecycle epoch from utterance capture epoch so session switches
+    // discard pending audio without killing an in-progress startAutoListening() call.
+    private streamEpoch = 0;
+    private utteranceEpoch = 0;
     private activeCaptureSessionId: string | null = null;
 
     private preRollChunks: Float32Array[] = [];
@@ -250,9 +252,9 @@ export class SpeechToTextModelEngine {
     private silenceTimer: ReturnType<typeof setTimeout> | null = null;
     private hasDetectedSpeech = false;
     private isSpeechConfirmed = false;
+    private hasAnnouncedSpeechRecording = false;
     private confirmedSpeechFrames = 0;
     private onAutoSend: ((text: string) => void) | null = null;
-
     private silenceThresholdMs = 1400;
     private activationRmsThreshold = sliderToRms(18);
     private silenceRmsThreshold = sliderToRms(8);
@@ -295,12 +297,12 @@ export class SpeechToTextModelEngine {
                 this.isDuckingActive = false;
                 this.bargeInCallbacks?.onDuckChange(false, 1.0);
             }
-
             if (!this.hasWonBargeInRoll) {
                 if (this.hasDetectedSpeech) {
                     this.clearSilenceCountdown();
                     this.hasDetectedSpeech = false;
                     this.isSpeechConfirmed = false;
+                    this.hasAnnouncedSpeechRecording = false;
                     this.confirmedSpeechFrames = 0;
                     this.audioChunks = [];
                 }
@@ -312,13 +314,20 @@ export class SpeechToTextModelEngine {
                 this.postBargeInTailHoldUntil = Date.now() + HELDNER_VOICELESS_STOP_SILENCE_MS;
                 voiceActivityDetectionEngine.resetState?.();
                 this.lastVadResetTime = Date.now();
-
                 if (this.isStreamActive && this.isAutoListening && !this.isTranscribingNow) {
                     this.setStatus('listening');
                 }
             }
             this.hasWonBargeInRoll = false;
         } else {
+            // Clear any unconfirmed transient noise buffered prior to barge-in arming
+            if (this.isAutoListening && this.hasDetectedSpeech && !this.isSpeechConfirmed) {
+                this.clearSilenceCountdown();
+                this.hasDetectedSpeech = false;
+                this.hasAnnouncedSpeechRecording = false;
+                this.confirmedSpeechFrames = 0;
+                this.audioChunks = [];
+            }
             this.hasWonBargeInRoll = false;
             this.isCandidateSuspended = false;
             this.isDuckingActive = false;
@@ -460,10 +469,11 @@ export class SpeechToTextModelEngine {
     }
 
     discardPendingUtterance(): void {
-        this.captureEpoch++;
+        this.utteranceEpoch++;
         this.clearSilenceCountdown();
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
+        this.hasAnnouncedSpeechRecording = false;
         this.confirmedSpeechFrames = 0;
         this.hasWonBargeInRoll = false;
         this.pendingInterruptedTurnSettlement = false;
@@ -484,10 +494,9 @@ export class SpeechToTextModelEngine {
         this.isTranscribingNow = false;
         voiceActivityDetectionEngine.resetState?.();
         this.lastVadResetTime = Date.now();
-
         if (this.isStreamActive && this.isAutoListening) {
             this.setStatus('listening');
-        } else if (!this.isStreamActive) {
+        } else if (!this.isStreamActive && this.status !== 'loading') {
             this.setStatus('idle');
         }
     }
@@ -496,9 +505,11 @@ export class SpeechToTextModelEngine {
         if (this.isPaused !== paused) {
             this.isPaused = paused;
             if (paused) {
+                this.utteranceEpoch++;
                 this.clearSilenceCountdown();
                 this.hasDetectedSpeech = false;
                 this.isSpeechConfirmed = false;
+                this.hasAnnouncedSpeechRecording = false;
                 this.confirmedSpeechFrames = 0;
                 this.hasWonBargeInRoll = false;
                 if (this.isCandidateSuspended) {
@@ -515,7 +526,8 @@ export class SpeechToTextModelEngine {
                 this.preRollChunks = [];
                 this.preRollSampleCount = 0;
                 this.vadRemainder = new Float32Array(0);
-                if (this.isStreamActive && this.isAutoListening && !this.isTranscribingNow) {
+                this.isTranscribingNow = false;
+                if (this.isStreamActive && this.isAutoListening) {
                     this.setStatus('listening');
                 }
             } else {
@@ -658,10 +670,9 @@ export class SpeechToTextModelEngine {
         activePort: number | undefined = this.runtimePort,
     ): Promise<string> {
         if (!activeModel) throw new Error('No SpeechToTextModel configured.');
-
         const backend = activeModel.backend;
-        let url = '';
 
+        let url = '';
         if (backend === 'Other') {
             url = activeModel.model || '';
             if (!url) throw new Error("Custom URL is required in 'Model' for 'Other' backend.");
@@ -681,12 +692,11 @@ export class SpeechToTextModelEngine {
         const fileToUpload = audioPayload instanceof File
             ? audioPayload
             : new File([audioPayload], 'audio.wav', { type: 'audio/wav' });
-
         formData.append('file', fileToUpload);
+
         if (activeModel.model && backend !== 'Other') {
             formData.append('model', activeModel.model);
         }
-
         const effectiveLang = language || activeModel.language;
         if (effectiveLang) {
             formData.append('language', effectiveLang);
@@ -698,6 +708,7 @@ export class SpeechToTextModelEngine {
         }
 
         const resolvedReq = this.applyCorsBypassIfNeeded(backend, url, headers, formData);
+
         const response = await fetch(resolvedReq.url, {
             method: 'POST',
             headers: resolvedReq.headers,
@@ -744,7 +755,6 @@ export class SpeechToTextModelEngine {
             try {
                 const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
                 let float32Array = audioBuffer.getChannelData(0);
-
                 if (audioBuffer.numberOfChannels > 1) {
                     const ch1 = audioBuffer.getChannelData(1);
                     const mixed = new Float32Array(float32Array.length);
@@ -753,11 +763,9 @@ export class SpeechToTextModelEngine {
                     }
                     float32Array = mixed;
                 }
-
                 const options: any = { chunk_length_s: 30, stride_length_s: 5 };
                 const effectiveLang = language || activeModel?.language;
                 if (effectiveLang) options.language = effectiveLang;
-
                 const result = await this.pipeline(float32Array, options);
                 return result.text?.trim() ?? '';
             } finally {
@@ -774,15 +782,17 @@ export class SpeechToTextModelEngine {
         options?: AutoListenOptions
     ): Promise<boolean> {
         if (this.status === 'loading' || this.status === 'transcribing') return false;
+
         if (!this.hasTranscriptionTarget()) {
             console.warn('[SpeechToTextModelEngine] No Speech-to-Text model or strategy configured.');
             return false;
         }
 
-        const myEpoch = ++this.captureEpoch;
+        const myStreamEpoch = ++this.streamEpoch;
+        this.utteranceEpoch++;
         this.setStatus('loading');
         await yieldToPaint();
-        if (myEpoch !== this.captureEpoch) {
+        if (myStreamEpoch !== this.streamEpoch) {
             this.setStatus('idle');
             return false;
         }
@@ -790,7 +800,7 @@ export class SpeechToTextModelEngine {
         try {
             if (this.shouldUseInBrowserTransformers()) {
                 const loaded = await this.load();
-                if (!loaded || myEpoch !== this.captureEpoch) {
+                if (!loaded || myStreamEpoch !== this.streamEpoch) {
                     this.setStatus('idle');
                     return false;
                 }
@@ -801,10 +811,11 @@ export class SpeechToTextModelEngine {
             }
 
             this.updateAutoOptions(options ?? {});
+
             this.useVad = true;
             this.isVadBusy = false;
-            this.isVadInitializing = true;
 
+            this.isVadInitializing = true;
             const vadInit = voiceActivityDetectionEngine.initialize().then((ok) => {
                 if (!ok && voiceActivityDetectionEngine.getError()) {
                     this.useVad = false;
@@ -816,8 +827,9 @@ export class SpeechToTextModelEngine {
             }).finally(() => {
                 this.isVadInitializing = false;
             });
+
             await Promise.race([vadInit, new Promise<boolean>(res => setTimeout(() => res(false), 2500))]);
-            if (myEpoch !== this.captureEpoch) {
+            if (myStreamEpoch !== this.streamEpoch) {
                 this.setStatus('idle');
                 return false;
             }
@@ -825,13 +837,14 @@ export class SpeechToTextModelEngine {
             this.isAutoListening = true;
             this.hasDetectedSpeech = false;
             this.isSpeechConfirmed = false;
+            this.hasAnnouncedSpeechRecording = false;
             this.confirmedSpeechFrames = 0;
             this.hasWonBargeInRoll = false;
             this.pendingInterruptedTurnSettlement = false;
             this.activeCaptureSessionId = null;
             this.onAutoSend = onAutoSend;
 
-            const ok = await this.initAudioStream(onPartial, 'listening', myEpoch);
+            const ok = await this.initAudioStream(onPartial, 'listening', myStreamEpoch);
             if (!ok) {
                 this.isAutoListening = false;
                 this.setStatus('idle');
@@ -850,6 +863,7 @@ export class SpeechToTextModelEngine {
     ): Promise<boolean> {
         if (this.status === 'loading' || this.status === 'transcribing') return false;
         if (this.isStreamActive && !this.isAutoListening) return true;
+
         if (!this.hasTranscriptionTarget()) {
             console.warn('[SpeechToTextModelEngine] No Speech-to-Text model or strategy configured.');
             return false;
@@ -857,13 +871,13 @@ export class SpeechToTextModelEngine {
 
         const interruptedActiveTurn = this.isBargeInMode;
         this.pendingInterruptedTurnSettlement = interruptedActiveTurn;
-
         this.bargeInCallbacks?.onSpeechRecordingStart();
 
-        const myEpoch = ++this.captureEpoch;
+        const myStreamEpoch = ++this.streamEpoch;
+        this.utteranceEpoch++;
         this.setStatus('loading');
         await yieldToPaint();
-        if (myEpoch !== this.captureEpoch) {
+        if (myStreamEpoch !== this.streamEpoch) {
             this.settlePendingInterruptionIfNeeded(false);
             this.setStatus('idle');
             return false;
@@ -872,7 +886,7 @@ export class SpeechToTextModelEngine {
         try {
             if (this.shouldUseInBrowserTransformers()) {
                 const loaded = await this.load();
-                if (!loaded || myEpoch !== this.captureEpoch) {
+                if (!loaded || myStreamEpoch !== this.streamEpoch) {
                     this.settlePendingInterruptionIfNeeded(false);
                     this.setStatus('idle');
                     return false;
@@ -886,13 +900,14 @@ export class SpeechToTextModelEngine {
             this.isAutoListening = false;
             this.hasDetectedSpeech = true;
             this.isSpeechConfirmed = true;
+            this.hasAnnouncedSpeechRecording = true;
             this.confirmedSpeechFrames = MIN_CONFIRMED_SPEECH_FRAMES;
             this.hasWonBargeInRoll = true;
             this.activeCaptureSessionId = useChatStore.getState().interactionData?.id ?? null;
             this.useVad = false;
             this.onAutoSend = null;
 
-            const ok = await this.initAudioStream(onPartialTranscription, 'recording', myEpoch);
+            const ok = await this.initAudioStream(onPartialTranscription, 'recording', myStreamEpoch);
             if (!ok) {
                 this.settlePendingInterruptionIfNeeded(false);
                 this.setStatus('idle');
@@ -910,7 +925,6 @@ export class SpeechToTextModelEngine {
         const targetSamples = Math.round(this.sourceSampleRate * PRE_ROLL_DURATION_SECONDS);
         this.preRollChunks.push(chunk);
         this.preRollSampleCount += chunk.length;
-
         while (this.preRollChunks.length > 1 && this.preRollSampleCount - (this.preRollChunks.at(0)?.length ?? 0) >= targetSamples) {
             const removed = this.preRollChunks.shift()!;
             this.preRollSampleCount -= removed.length;
@@ -921,7 +935,6 @@ export class SpeechToTextModelEngine {
         const combined = new Float32Array(this.vadRemainder.length + chunk.length);
         combined.set(this.vadRemainder, 0);
         combined.set(chunk, this.vadRemainder.length);
-
         if (combined.length > MAX_VAD_QUEUE_SAMPLES) {
             this.vadRemainder = combined.slice(combined.length - MAX_VAD_QUEUE_SAMPLES);
         } else {
@@ -929,16 +942,26 @@ export class SpeechToTextModelEngine {
         }
     }
 
+    private promoteConfirmedAutoRecording(): void {
+        if (this.hasAnnouncedSpeechRecording || this.isBargeInMode || this.isPaused) return;
+        this.hasAnnouncedSpeechRecording = true;
+        this.bargeInCallbacks?.onSpeechRecordingStart();
+        this.setStatus('recording');
+    }
+
     private beginSpeechCapture(peakRms: number, vadProb: number, initialConfirmedFrames: number): void {
         if (this.hasDetectedSpeech || this.isPaused) return;
+
         this.hasDetectedSpeech = true;
         this.activeCaptureSessionId = useChatStore.getState().interactionData?.id ?? null;
         this.confirmedSpeechFrames = initialConfirmedFrames;
         this.isSpeechConfirmed = this.confirmedSpeechFrames >= MIN_CONFIRMED_SPEECH_FRAMES;
+        this.hasAnnouncedSpeechRecording = false;
         this.hasWonBargeInRoll = !this.isBargeInMode;
         this.audioChunks = [...this.preRollChunks];
         this.preRollChunks = [];
         this.preRollSampleCount = 0;
+
         this.clearSilenceCountdown();
 
         if (this.isBargeInMode) {
@@ -950,9 +973,8 @@ export class SpeechToTextModelEngine {
                 this.isDuckingActive = true;
                 this.bargeInCallbacks?.onDuckChange(true, this.getDuckGainRatio());
             }
-        } else {
-            this.bargeInCallbacks?.onSpeechRecordingStart();
-            this.setStatus('recording');
+        } else if (this.isSpeechConfirmed) {
+            this.promoteConfirmedAutoRecording();
         }
 
         console.log(`[SpeechToTextModelEngine] Voice activated (peakRms=${peakRms.toFixed(5)}, threshold=${this.activationRmsThreshold.toFixed(5)}, vadProb=${vadProb.toFixed(2)}, confirmed=${this.isSpeechConfirmed}, bargeIn=${this.isBargeInMode})`);
@@ -991,7 +1013,7 @@ export class SpeechToTextModelEngine {
                     this.beginSpeechCapture(peakRms, vadProb, coincidentConfirmedFrames);
                 }
             } else if (!this.useVad && peakRms >= this.activationRmsThreshold) {
-                this.beginSpeechCapture(peakRms, 1.0, MIN_CONFIRMED_SPEECH_FRAMES);
+                this.beginSpeechCapture(peakRms, 1.0, 1);
             }
             if (!this.hasDetectedSpeech) return;
         } else {
@@ -1017,6 +1039,10 @@ export class SpeechToTextModelEngine {
             }
         }
 
+        if (!this.isBargeInMode && this.isSpeechConfirmed && !this.hasAnnouncedSpeechRecording) {
+            this.promoteConfirmedAutoRecording();
+        }
+
         if (this.isBargeInMode && this.isSpeechConfirmed && !this.hasWonBargeInRoll) {
             if (!wasConfirmedBefore) {
                 const cancelledPreText = this.bargeInCallbacks?.onConfirmedSpeechStart() ?? false;
@@ -1026,6 +1052,7 @@ export class SpeechToTextModelEngine {
                     this.isBargeInMode = false;
                     this.isCandidateSuspended = false;
                     this.isDuckingActive = false;
+                    this.hasAnnouncedSpeechRecording = true;
                     this.bargeInCallbacks?.onSpeechRecordingStart();
                     this.setStatus('recording');
                 }
@@ -1056,6 +1083,7 @@ export class SpeechToTextModelEngine {
                         this.isBargeInMode = false;
                         this.isCandidateSuspended = false;
                         this.isDuckingActive = false;
+                        this.hasAnnouncedSpeechRecording = true;
                         this.bargeInCallbacks?.onSpeechRecordingStart();
                         this.setStatus('recording');
                         break;
@@ -1064,9 +1092,13 @@ export class SpeechToTextModelEngine {
             }
         }
 
-        const isCurrentlyVoicing = vadValid
-            ? (vadProb >= this.vadProbabilityThreshold && peakRms >= this.silenceRmsThreshold)
-            : (peakRms >= this.silenceRmsThreshold);
+        const isCurrentlyVoicing = this.isSpeechConfirmed
+            ? (vadValid
+                ? (vadProb >= this.vadProbabilityThreshold && peakRms >= this.silenceRmsThreshold)
+                : (peakRms >= this.silenceRmsThreshold))
+            : (vadValid
+                ? anyCoincidentActiveFrame
+                : (peakRms >= this.activationRmsThreshold));
 
         if (isCurrentlyVoicing) {
             this.clearSilenceCountdown();
@@ -1086,36 +1118,39 @@ export class SpeechToTextModelEngine {
     }
 
     private async processVadQueue(): Promise<void> {
+        if (this.isVadBusy) return;
         this.isVadBusy = true;
         try {
-            let maxProb = -1;
-            let maxRms = 0;
-            let coincidentConfirmedFrames = 0;
-            let anyCoincidentActiveFrame = false;
-            const activeFrames: { frameRms: number; prob: number }[] = [];
-
             while (this.vadRemainder.length >= 512 && this.isStreamActive && this.isAutoListening && !this.isTranscribingNow && !this.isPaused) {
-                const frame = this.vadRemainder.slice(0, 512);
-                this.vadRemainder = this.vadRemainder.slice(512);
+                let maxProb = -1;
+                let maxRms = 0;
+                let coincidentConfirmedFrames = 0;
+                let anyCoincidentActiveFrame = false;
+                const activeFrames: { frameRms: number; prob: number }[] = [];
 
-                let sum = 0;
-                for (let i = 0; i < 512; i++) {
-                    sum += frame[i] * frame[i];
+                while (this.vadRemainder.length >= 512 && this.isStreamActive && this.isAutoListening && !this.isTranscribingNow && !this.isPaused) {
+                    const frame = this.vadRemainder.slice(0, 512);
+                    this.vadRemainder = this.vadRemainder.slice(512);
+
+                    let sum = 0;
+                    for (let i = 0; i < 512; i++) {
+                        sum += frame[i] * frame[i];
+                    }
+                    const frameRms = Math.sqrt(sum / 512);
+                    if (frameRms > maxRms) maxRms = frameRms;
+
+                    const prob = await voiceActivityDetectionEngine.processChunk(frame);
+                    if (prob > maxProb) maxProb = prob;
+
+                    if (frameRms >= this.activationRmsThreshold && prob >= this.vadProbabilityThreshold) {
+                        coincidentConfirmedFrames++;
+                        anyCoincidentActiveFrame = true;
+                        activeFrames.push({ frameRms, prob });
+                    }
                 }
-                const frameRms = Math.sqrt(sum / 512);
-                if (frameRms > maxRms) maxRms = frameRms;
 
-                const prob = await voiceActivityDetectionEngine.processChunk(frame);
-                if (prob > maxProb) maxProb = prob;
-
-                if (frameRms >= this.activationRmsThreshold && prob >= this.vadProbabilityThreshold) {
-                    coincidentConfirmedFrames++;
-                    anyCoincidentActiveFrame = true;
-                    activeFrames.push({ frameRms, prob });
-                }
+                this.handleDetectionResult(maxRms, maxProb, coincidentConfirmedFrames, anyCoincidentActiveFrame, activeFrames);
             }
-
-            this.handleDetectionResult(maxRms, maxProb, coincidentConfirmedFrames, anyCoincidentActiveFrame, activeFrames);
         } catch {
             this.handleDetectionResult(0, -1, 0, false, []);
         } finally {
@@ -1161,7 +1196,6 @@ export class SpeechToTextModelEngine {
         }
 
         const vadReady = this.useVad && voiceActivityDetectionEngine.isReady();
-
         if (vadReady) {
             this.appendVadSamples(vadInput);
             if (!this.isVadBusy && this.vadRemainder.length >= 512) {
@@ -1183,7 +1217,7 @@ export class SpeechToTextModelEngine {
     private async initAudioStream(
         onPartial: (text: string) => void,
         initialStatus: 'listening' | 'recording',
-        expectedEpoch: number,
+        expectedStreamEpoch: number,
     ): Promise<boolean> {
         try {
             this.mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -1195,7 +1229,7 @@ export class SpeechToTextModelEngine {
                 },
             });
 
-            if (expectedEpoch !== this.captureEpoch) {
+            if (expectedStreamEpoch !== this.streamEpoch) {
                 this.cleanupAudio();
                 return false;
             }
@@ -1231,12 +1265,10 @@ export class SpeechToTextModelEngine {
 
             this.sourceSampleRate = this.audioContext.sampleRate;
             this.sourceNode = this.audioContext.createMediaStreamSource(this.mediaStream);
-
             this.muteGainNode = this.audioContext.createGain();
             this.muteGainNode.gain.value = 0;
 
             let usingWorklet = false;
-
             if (typeof AudioWorkletNode !== 'undefined' && this.audioContext.audioWorklet) {
                 let blobUrl: string | null = null;
                 try {
@@ -1244,7 +1276,7 @@ export class SpeechToTextModelEngine {
                     blobUrl = URL.createObjectURL(blob);
                     await this.audioContext.audioWorklet.addModule(blobUrl);
 
-                    if (expectedEpoch !== this.captureEpoch) {
+                    if (expectedStreamEpoch !== this.streamEpoch) {
                         this.cleanupAudio();
                         return false;
                     }
@@ -1256,7 +1288,6 @@ export class SpeechToTextModelEngine {
                             this.handleIncomingAudio(chunk);
                         }
                     };
-
                     this.sourceNode.connect(this.workletNode);
                     this.workletNode.connect(this.muteGainNode);
                     this.muteGainNode.connect(this.audioContext.destination);
@@ -1273,7 +1304,7 @@ export class SpeechToTextModelEngine {
                 }
             }
 
-            if (expectedEpoch !== this.captureEpoch) {
+            if (expectedStreamEpoch !== this.streamEpoch) {
                 this.cleanupAudio();
                 return false;
             }
@@ -1312,11 +1343,15 @@ export class SpeechToTextModelEngine {
 
     private async triggerAutoSend(): Promise<void> {
         if (!this.isAutoListening || !this.hasDetectedSpeech || this.isTranscribingNow || this.isPaused) return;
+
         this.clearSilenceCountdown();
 
-        const myEpoch = this.captureEpoch;
-        const originSessionId = this.activeCaptureSessionId ?? useChatStore.getState().interactionData?.id ?? null;
+        const myStreamEpoch = this.streamEpoch;
+        const myUtteranceEpoch = this.utteranceEpoch;
+        const isCurrentUtterance = () =>
+            myStreamEpoch === this.streamEpoch && myUtteranceEpoch === this.utteranceEpoch;
 
+        const originSessionId = this.activeCaptureSessionId ?? useChatStore.getState().interactionData?.id ?? null;
         const wasConfirmed = this.isSpeechConfirmed;
         const confirmedFrames = this.confirmedSpeechFrames;
         const wonBargeIn = this.hasWonBargeInRoll;
@@ -1324,6 +1359,7 @@ export class SpeechToTextModelEngine {
 
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
+        this.hasAnnouncedSpeechRecording = false;
         this.confirmedSpeechFrames = 0;
         this.hasWonBargeInRoll = false;
         this.activeCaptureSessionId = null;
@@ -1343,6 +1379,7 @@ export class SpeechToTextModelEngine {
         this.preRollChunks = [];
         this.preRollSampleCount = 0;
         this.vadRemainder = new Float32Array(0);
+
         voiceActivityDetectionEngine.resetState?.();
         this.lastVadResetTime = Date.now();
 
@@ -1380,11 +1417,18 @@ export class SpeechToTextModelEngine {
         }
 
         let textToSend: string | null = null;
+
         try {
-            const text = await this.transcribeChunks(chunksToProcess, totalSamples, captureRate, null);
+            const text = await this.transcribeChunks(
+                chunksToProcess,
+                totalSamples,
+                captureRate,
+                null,
+                isCurrentUtterance,
+            );
             const currentSessionId = useChatStore.getState().interactionData?.id ?? null;
             if (
-                myEpoch === this.captureEpoch &&
+                isCurrentUtterance() &&
                 !this.isPaused &&
                 (!originSessionId || currentSessionId === originSessionId) &&
                 text &&
@@ -1393,7 +1437,7 @@ export class SpeechToTextModelEngine {
                 textToSend = text;
             }
         } finally {
-            if (myEpoch === this.captureEpoch) {
+            if (isCurrentUtterance()) {
                 this.isTranscribingNow = false;
                 if (this.isAutoListening && this.isStreamActive) {
                     this.setStatus('listening');
@@ -1404,9 +1448,8 @@ export class SpeechToTextModelEngine {
         }
 
         const willSendMessage = Boolean(
-            textToSend && this.onAutoSend && myEpoch === this.captureEpoch && !this.isPaused,
+            textToSend && this.onAutoSend && isCurrentUtterance() && !this.isPaused,
         );
-
         this.settlePendingInterruptionIfNeeded(willSendMessage);
 
         if (willSendMessage && textToSend && this.onAutoSend) {
@@ -1416,18 +1459,25 @@ export class SpeechToTextModelEngine {
     }
 
     async stopRecording(): Promise<string | null> {
-        const myEpoch = ++this.captureEpoch;
+        const myStreamEpoch = ++this.streamEpoch;
+        const myUtteranceEpoch = ++this.utteranceEpoch;
+        const isCurrentUtterance = () =>
+            myStreamEpoch === this.streamEpoch && myUtteranceEpoch === this.utteranceEpoch;
+
         const originSessionId = this.activeCaptureSessionId ?? useChatStore.getState().interactionData?.id ?? null;
 
         if (!this.isStreamActive) {
             this.settlePendingInterruptionIfNeeded(false);
             return null;
         }
+
         const wasAutoListening = this.isAutoListening;
+
         this.isStreamActive = false;
         this.isAutoListening = false;
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
+        this.hasAnnouncedSpeechRecording = false;
         this.confirmedSpeechFrames = 0;
         this.hasWonBargeInRoll = false;
         if (this.isCandidateSuspended) {
@@ -1442,6 +1492,7 @@ export class SpeechToTextModelEngine {
         this.useVad = false;
         this.isVadBusy = false;
         this.clearSilenceCountdown();
+
         voiceActivityDetectionEngine.resetState?.();
         this.lastVadResetTime = Date.now();
 
@@ -1464,8 +1515,14 @@ export class SpeechToTextModelEngine {
         this.isTranscribingNow = true;
         let finalText: string | null = null;
         try {
-            const transcribed = await this.transcribeChunks(chunksToProcess, totalSamples, captureRate, partialCallback);
-            if (myEpoch !== this.captureEpoch) return null;
+            const transcribed = await this.transcribeChunks(
+                chunksToProcess,
+                totalSamples,
+                captureRate,
+                partialCallback,
+                isCurrentUtterance,
+            );
+            if (!isCurrentUtterance()) return null;
             if (originSessionId && useChatStore.getState().interactionData?.id !== originSessionId) {
                 this.pendingInterruptedTurnSettlement = false;
                 return null;
@@ -1474,7 +1531,7 @@ export class SpeechToTextModelEngine {
             console.log('[SpeechToTextModelEngine] Recording stopped.');
             return finalText;
         } finally {
-            if (myEpoch === this.captureEpoch) {
+            if (isCurrentUtterance()) {
                 this.isTranscribingNow = false;
                 this.setStatus('idle');
                 this.resetIdleTimer();
@@ -1489,11 +1546,13 @@ export class SpeechToTextModelEngine {
     }
 
     cancelRecording(): void {
-        this.captureEpoch++;
+        this.streamEpoch++;
+        this.utteranceEpoch++;
         this.isStreamActive = false;
         this.isAutoListening = false;
         this.hasDetectedSpeech = false;
         this.isSpeechConfirmed = false;
+        this.hasAnnouncedSpeechRecording = false;
         this.confirmedSpeechFrames = 0;
         this.hasWonBargeInRoll = false;
         if (this.isCandidateSuspended) {
@@ -1523,7 +1582,8 @@ export class SpeechToTextModelEngine {
         chunks: Float32Array[],
         totalNativeSamples: number,
         captureSampleRate: number,
-        onText: ((text: string) => void) | null
+        onText: ((text: string) => void) | null,
+        isCurrentUtterance: () => boolean = () => true,
     ): Promise<string | null> {
         const combinedNative = new Float32Array(totalNativeSamples);
         let offset = 0;
@@ -1536,6 +1596,8 @@ export class SpeechToTextModelEngine {
             ? await resampleOfflineTo16k(combinedNative, captureSampleRate)
             : combinedNative;
 
+        if (!isCurrentUtterance()) return null;
+
         const state = useChatStore.getState();
         if (state.activeSpeechToTextModelStrategy) {
             let strategyEngine: ReturnType<typeof getSpeechToTextModelStrategyEngine> | null = null;
@@ -1545,10 +1607,13 @@ export class SpeechToTextModelEngine {
                 strategyEngine = null;
             }
             if (strategyEngine) {
+                if (!isCurrentUtterance()) return null;
                 this.setStatus('transcribing');
                 await yieldToPaint();
+                if (!isCurrentUtterance()) return null;
                 try {
                     const text = await strategyEngine.transcribeBuffer(combined16k);
+                    if (!isCurrentUtterance()) return null;
                     if (text && text.length > 0 && onText) {
                         onText(text);
                     }
@@ -1566,13 +1631,16 @@ export class SpeechToTextModelEngine {
 
         if (isClientTransformers) {
             if (!this.pipeline || this.loading) {
+                if (!isCurrentUtterance()) return null;
                 this.setStatus('loading');
                 await yieldToPaint();
+                if (!isCurrentUtterance()) return null;
                 if (!this.pipeline && !this.loading) {
                     await this.load(activeModel);
                 } else if (this.loading) {
                     await this.loading;
                 }
+                if (!isCurrentUtterance()) return null;
                 if (this.isStreamActive) {
                     this.clearIdleTimer();
                 }
@@ -1580,8 +1648,10 @@ export class SpeechToTextModelEngine {
             if (!this.pipeline) return null;
         }
 
+        if (!isCurrentUtterance()) return null;
         this.setStatus('transcribing');
         await yieldToPaint();
+        if (!isCurrentUtterance()) return null;
 
         try {
             let text = '';
@@ -1597,6 +1667,8 @@ export class SpeechToTextModelEngine {
                 const wavBlob = encodeWav(combined16k, 16000);
                 text = await this.transcribeViaHttp(wavBlob, undefined, activeModel, activePort);
             }
+
+            if (!isCurrentUtterance()) return null;
 
             if (text.length > 0 && onText) {
                 onText(text);
