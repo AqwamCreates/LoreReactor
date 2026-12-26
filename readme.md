@@ -617,7 +617,7 @@ Rather than relying on naive timers or raw pixel/keypoint differences that make 
 
 * The major backward-incompatible changes are in this following order:
 
-	1. Addition of the `interactionHistories[location.id]`: While we previously had location systems, it had an issue where this is limited to regular expressions and for a single protagonist (a.k.a. user-controlled characters). Transitioning from `interactionHistory` to `interactionHistories[location.id]` in the `interactionData` object meant that we had to break dozens of service, component, hooks and utility files.
+	1. Addition of the `interactionHistories[location.id]`: While we previously had location systems, it had an issue where this is limited to regular expressions and for a single protagonist (a.k.a. user-controlled characters). Transitioning from `interactionHistory` to `interactionHistories[location.id]` in the `interactionData` object meant that we had to break dozens of service, component, hooks and utility files. Plus, the addition of several more character stats like maximum action stamina, action stamina regeneration rate and so on.
 
   	2. Addition of the multiplayer mode: I... I really don't know why... I have seriously have no idea why I added multiplayer other than "What if I implemented it?" Though, I did remember saying that it was great for resume. Yeah, that's pretty much it. Had to introduce read-only modals so that to inform users that these are host's assets and you can't edit them! This pretty much breaks every hooks I had related to the modal management since I was trying to differentiate between the host's and client's stuff.
  
