@@ -123,6 +123,9 @@ const BASELINE_POST_OFFSET_SPEECH_PLANNING_MS =
  */
 export const JEFFERSON_CONVERSATIONAL_LAPSE_MS = 1000;
 
+/** Maximum fraction of silent reading credited as concurrent during live text streaming */
+const MAX_STREAMING_CONCURRENT_READING_RATIO = 0.65;
+
 const HAN_IDEOGRAPH_REGEX = /\p{Script=Han}/u;
 const SYLLABIC_KANA_HANGUL_REGEX = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const WHITESPACE_OR_PUNCT_REGEX = /[\s\p{P}\p{S}]/u;
@@ -1540,6 +1543,7 @@ export function computeEffectiveSkip(
     data: InteractionData,
     triggeringMessageText?: string,
     timelineId?: number,
+    options?: { proactiveFollowUp?: boolean },
 ): number {
     const profile = data.profile;
     const resolvedTimeline = normalizeTimelineId(timelineId);
@@ -1562,7 +1566,8 @@ export function computeEffectiveSkip(
         resolvedTimeline,
     );
 
-    const monologueHazard = consecutiveTurns * 0.45;
+    const isProactiveFollowUp = Boolean(options?.proactiveFollowUp);
+    const monologueHazard = isProactiveFollowUp ? 0 : consecutiveTurns * 0.45;
     const depletionHazard =
         staminaRatio < 1 ? ((1 - staminaRatio) / (staminaRatio + 0.25)) * 0.25 : 0;
 
@@ -1588,7 +1593,7 @@ export function computeEffectiveSkip(
 
     const rawImpatience = getEffectiveChatImpatienceSensitivity(character, profile);
     const impatience = rawImpatience > 0 ? rawImpatience : 0;
-    const patienceHazard = 0.25 / (1 + impatience);
+    const patienceHazard = isProactiveFollowUp ? 0 : 0.25 / (1 + impatience);
 
     const totalSkipOdds =
         baseOdds + monologueHazard + depletionHazard + escapeHazard + patienceHazard;
@@ -1949,12 +1954,38 @@ export function computePostDeliveryCheckUpDelayMs(
         carriedDelayMs,
         dmCheckUpProb,
         dmWaitProb,
+        timelineId,
     } = params;
     const profile = data.profile;
+    const resolvedTimeline = normalizeTimelineId(timelineId);
 
-    const comprehensionShiftMs = wasVoiced
-        ? HELDNER_VOICELESS_STOP_SILENCE_MS
-        : computeHumanReadingAndInitDurationMs(observableText);
+    let comprehensionShiftMs = HELDNER_VOICELESS_STOP_SILENCE_MS;
+    let typingInitiationDemandMs = 0;
+
+    if (!wasVoiced && observableText) {
+        const fullReadingMs = computeSilentReadingDurationMs(observableText);
+        if (fullReadingMs > 0) {
+            const latestMsg = findLatestMessage(data, character, undefined, resolvedTimeline)?.message;
+            const streamSpanMs =
+                latestMsg && latestMsg.lastUpdatedTimestamp > latestMsg.firstCreatedTimestamp
+                    ? latestMsg.lastUpdatedTimestamp - latestMsg.firstCreatedTimestamp
+                    : 0;
+            const rawConcurrentReadingMs =
+                streamSpanMs > JEFFERSON_CONVERSATIONAL_LAPSE_MS
+                    ? streamSpanMs - JEFFERSON_CONVERSATIONAL_LAPSE_MS
+                    : 0;
+            const creditedConcurrentReadingMs = Math.min(
+                fullReadingMs * MAX_STREAMING_CONCURRENT_READING_RATIO,
+                rawConcurrentReadingMs,
+            );
+            comprehensionShiftMs = Math.max(
+                HELDNER_VOICELESS_STOP_SILENCE_MS,
+                fullReadingMs - creditedConcurrentReadingMs,
+            );
+            typingInitiationDemandMs = STANDARD_WORD_KEYSTROKES * DHAKAL_MEAN_INTER_KEYSTROKE_MS;
+        }
+    }
+
     const mediaShiftMs = additionalMediaDurationMs > 0 ? additionalMediaDurationMs : 0;
     const totalShiftMs = comprehensionShiftMs + mediaShiftMs;
 
@@ -1963,9 +1994,14 @@ export function computePostDeliveryCheckUpDelayMs(
         staminaRecoveryMs > 0 ? staminaRecoveryMs : 0,
     );
 
-    const k = unreciprocatedCount > 0 ? unreciprocatedCount : 1;
+    const k =
+        Number.isFinite(unreciprocatedCount) && unreciprocatedCount > 0
+            ? unreciprocatedCount
+            : 0;
     const baseDemandMs =
-        (carriedDelayMs > 0 ? carriedDelayMs : 0) + homeostaticAnchorMs * (1 + k);
+        (carriedDelayMs > 0 ? carriedDelayMs : 0) +
+        typingInitiationDemandMs +
+        homeostaticAnchorMs * (1 + k);
 
     const rawInitiative = getEffectiveInitiativeWeight(character, profile);
     const initiative = rawInitiative > 0 ? rawInitiative : 0.1;

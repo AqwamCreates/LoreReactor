@@ -12,7 +12,6 @@ import {
 } from './InteractionOrchestrator';
 import {
     computePostDeliveryCheckUpDelayMs,
-    HELDNER_VOICELESS_STOP_SILENCE_MS,
     JEFFERSON_CONVERSATIONAL_LAPSE_MS,
 } from '../utilities/characterRealismLogic';
 import {
@@ -27,8 +26,6 @@ import {
     parseCharacterTimelineKey,
 } from '../utilities/timelineLogic';
 import { processPendingToolActions } from './ToolExecutor';
-
-const MAX_SAFE_TIMEOUT_MS = 2_147_483_647;
 
 type ProactiveTurnExecutor = (
     data: InteractionData,
@@ -125,12 +122,8 @@ export class CharacterMind {
     private getPromptBlocks: ((data: InteractionData) => PromptBlock[]) | null = null;
     private getRawInteractionDataShells: (() => RawInteractionData[]) | null = null;
 
-    private sanitizeDelayMs(delayMs: number, fallbackMs: number): number {
-        const safe = Number.isFinite(delayMs) ? delayMs : fallbackMs;
-        const clampedMin = safe > HELDNER_VOICELESS_STOP_SILENCE_MS
-            ? Math.round(safe)
-            : HELDNER_VOICELESS_STOP_SILENCE_MS;
-        return clampedMin > MAX_SAFE_TIMEOUT_MS ? MAX_SAFE_TIMEOUT_MS : clampedMin;
+    private sanitizeDelayMs(delayMs: number): number {
+        return Number.isFinite(delayMs) && delayMs > 0 ? Math.ceil(delayMs) : 0;
     }
 
     public syncSession(sessionId: string): void {
@@ -280,7 +273,7 @@ export class CharacterMind {
         this.armTimer(myRunId);
     }
 
-    private armTimer(myRunId: number, minimumOverrideDelayMs = 0): void {
+    private armTimer(myRunId: number, retryDelayMs = 0): void {
         if (!this.isRunning || this.isExecuting || this.runGeneration !== myRunId) return;
 
         this.clearScheduledTimer();
@@ -300,8 +293,9 @@ export class CharacterMind {
         const now = Date.now();
         const dueRemainingMs = earliestDueAt > now ? earliestDueAt - now : 0;
         const holdOffMs = this.getHoldOffDelayMs ? this.getHoldOffDelayMs() : 0;
-        const rawDelayMs = Math.max(dueRemainingMs, holdOffMs, minimumOverrideDelayMs);
-        const safeDelayMs = this.sanitizeDelayMs(rawDelayMs, HELDNER_VOICELESS_STOP_SILENCE_MS);
+        const scheduledDelayMs = holdOffMs > dueRemainingMs ? holdOffMs : dueRemainingMs;
+        const rawDelayMs = retryDelayMs > scheduledDelayMs ? retryDelayMs : scheduledDelayMs;
+        const safeDelayMs = this.sanitizeDelayMs(rawDelayMs);
 
         this.timeoutId = setTimeout(async () => {
             this.timeoutId = null;
@@ -331,9 +325,13 @@ export class CharacterMind {
             }
 
             const activeHoldOffMs = this.getHoldOffDelayMs ? this.getHoldOffDelayMs() : 0;
-            if (!checkCanActFn() || activeHoldOffMs > 0) {
-                const retryFloor = Math.max(activeHoldOffMs, JEFFERSON_CONVERSATIONAL_LAPSE_MS);
-                this.armTimer(myRunId, retryFloor);
+            if (activeHoldOffMs > 0) {
+                this.armTimer(myRunId, activeHoldOffMs);
+                return;
+            }
+
+            if (!checkCanActFn()) {
+                this.armTimer(myRunId, JEFFERSON_CONVERSATIONAL_LAPSE_MS);
                 return;
             }
 
@@ -388,7 +386,15 @@ export class CharacterMind {
                 }
             }
 
-            // Consume dueAt before execution; if the character speaks, recordCheckUpState schedules the next one
+            // Snapshot pre-turn message IDs so we can detect produced replies (including 'continue' background TTS)
+            const preTurnMessageIds = new Set<string>();
+            for (const msgs of Object.values(currentData.interactionHistories || {})) {
+                for (const m of msgs) {
+                    preTurnMessageIds.add(m.id);
+                }
+            }
+
+            // Consume dueAt before execution; spoken replies are rescheduled via recordCheckUpState
             for (const key of dueKeys) {
                 const rec = this.records.get(key);
                 if (rec) {
@@ -406,7 +412,9 @@ export class CharacterMind {
             };
 
             let didExecuteTurn = false;
+            const attemptedKeys = new Set<string>();
             const trackedExecutor: ProactiveTurnExecutor = async (d, c, sig, tId) => {
+                attemptedKeys.add(getCharacterTimelineKey(c.id, tId));
                 const outcome = await executorFn(d, c, sig, tId);
                 if (outcome) {
                     didExecuteTurn = true;
@@ -423,6 +431,7 @@ export class CharacterMind {
                     safeSetData,
                     {
                         singleTurn: true,
+                        proactiveFollowUp: true,
                         excludeFromSequence: excludeFromSequence.size > 0 ? excludeFromSequence : undefined,
                         allPromptBlocks: this.getPromptBlocks ? this.getPromptBlocks(currentData) : undefined,
                         allRawInteractionDataShells: this.getRawInteractionDataShells ? this.getRawInteractionDataShells() : undefined,
@@ -482,33 +491,56 @@ export class CharacterMind {
                     return;
                 }
 
-                // If a due character chose silence / skipped, reschedule with progressive k+1 Wald backoff
-                if (!didExecuteTurn) {
-                    const postTurnAiByKey = this.pruneIneligibleDueSchedules(finalData);
-                    const settledNow = Date.now();
-                    for (const key of dueKeys) {
-                        const rec = this.records.get(key);
-                        const inst = postTurnAiByKey.get(key);
-                        if (!rec || rec.dueAt !== null || !inst) continue;
-
-                        const nextK = rec.unreciprocatedCount + 1;
-                        const backoffDelayMs = computePostDeliveryCheckUpDelayMs({
-                            character: inst.character,
-                            data: finalData,
-                            observableText: '',
-                            wasVoiced: true,
-                            additionalMediaDurationMs: 0,
-                            unreciprocatedCount: nextK,
-                            staminaRecoveryMs: 0,
-                            carriedDelayMs: rec.lastSampledDelayMs,
-                            timelineId: inst.timelineId,
-                        });
-
-                        rec.unreciprocatedCount = nextK;
-                        rec.lastTurnEndedAt = settledNow;
-                        rec.lastSampledDelayMs = backoffDelayMs;
-                        rec.dueAt = settledNow + backoffDelayMs;
+                const producedMessageKeys = new Set<string>();
+                for (const msgs of Object.values(finalData.interactionHistories || {})) {
+                    for (const m of msgs) {
+                        if (
+                            !preTurnMessageIds.has(m.id) &&
+                            (m.messageType === 'chat' || m.messageType === 'whisper') &&
+                            m.character?.id
+                        ) {
+                            producedMessageKeys.add(getCharacterTimelineKey(m.character.id, m.timelineId));
+                        }
                     }
+                }
+
+                const postTurnAiByKey = this.pruneIneligibleDueSchedules(finalData);
+                const settledNow = Date.now();
+                const anyMessageProduced = producedMessageKeys.size > 0;
+
+                for (const key of dueKeys) {
+                    if (producedMessageKeys.has(key)) {
+                        // Owned by recordCheckUpState (either already scheduled, or pending 'continue' TTS completion)
+                        continue;
+                    }
+
+                    const rec = this.records.get(key);
+                    const inst = postTurnAiByKey.get(key);
+                    if (!rec || rec.dueAt !== null || !inst) continue;
+
+                    // Only increment unreciprocatedCount when the character deliberately stayed silent / skipped;
+                    // preserve k on transient empty/failed inference or when another simultaneous due character took the floor
+                    const shouldIncrementBackoff = !anyMessageProduced && !attemptedKeys.has(key);
+                    const nextK = shouldIncrementBackoff
+                        ? rec.unreciprocatedCount + 1
+                        : rec.unreciprocatedCount;
+
+                    const nextDelayMs = computePostDeliveryCheckUpDelayMs({
+                        character: inst.character,
+                        data: finalData,
+                        observableText: '',
+                        wasVoiced: true,
+                        additionalMediaDurationMs: 0,
+                        unreciprocatedCount: nextK,
+                        staminaRecoveryMs: 0,
+                        carriedDelayMs: 0,
+                        timelineId: inst.timelineId,
+                    });
+
+                    rec.unreciprocatedCount = nextK;
+                    rec.lastTurnEndedAt = settledNow;
+                    rec.lastSampledDelayMs = nextDelayMs;
+                    rec.dueAt = settledNow + nextDelayMs;
                 }
 
                 // Release turn lock BEFORE re-arming so perception suppression syncs cleanly

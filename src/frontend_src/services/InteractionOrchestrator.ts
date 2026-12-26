@@ -48,6 +48,7 @@ import {
     computeSleepStimulusSalience,
     getLiveTotalStaminaRatio,
     computeInterSpeakerTurnOffsetMs,
+    getCompletedMessageTimestamp,
 } from '../utilities/characterRealismLogic';
 import {
     buildDecisionMultimodalContext,
@@ -71,6 +72,7 @@ type TurnExecutor = (
 
 export interface TurnSequenceOptions {
     singleTurn?: boolean;
+    proactiveFollowUp?: boolean;
     excludeFromSequence?: Set<string>;
     allPromptBlocks?: PromptBlock[];
     allRawInteractionDataShells?: RawInteractionData[];
@@ -140,6 +142,7 @@ async function computeNextSpeakerProbabilities(
     signal: AbortSignal,
     allPromptBlocks: PromptBlock[] = [],
     allRawInteractionDataShells: RawInteractionData[] = [],
+    proactiveFollowUp = false,
 ): Promise<Record<string, number> | undefined> {
     const dmEngine = getDecisionModelEngine();
     if (chatEligible.length === 0 || !dmEngine.isReady() || signal.aborted) return undefined;
@@ -195,6 +198,10 @@ async function computeNextSpeakerProbabilities(
 
     if (!recentMessagesText) return undefined;
 
+    const latestRelevantMsg = lastNMessages[lastNMessages.length - 1];
+    const lastCompletedAt = getCompletedMessageTimestamp(latestRelevantMsg);
+    const elapsedSilenceSec = Math.max(0, (Date.now() - lastCompletedAt) / 1000);
+
     const anchorInst = chatEligible[0];
     const anchorChar = participantById.get(anchorInst.character.id) || anchorInst.character;
     const { envStateText, images } = await buildDecisionMultimodalContext({
@@ -238,19 +245,28 @@ async function computeNextSpeakerProbabilities(
         ].filter(Boolean);
         characterPromptParts.push(charParts.join('\n'));
 
-        criteria[`speak:${key}`] = `${identityLabel} - speaks or responds to the conversation`;
-        criteria[`no_action:${key}`] = `${identityLabel} - takes no action and stays silent`;
+        criteria[`speak:${key}`] = proactiveFollowUp
+            ? `${identityLabel} - follows up proactively after ${elapsedSilenceSec.toFixed(1)}s of silence`
+            : `${identityLabel} - speaks or responds to the conversation`;
+        criteria[`no_action:${key}`] = proactiveFollowUp
+            ? `${identityLabel} - stays silent and gives more space`
+            : `${identityLabel} - takes no action and stays silent`;
     }
 
     const stateText = [
         envStateText,
         `Recent Messages:\n${recentMessagesText}`,
+        proactiveFollowUp
+            ? `Elapsed Silence Since Last Message: ${elapsedSilenceSec.toFixed(1)}s with no reply from the listener.`
+            : '',
     ].filter(Boolean).join('\n\n');
 
     const instructions = [
         participantMappingLines.length > 0 ? participantMappingLines.join('\n') : '',
         characterPromptParts.length > 0 ? characterPromptParts.join('\n\n') : '',
-        "Based on the environment, time, images, each character's prompt, name/aliases, and the recent messages, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?",
+        proactiveFollowUp
+            ? `A conversational silence of ${elapsedSilenceSec.toFixed(1)}s has elapsed without a reply. Based on the environment, time, images, each character's prompt, name/aliases, and the recent messages, should the character follow up proactively now or stay silent and give more space?`
+            : "Based on the environment, time, images, each character's prompt, name/aliases, and the recent messages, which character action (speaking/responding vs. taking no action and staying silent) is most natural next?",
     ].filter(Boolean).join('\n\n');
 
     const timeoutCtrl = new AbortController();
@@ -577,6 +593,7 @@ export async function runTurnSequence(
     };
 
     const profile: Profile | undefined = currentInteractionData.profile;
+    const isProactiveFollowUp = Boolean(options?.proactiveFollowUp);
 
     // Clone individual HistoryMessage wrappers so stamina regeneration/consumption never mutates
     // Zustand store references in-place or clobbers `deliveredAt` timestamps on aborted/silent ticks.
@@ -695,6 +712,7 @@ export async function runTurnSequence(
             workingData,
             triggeringMessageText,
             globalWinner.timelineId,
+            isProactiveFollowUp ? { proactiveFollowUp: true } : undefined,
         );
         if (Math.random() < effectiveSkip) {
             actedThisSequence.add(winnerKey);
@@ -733,6 +751,7 @@ export async function runTurnSequence(
                 abortController.signal,
                 options?.allPromptBlocks,
                 options?.allRawInteractionDataShells,
+                isProactiveFollowUp,
             );
             const decisionElapsedMs = Date.now() - decisionStartedAt;
 
@@ -821,7 +840,10 @@ export async function runTurnSequence(
             }
 
             const chatProb = getEffectiveChatProbability(speaker, profile);
-            if (chatProb < 1 && Math.random() >= chatProb) {
+            const failedChatProb = isProactiveFollowUp
+                ? chatProb <= 0
+                : (chatProb < 1 && Math.random() >= chatProb);
+            if (failedChatProb) {
                 actedThisSequence.add(speakerKey);
                 chatRefusedThisSequence.add(speakerKey);
                 if (options?.singleTurn) break;
@@ -1013,6 +1035,12 @@ export async function runTurnSequence(
 
             if (!sequenceCompleted) break;
         } else {
+            if (isProactiveFollowUp) {
+                actedThisSequence.add(winnerKey);
+                if (options?.singleTurn) break;
+                continue;
+            }
+
             // The stat winner is elsewhere: Ambient Action/Movement Turn
             const actionEligible = remaining.filter(inst => {
                 if (isExcludedKey(actedThisSequence, inst.character.id, inst.timelineId)) return false;

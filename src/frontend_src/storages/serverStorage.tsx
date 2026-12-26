@@ -2401,6 +2401,7 @@ const profileRepo = createRepository<Profile, RawProfile>({
       name: 'Unknown profile',
       autonomousMode: false,
       autonomousInteractionIntervalMs: 100,
+      proactiveMode: false,
       realTimeMode: false,
       realTimeInteractionIntervalMs: 1000,
       enableVisualPerception: false,
