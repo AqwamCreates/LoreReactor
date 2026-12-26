@@ -61,7 +61,6 @@ export function PriorityList<T extends string = string>({
                         <div
                             key={item}
                             {...getItemProps()}
-                            {...getHandleProps(item)}
                             style={{
                                 display: 'flex',
                                 alignItems: 'center',
@@ -75,11 +74,6 @@ export function PriorityList<T extends string = string>({
                                     : '1px solid var(--border)',
                                 borderRadius: '4px',
                                 fontSize: '0.75rem',
-                                cursor: disabled
-                                    ? 'default'
-                                    : isDraggingThis
-                                      ? 'grabbing'
-                                      : 'grab',
                                 opacity: isDraggingThis ? 0.85 : 1,
                                 boxShadow: isDraggingThis
                                     ? '0 4px 12px rgba(0, 0, 0, 0.25)'
@@ -87,12 +81,33 @@ export function PriorityList<T extends string = string>({
                                 zIndex: isDraggingThis ? 2 : 1,
                                 position: 'relative',
                                 transition: 'border 0.15s, background 0.15s, box-shadow 0.15s',
-                                userSelect: 'none',
-                                touchAction: disabled ? 'auto' : 'none',
                             }}
                         >
-                            <span style={{ opacity: 0.3, fontSize: '0.8rem', minWidth: '16px', textAlign: 'center' }}>☰</span>
-                            <span style={{ opacity: 0.5, minWidth: '16px', textAlign: 'center' }}>{index + 1}</span>
+                            <span
+                                {...getHandleProps(item, {
+                                    opacity: isDraggingThis ? 0.85 : 0.4,
+                                    fontSize: '0.85rem',
+                                    minWidth: '28px',
+                                    padding: '4px 6px',
+                                    margin: '-4px 0 -4px -6px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                })}
+                                title={disabled ? undefined : 'Drag to reorder'}
+                            >
+                                ☰
+                            </span>
+                            <span
+                                style={{
+                                    opacity: 0.5,
+                                    minWidth: '16px',
+                                    textAlign: 'center',
+                                    userSelect: 'none',
+                                }}
+                            >
+                                {index + 1}
+                            </span>
                             <span style={{ flex: 1 }}>{labels[item] ?? item}</span>
                             {!disabled && (
                                 <button

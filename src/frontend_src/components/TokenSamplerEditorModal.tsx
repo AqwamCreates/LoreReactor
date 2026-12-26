@@ -367,14 +367,12 @@ export function TokenSamplerEditorModal() {
                                             }}
                                         >
                                             <div
-                                                {...getHandleProps(key)}
+                                                {...getHandleProps(key, {
+                                                    minWidth: '32px',
+                                                    alignSelf: 'stretch',
+                                                })}
                                                 className="tokenSampler-drag-handle"
                                                 title={isReadOnly ? undefined : 'Drag to reorder'}
-                                                style={{
-                                                    cursor: isReadOnly ? 'default' : isDragging ? 'grabbing' : 'grab',
-                                                    touchAction: isReadOnly ? 'auto' : 'none',
-                                                    userSelect: 'none',
-                                                }}
                                             >
                                                 ⋮⋮
                                             </div>
