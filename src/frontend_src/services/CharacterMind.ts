@@ -5,13 +5,19 @@ import type {
     Character,
     PromptBlock,
     RawInteractionData,
+    ChatMessage,
+    HistoryMessage,
 } from '../types';
+import { useChatStore } from '../hooks/useChatStore';
+import { useGenerationStore } from '../hooks/useGenerationStore';
 import {
     runTurnSequence,
     type TurnExecutionOutcome,
 } from './InteractionOrchestrator';
 import {
     computePostDeliveryCheckUpDelayMs,
+    getCompletedMessageTimestamp,
+    getConsecutiveTurnsByCharacter,
     JEFFERSON_CONVERSATIONAL_LAPSE_MS,
 } from '../utilities/characterRealismLogic';
 import {
@@ -23,8 +29,10 @@ import { getCurrentLocationId } from '../utilities/locationLogic';
 import {
     getCharacterTimelineKey,
     getMaxCharacterTimelineId,
+    normalizeTimelineId,
     parseCharacterTimelineKey,
 } from '../utilities/timelineLogic';
+import { sanitizeThinkingSyntax, sanitizeToolSyntax } from '../utilities/promptLogic';
 import { processPendingToolActions } from './ToolExecutor';
 
 type ProactiveTurnExecutor = (
@@ -51,6 +59,10 @@ export interface ScheduleProactiveCheckUpParams {
     turnEndedAt: number;
     sampledDelayMs: number;
     unreciprocatedCount: number;
+}
+
+function isTextChatMessage(msg: HistoryMessage): msg is ChatMessage {
+    return msg.messageType === 'chat' || msg.messageType === 'whisper';
 }
 
 function isInstanceConscious(
@@ -100,11 +112,35 @@ function isInstanceCoLocatedWithProtagonist(
     return locId !== undefined && protagonistLocIds.has(locId);
 }
 
+function getCoLocatedChatHistory(
+    data: InteractionData,
+    protagonistLocIds: Set<string>,
+): ChatMessage[] {
+    const hasLocations = Boolean(data.locations && data.locations.length > 0);
+    const messages: ChatMessage[] = [];
+
+    for (const [locId, locMsgs] of Object.entries(data.interactionHistories || {})) {
+        if (hasLocations && protagonistLocIds.size > 0 && !protagonistLocIds.has(locId)) {
+            continue;
+        }
+        for (const m of locMsgs) {
+            if (isTextChatMessage(m)) {
+                messages.push(m);
+            }
+        }
+    }
+
+    messages.sort((a, b) => a.firstCreatedTimestamp - b.firstCreatedTimestamp);
+    return messages;
+}
+
 export class CharacterMind {
     private sessionId: string | null = null;
+    private hydratedSessionId: string | null = null;
     private records = new Map<string, ProactiveCheckUpRecord>();
 
     private timeoutId: ReturnType<typeof setTimeout> | null = null;
+    private unsubscribeStore: (() => void) | null = null;
     private abortController: AbortController | null = null;
     private isRunning = false;
     private isExecuting = false;
@@ -130,6 +166,7 @@ export class CharacterMind {
     public syncSession(sessionId: string): void {
         if (this.sessionId !== sessionId) {
             this.sessionId = sessionId;
+            this.hydratedSessionId = null;
             this.records.clear();
             this.clearScheduledTimer();
         }
@@ -142,6 +179,7 @@ export class CharacterMind {
 
     public scheduleCheckUp(params: ScheduleProactiveCheckUpParams): void {
         this.syncSession(params.sessionId);
+        this.hydratedSessionId = params.sessionId;
         const charKey = getCharacterTimelineKey(params.character.id, params.timelineId);
         this.records.set(charKey, {
             characterId: params.character.id,
@@ -181,7 +219,17 @@ export class CharacterMind {
         }
     }
 
-    private pruneIneligibleDueSchedules(data: InteractionData): Map<string, CharacterTimelineInstance> {
+    private hasUnspokenEmptyChatSeed(): boolean {
+        for (const rec of this.records.values()) {
+            if (rec.unreciprocatedCount < 0) return true;
+        }
+        return false;
+    }
+
+    private pruneIneligibleDueSchedules(data: InteractionData): {
+        validAiByKey: Map<string, CharacterTimelineInstance>;
+        protagonistLocIds: Set<string>;
+    } {
         const allInstances = getCharacterTimelineInstances(data);
         const protagonistLocIds = resolveProtagonistLocationIds(data, allInstances);
         const validAiByKey = new Map<string, CharacterTimelineInstance>();
@@ -207,12 +255,136 @@ export class CharacterMind {
             }
         }
 
-        return validAiByKey;
+        return { validAiByKey, protagonistLocIds };
+    }
+
+    /**
+     * Seeds proactive timers when:
+     * 1. Co-located chat/whisper history is empty (so characters initiate in a brand-new chat/World).
+     * 2. A saved session or starter message was just hydrated/injected with an AI character speaking last.
+     */
+    private seedInitialSchedulesIfNeeded(
+        data: InteractionData,
+        validAiByKey: Map<string, CharacterTimelineInstance>,
+        protagonistLocIds: Set<string>,
+    ): void {
+        if (validAiByKey.size === 0) return;
+
+        const genState = useGenerationStore.getState();
+        if (genState.isTurnActive || genState.isLoading) return;
+
+        const coLocatedMessages = getCoLocatedChatHistory(data, protagonistLocIds);
+        const now = Date.now();
+
+        // 1. Empty co-located chat: seed unspoken check-ups (unreciprocatedCount = -1 -> becomes 0 after first greeting)
+        if (coLocatedMessages.length === 0) {
+            for (const [key, inst] of validAiByKey.entries()) {
+                if (
+                    !isInstanceConscious(data, inst) ||
+                    !isInstanceCoLocatedWithProtagonist(data, inst, protagonistLocIds)
+                ) {
+                    continue;
+                }
+                const existing = this.records.get(key);
+                if (existing && existing.dueAt !== null) continue;
+
+                const sampledDelayMs = computePostDeliveryCheckUpDelayMs({
+                    character: inst.character,
+                    data,
+                    observableText: '',
+                    wasVoiced: true,
+                    additionalMediaDurationMs: 0,
+                    unreciprocatedCount: -1,
+                    staminaRecoveryMs: 0,
+                    carriedDelayMs: 0,
+                    timelineId: inst.timelineId,
+                });
+
+                this.records.set(key, {
+                    characterId: inst.character.id,
+                    timelineId: inst.timelineId,
+                    dueAt: now + sampledDelayMs,
+                    lastTurnEndedAt: now,
+                    lastSampledDelayMs: sampledDelayMs,
+                    unreciprocatedCount: -1,
+                });
+            }
+            return;
+        }
+
+        // If an external starter/user message arrived while an empty-chat seed (-1) was armed, retire the stale seed
+        const hadEmptySeed = this.hasUnspokenEmptyChatSeed();
+        if (hadEmptySeed) {
+            for (const [key, rec] of this.records.entries()) {
+                if (rec.unreciprocatedCount < 0) {
+                    this.records.delete(key);
+                }
+            }
+        }
+
+        // 2. Hydrated session or externally injected starter message where an AI spoke last
+        if (this.hydratedSessionId === data.id && !hadEmptySeed) {
+            return;
+        }
+        this.hydratedSessionId = data.id;
+
+        if (this.records.size > 0) return;
+
+        const lastMsg = coLocatedMessages[coLocatedMessages.length - 1];
+        if (!lastMsg?.character?.id) return;
+
+        const lastKey = getCharacterTimelineKey(
+            lastMsg.character.id,
+            normalizeTimelineId(lastMsg.timelineId),
+        );
+        const lastAiInst = validAiByKey.get(lastKey);
+        if (
+            !lastAiInst ||
+            !isInstanceConscious(data, lastAiInst) ||
+            !isInstanceCoLocatedWithProtagonist(data, lastAiInst, protagonistLocIds)
+        ) {
+            return;
+        }
+
+        const consecutiveTurns = getConsecutiveTurnsByCharacter(
+            coLocatedMessages,
+            lastAiInst.character.id,
+            lastAiInst.timelineId,
+        );
+        const k = consecutiveTurns > 1 ? consecutiveTurns - 1 : 0;
+        const completedAt = getCompletedMessageTimestamp(lastMsg);
+        const cleanObservable = sanitizeToolSyntax(
+            sanitizeThinkingSyntax(lastMsg.text),
+            lastMsg.toolExecutionResults,
+            true,
+        ).trim();
+
+        const sampledDelayMs = computePostDeliveryCheckUpDelayMs({
+            character: lastAiInst.character,
+            data,
+            observableText: cleanObservable,
+            wasVoiced: false,
+            additionalMediaDurationMs: 0,
+            unreciprocatedCount: k,
+            staminaRecoveryMs: 0,
+            carriedDelayMs: 0,
+            timelineId: lastAiInst.timelineId,
+        });
+
+        this.records.set(lastKey, {
+            characterId: lastAiInst.character.id,
+            timelineId: lastAiInst.timelineId,
+            dueAt: completedAt + sampledDelayMs,
+            lastTurnEndedAt: completedAt,
+            lastSampledDelayMs: sampledDelayMs,
+            unreciprocatedCount: k,
+        });
     }
 
     private resolveEarliestDueAt(data: InteractionData): number | null {
         if (this.sessionId !== data.id) return null;
-        this.pruneIneligibleDueSchedules(data);
+        const { validAiByKey, protagonistLocIds } = this.pruneIneligibleDueSchedules(data);
+        this.seedInitialSchedulesIfNeeded(data, validAiByKey, protagonistLocIds);
 
         let earliest: number | null = null;
         for (const rec of this.records.values()) {
@@ -271,6 +443,24 @@ export class CharacterMind {
         this.getPromptBlocks = getPromptBlocks;
         this.getRawInteractionDataShells = getRawInteractionDataShells;
 
+        this.unsubscribeStore?.();
+        this.unsubscribeStore = useChatStore.subscribe((state, prevState) => {
+            if (!this.isRunning || this.isExecuting || this.runGeneration !== myRunId) return;
+            if (state.interactionData === prevState.interactionData) return;
+
+            const nextData = state.interactionData;
+            if (!nextData || !nextData.profile?.proactiveMode) {
+                this.stop(true);
+                return;
+            }
+            if (this.sessionId !== nextData.id) {
+                this.syncSession(nextData.id);
+            }
+            if (this.timeoutId === null || this.hasUnspokenEmptyChatSeed()) {
+                this.armTimer(myRunId);
+            }
+        });
+
         this.armTimer(myRunId);
     }
 
@@ -287,7 +477,6 @@ export class CharacterMind {
 
         const earliestDueAt = this.resolveEarliestDueAt(data);
         if (earliestDueAt === null) {
-            // Event-driven: stay armed with zero polling until a turn or voice interruption schedules a check-up
             return;
         }
 
@@ -310,6 +499,7 @@ export class CharacterMind {
 
             if (this.sessionId !== currentData.id) {
                 this.syncSession(currentData.id);
+                this.armTimer(myRunId);
                 return;
             }
 
@@ -336,7 +526,7 @@ export class CharacterMind {
                 return;
             }
 
-            const validAiByKey = this.pruneIneligibleDueSchedules(currentData);
+            const { validAiByKey } = this.pruneIneligibleDueSchedules(currentData);
             if (validAiByKey.size === 0) {
                 return;
             }
@@ -420,12 +610,14 @@ export class CharacterMind {
             };
 
             let didExecuteTurn = false;
+            let lastTurnWasVoiced = false;
             const attemptedKeys = new Set<string>();
             const trackedExecutor: ProactiveTurnExecutor = async (d, c, sig, tId) => {
                 attemptedKeys.add(getCharacterTimelineKey(c.id, tId));
                 const outcome = await executorFn(d, c, sig, tId);
                 if (outcome) {
                     didExecuteTurn = true;
+                    lastTurnWasVoiced = Boolean(outcome.wasVoiced);
                 }
                 return outcome;
             };
@@ -500,45 +692,76 @@ export class CharacterMind {
                 }
 
                 const producedMessageKeys = new Set<string>();
+                let latestProducedMsg: ChatMessage | null = null;
                 for (const msgs of Object.values(finalData.interactionHistories || {})) {
                     for (const m of msgs) {
                         if (
                             !preTurnMessageIds.has(m.id) &&
-                            (m.messageType === 'chat' || m.messageType === 'whisper') &&
+                            isTextChatMessage(m) &&
                             m.character?.id &&
                             Boolean(m.text)
                         ) {
                             producedMessageKeys.add(getCharacterTimelineKey(m.character.id, m.timelineId));
+                            if (
+                                !latestProducedMsg ||
+                                m.firstCreatedTimestamp >= latestProducedMsg.firstCreatedTimestamp
+                            ) {
+                                latestProducedMsg = m;
+                            }
                         }
                     }
                 }
 
-                const postTurnAiByKey = this.pruneIneligibleDueSchedules(finalData);
+                const { validAiByKey: postTurnAiByKey, protagonistLocIds: postProtagLocIds } =
+                    this.pruneIneligibleDueSchedules(finalData);
                 const settledNow = Date.now();
                 const anyMessageProduced = producedMessageKeys.size > 0;
+                const producedObservableText = latestProducedMsg
+                    ? sanitizeToolSyntax(
+                        sanitizeThinkingSyntax(latestProducedMsg.text),
+                        latestProducedMsg.toolExecutionResults,
+                        true,
+                    ).trim()
+                    : '';
 
-                for (const key of dueKeys) {
+                for (const [key, rec] of this.records.entries()) {
                     if (producedMessageKeys.has(key)) {
                         // Owned by recordCheckUpState (either already scheduled, or pending 'continue' TTS completion)
                         continue;
                     }
 
-                    const rec = this.records.get(key);
-                    const inst = postTurnAiByKey.get(key);
-                    if (!rec || rec.dueAt !== null || !inst) continue;
+                    const wasDueKey = dueKeys.has(key);
+                    const hadUnspokenSeed = rec.unreciprocatedCount < 0;
+                    if (!wasDueKey && !(anyMessageProduced && hadUnspokenSeed)) {
+                        continue;
+                    }
+                    if (!wasDueKey && rec.dueAt === null) {
+                        continue;
+                    }
 
-                    // Only increment unreciprocatedCount when the character deliberately stayed silent / skipped;
-                    // preserve k on transient empty/failed inference or when another simultaneous due character took the floor
-                    const shouldIncrementBackoff = !anyMessageProduced && !attemptedKeys.has(key);
-                    const nextK = shouldIncrementBackoff
-                        ? rec.unreciprocatedCount + 1
-                        : rec.unreciprocatedCount;
+                    const inst = postTurnAiByKey.get(key);
+                    if (
+                        !inst ||
+                        !isInstanceConscious(finalData, inst) ||
+                        !isInstanceCoLocatedWithProtagonist(finalData, inst, postProtagLocIds)
+                    ) {
+                        continue;
+                    }
+
+                    let nextK: number;
+                    if (anyMessageProduced) {
+                        nextK = rec.unreciprocatedCount < 0 ? 0 : rec.unreciprocatedCount;
+                    } else if (!attemptedKeys.has(key)) {
+                        nextK = rec.unreciprocatedCount + 1;
+                    } else {
+                        nextK = rec.unreciprocatedCount;
+                    }
 
                     const nextDelayMs = computePostDeliveryCheckUpDelayMs({
                         character: inst.character,
                         data: finalData,
-                        observableText: '',
-                        wasVoiced: true,
+                        observableText: anyMessageProduced ? producedObservableText : '',
+                        wasVoiced: anyMessageProduced ? lastTurnWasVoiced : true,
                         additionalMediaDurationMs: 0,
                         unreciprocatedCount: nextK,
                         staminaRecoveryMs: 0,
@@ -590,6 +813,9 @@ export class CharacterMind {
         this.isRunning = false;
         this.isExecuting = false;
 
+        this.unsubscribeStore?.();
+        this.unsubscribeStore = null;
+
         const activeRelease = this.activeLockRelease;
         this.activeLockRelease = null;
         this.executor = null;
@@ -612,6 +838,7 @@ export class CharacterMind {
 
         if (clearRecords) {
             this.records.clear();
+            this.hydratedSessionId = null;
         }
 
         // Release coordinator lock immediately if stop() was invoked mid-turn
