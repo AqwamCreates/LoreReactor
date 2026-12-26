@@ -6,7 +6,7 @@ import { useEntitiesStore } from '../hooks/useEntitiesStore';
 import { CharacterActor, type TurnExecutionParams } from './CharacterActor';
 import { CharacterMind } from './CharacterMind';
 import { CharacterSoul } from './CharacterSoul';
-import { runTurnSequence, type TurnSequenceOptions } from './InteractionOrchestrator';
+import { runTurnSequence } from './InteractionOrchestrator';
 import { getLanguageModelStrategyEngine } from './LanguageModelStrategyEngine';
 import { getLanguageModelEngine } from './LanguageModelEngine';
 import { getTextToSpeechModelEngine } from './TextToSpeechModelEngine';
@@ -259,9 +259,7 @@ class ChatSessionCoordinator {
     private pendingInterruptedCheckUp: (DeferredCheckUpRecord & {
         wasVoiced: boolean;
         staminaConsumed: boolean;
-        wasForegroundTurn: boolean;
     }) | null = null;
-    private pendingUnvoicedForegroundRecoverySessionId: string | null = null;
     private wasStopped = false;
     private isSkippingThinking = false;
     private pendingSkipText: string | null = null;
@@ -549,13 +547,10 @@ class ChatSessionCoordinator {
         truncatedTextOverride: string | undefined,
         wasVoiced: boolean,
     ): void {
-        if (!stateData) {
+        if (!stateData || !stateData.profile?.proactiveMode) {
             this.pendingInterruptedCheckUp = null;
-            this.pendingUnvoicedForegroundRecoverySessionId = null;
             return;
         }
-
-        const wasForegroundTurn = this.isGenerating && !this.isRealTimeTurn;
 
         if (this.activeSpeaker) {
             const genState = useGenerationStore.getState();
@@ -568,17 +563,6 @@ class ChatSessionCoordinator {
                     ? truncatedTextOverride
                     : (genState.streamingText || existingText);
 
-            if (wasForegroundTurn && !finalSpokenText.trim()) {
-                this.pendingUnvoicedForegroundRecoverySessionId = stateData.id;
-            } else {
-                this.pendingUnvoicedForegroundRecoverySessionId = null;
-            }
-
-            if (!stateData.profile?.proactiveMode) {
-                this.pendingInterruptedCheckUp = null;
-                return;
-            }
-
             this.pendingInterruptedCheckUp = {
                 sessionId: stateData.id,
                 character: this.activeSpeaker,
@@ -588,56 +572,24 @@ class ChatSessionCoordinator {
                 turnStartedAt: this.activeTurnStartedAt || Date.now(),
                 wasVoiced,
                 staminaConsumed: false,
-                wasForegroundTurn,
             };
         } else if (this.backgroundVoiceMeta && this.backgroundVoiceMeta.sessionId === stateData.id) {
-            this.pendingUnvoicedForegroundRecoverySessionId = null;
-            if (!stateData.profile?.proactiveMode) {
-                this.pendingInterruptedCheckUp = null;
-                return;
-            }
             this.pendingInterruptedCheckUp = {
                 ...this.backgroundVoiceMeta,
                 wasVoiced: true,
                 staminaConsumed: true,
-                wasForegroundTurn: false,
             };
-        } else if (wasForegroundTurn) {
-            // Interrupted during pre-turn speaker selection (e.g. Decision Model in InteractionOrchestrator) before activeSpeaker was assigned
-            this.pendingUnvoicedForegroundRecoverySessionId = stateData.id;
-            this.pendingInterruptedCheckUp = null;
         }
-    }
-
-    private triggerImmediateForegroundRecovery(sessionId: string): void {
-        if (this.deps?.isMultiplayerClient) return;
-        if (!this.isSessionActive(sessionId) || this.isPerceptualOutputActive()) return;
-        const currentData = useChatStore.getState().interactionData;
-        if (!currentData || currentData.id !== sessionId) return;
-
-        if (!this.acquireLock(false)) return;
-        const lockEpoch = this.currentLockEpoch;
-        this.runSequence(currentData, undefined, { lockEpoch, userInitiated: true })
-            .catch((e) => console.warn('[ChatSessionCoordinator] Barge-in foreground recovery failed:', e))
-            .finally(() => {
-                const isStillOwner = this.currentLockEpoch === lockEpoch;
-                this.releaseLockIfCurrent(lockEpoch);
-                if (isStillOwner && !this.isPerceptualOutputActive()) {
-                    this.resetBackgroundPacing();
-                }
-            });
     }
 
     /**
      * Invoked by SpeechToTextModelEngine the exact moment a barge-in utterance finishes transcribing
      * or is discarded. If `sentMessage === false` (e.g. throat-clear, sigh, empty transcription),
-     * immediately resumes an aborted empty foreground reply, or schedules the interrupted character's proactive check-up.
+     * anchors the perceptual floor and schedules the interrupted AI character's proactive check-up.
      */
     private handleBargeInUtteranceSettled(sentMessage: boolean): void {
         const interrupted = this.pendingInterruptedCheckUp;
-        const recoverySessionId = this.pendingUnvoicedForegroundRecoverySessionId;
         this.pendingInterruptedCheckUp = null;
-        this.pendingUnvoicedForegroundRecoverySessionId = null;
 
         if (sentMessage) return;
 
@@ -645,13 +597,6 @@ class ChatSessionCoordinator {
             hadAudioOutput: Boolean(interrupted?.wasVoiced),
         });
         this.syncPerceptionSuppression();
-
-        // If a false-alarm mic sound interrupted a direct user-triggered reply before any text/audio delivered,
-        // immediately resume the instant reply instead of pushing it onto a slow proactive timer
-        if (recoverySessionId && this.isSessionActive(recoverySessionId)) {
-            this.triggerImmediateForegroundRecovery(recoverySessionId);
-            return;
-        }
 
         const latestData = useChatStore.getState().interactionData;
         if (!interrupted || !latestData || latestData.id !== interrupted.sessionId) {
@@ -703,7 +648,6 @@ class ChatSessionCoordinator {
 
         const activeTracker = this.voiceTracker ?? this.backgroundVoiceTracker;
         if (!activeTracker) {
-            // Never kill text-only turns on 128ms mic spikes when no TTS audio tracker is active
             return false;
         }
 
@@ -1128,7 +1072,6 @@ class ChatSessionCoordinator {
 
         const activeTracker = this.voiceTracker ?? this.backgroundVoiceTracker;
         if (!activeTracker) {
-            // Do not interrupt unvoiced text generation before STT confirms an actual spoken message
             return;
         }
         const targetMessageId = this.activeMessageId ?? this.backgroundVoiceMeta?.messageId ?? null;
@@ -1180,7 +1123,6 @@ class ChatSessionCoordinator {
             return;
         }
 
-        // Pass true to prevent background schedulers from immediately talking over the user's speech
         this.stopGeneration(true, truncatedSpokenText);
     }
 
@@ -1217,7 +1159,6 @@ class ChatSessionCoordinator {
         this.clearSceneMediaTimer();
         this.perceptualFloorReadyAt = 0;
         this.pendingInterruptedCheckUp = null;
-        this.pendingUnvoicedForegroundRecoverySessionId = null;
         this.backgroundVoiceMeta = null;
         this.deps?.cancelPendingToolPermission?.();
         this.stopProactiveMode(true);
@@ -1386,7 +1327,9 @@ class ChatSessionCoordinator {
             : state.localProtagonist;
         if (local) {
             const baseId = parseCharacterTimelineKey(local.id).characterId;
-            return data.participants.find(p => p.id === baseId) || local;
+            const inSession = data.participants.find(p => p.id === baseId);
+            if (inSession) return inSession;
+            if (!data.participants.length) return local;
         }
         const fallbackId = data.protagonistIds?.at(0);
         if (!fallbackId) return null;
@@ -1837,8 +1780,6 @@ class ChatSessionCoordinator {
             return;
         }
 
-        // First organic reply after protagonist activity starts at k = 0 (zero unreciprocated follow-ups so far);
-        // subsequent consecutive follow-ups increment k = 1, 2, ...
         const k = prevRec
             ? (isResumingExistingMessage ? prevRec.unreciprocatedCount : prevRec.unreciprocatedCount + 1)
             : 0;
@@ -1859,7 +1800,6 @@ class ChatSessionCoordinator {
         const chatMultiplier = currentLocation?.chatStaminaRegenerationRateMultiplier ?? 1;
         const effectiveChatRate = baseChatRate * chatMultiplier;
 
-        // Only wait on stamina recovery if post-turn stamina actually dropped below the minimum needed to speak
         let staminaRecoveryMs = 0;
         if (maxChat > 0 && Number.isFinite(maxChat) && effectiveChatRate > 0) {
             const latestCharMsg = findLatestMessage(data, character, undefined, timelineId)?.message;
@@ -1928,7 +1868,6 @@ class ChatSessionCoordinator {
             timelineId,
         });
 
-        // Deduct all wall-clock time already spent since delivery ended (summarization + Decision Model query)
         const anchorNow = Date.now();
         const postDeliveryElapsedMs = anchorNow > turnEndedAt ? anchorNow - turnEndedAt : 0;
         const remainingDelayMs =
@@ -1966,7 +1905,6 @@ class ChatSessionCoordinator {
         this.cancelPendingCheckUpEvaluations();
         this.syncSession(data.id);
         this.pendingInterruptedCheckUp = null;
-        this.pendingUnvoicedForegroundRecoverySessionId = null;
 
         const hasLocations = Boolean(data.locations && data.locations.length > 0);
         if (!hasLocations) {
@@ -2011,6 +1949,7 @@ class ChatSessionCoordinator {
     public onProtagonistMessageSent(protagonist: Character, data: InteractionData): void {
         this.clearSceneMediaTimer();
         this.anchorPerceptualFloorState(0, { forceReset: true });
+        this.characterMind.clearAll();
         this.resetCoLocatedCheckUpState(protagonist, data, true);
     }
 
@@ -3333,7 +3272,6 @@ class ChatSessionCoordinator {
                 this.activeMessageId = null;
             }
 
-            // Capture delivery timestamp immediately when visible/audible output finishes, BEFORE background summarization
             const deliveredAt = Date.now();
 
             if (!turnProducedResponse && createdPlaceholderId && this.currentLockEpoch === ownerEpoch && this.isSessionActive(expectedSessionId)) {
@@ -3401,8 +3339,6 @@ class ChatSessionCoordinator {
                         saveRawInteractionData(activeData).catch(console.warn);
                     }
 
-                    // Run Decision Model proactive check-up evaluation asynchronously out-of-band
-                    // so the foreground generation lock releases in 0ms
                     this.dispatchBackgroundCheckUpState({
                         character,
                         data: activeData,
@@ -3452,7 +3388,6 @@ class ChatSessionCoordinator {
         options?: {
             skipAmbientNarration?: boolean;
             lockEpoch?: number;
-            userInitiated?: boolean;
             precedingDeliveredTurn?: { observableText: string; wasVoiced: boolean };
             initialDeferredCheckUps?: DeferredCheckUpRecord[];
         },
@@ -3517,14 +3452,6 @@ class ChatSessionCoordinator {
             };
         };
 
-        const sequenceOptions: TurnSequenceOptions & { userInitiated?: boolean } = {
-            excludeFromSequence,
-            userInitiated: options?.userInitiated,
-            allPromptBlocks: this.getActivePromptBlocks(currentData),
-            allRawInteractionDataShells: useEntitiesStore.getState().allRawInteractionDataShells,
-            precedingDeliveredTurn: options?.precedingDeliveredTurn,
-        };
-
         const result = await runTurnSequence(
             currentData,
             executor,
@@ -3545,7 +3472,12 @@ class ChatSessionCoordinator {
                     useChatStore.setState({ interactionData: d });
                 }
             },
-            sequenceOptions,
+            {
+                excludeFromSequence,
+                allPromptBlocks: this.getActivePromptBlocks(currentData),
+                allRawInteractionDataShells: useEntitiesStore.getState().allRawInteractionDataShells,
+                precedingDeliveredTurn: options?.precedingDeliveredTurn,
+            },
         );
 
         if (isSuperseded() || seqAbortCtrl.signal.aborted) {
@@ -3563,51 +3495,6 @@ class ChatSessionCoordinator {
             visualPerceptionEngine.resetAccumulatedMotion();
             audioPerceptionEngine.resetAccumulatedAudio();
             screenPerceptionEngine.resetAccumulatedScreen();
-        }
-
-        // If a user-initiated message produced zero replies (e.g. every character hesitated/skipped)
-        // while proactiveMode is ON, arm proactive check-ups for co-located conscious AI characters so conversation never dies
-        if (
-            options?.userInitiated &&
-            postTurnCount <= preTurnCount &&
-            currentData.profile?.proactiveMode &&
-            !isSuperseded()
-        ) {
-            const settledNow = Date.now();
-            const hasLocations = Boolean(currentData.locations && currentData.locations.length > 0);
-            const protag = this.getLocalProtagonist(currentData);
-            const protagTimeline = protag ? getMaxCharacterTimelineId(currentData, protag.id) : undefined;
-            const protagLocId = hasLocations && protag
-                ? getCurrentLocationId(currentData, protag, protagTimeline)
-                : undefined;
-
-            for (const inst of getCharacterTimelineInstances(currentData)) {
-                if (inst.isProtagonistInstance) continue;
-                if (
-                    excludeFromSequence &&
-                    excludeFromSequence.has(getCharacterTimelineKey(inst.character.id, inst.timelineId))
-                ) {
-                    continue;
-                }
-                const latest = findLatestMessage(currentData, inst.character, undefined, inst.timelineId)?.message;
-                if (latest?.unconsciousDuration !== undefined && latest.unconsciousDuration > 0) continue;
-                if (hasLocations && protagLocId !== undefined) {
-                    if (getCurrentLocationId(currentData, inst.character, inst.timelineId) !== protagLocId) {
-                        continue;
-                    }
-                }
-                this.dispatchBackgroundCheckUpState({
-                    character: inst.character,
-                    data: currentData,
-                    responseText: '',
-                    turnStartedAt: settledNow,
-                    turnEndedAt: settledNow,
-                    wasVoiced: true,
-                    additionalMediaDurationMs: 0,
-                    staminaConsumed: true,
-                    timelineId: inst.timelineId,
-                });
-            }
         }
 
         if (!options?.skipAmbientNarration && postTurnCount <= preTurnCount && currentData.profile?.enableAmbientNarration && !isSuperseded()) {
@@ -3758,8 +3645,10 @@ class ChatSessionCoordinator {
     public async sendMessage(text: string, files?: File[]) {
         const state = useChatStore.getState();
         const currentData = state.interactionData;
-        const protagonist = this.deps.isMultiplayerClient ? (this.deps.joinProtagonist || state.localProtagonist) : state.localProtagonist;
-        if (!currentData || !protagonist || (!text && !files?.length)) return;
+        if (!currentData || (!text && !files?.length)) return;
+
+        const initialProtagonist = this.getLocalProtagonist(currentData);
+        if (!initialProtagonist) return;
 
         const slashInvocation = parseSlashCommand(text);
         if (slashInvocation && !files?.length) {
@@ -3778,6 +3667,7 @@ class ChatSessionCoordinator {
 
         this.preemptRealTimeLockIfNeeded();
         const freshData = useChatStore.getState().interactionData || currentData;
+        const protagonist = this.getLocalProtagonist(freshData) || initialProtagonist;
         const expectedSessionId = freshData.id;
 
         const protagCheckTimeline = getMaxCharacterTimelineId(freshData, protagonist.id);
@@ -3788,7 +3678,7 @@ class ChatSessionCoordinator {
                 if (!this.acquireLock(false)) return;
                 const lockEpoch = this.currentLockEpoch;
                 try {
-                    await this.runSequence(freshData, undefined, { lockEpoch, userInitiated: true });
+                    await this.runSequence(freshData, undefined, { lockEpoch });
                 } finally {
                     const isStillOwner = this.currentLockEpoch === lockEpoch;
                     this.releaseLockIfCurrent(lockEpoch);
@@ -3855,7 +3745,7 @@ class ChatSessionCoordinator {
                 this.deps.onMessageBroadcast?.(slashMessage);
 
                 if (this.deps.isMultiplayerClient) return;
-                await this.runSequence(updatedData, undefined, { lockEpoch, userInitiated: true });
+                await this.runSequence(updatedData, undefined, { lockEpoch });
             } catch (e) {
                 if (!turnSignal.aborted && !this.wasStopped) {
                     this.deps.addToast(`Command failed: ${(e as Error).message}`, 'error');
@@ -3962,7 +3852,7 @@ class ChatSessionCoordinator {
             saveRawInteractionData(updatedData).catch(console.warn);
 
             if (this.deps.isMultiplayerClient) return;
-            await this.runSequence(updatedData, undefined, { lockEpoch, userInitiated: true });
+            await this.runSequence(updatedData, undefined, { lockEpoch });
         } catch (e) {
             console.error('Send Error:', e);
         } finally {
@@ -3986,7 +3876,10 @@ class ChatSessionCoordinator {
         this.preemptRealTimeLockIfNeeded();
         let freshData = useChatStore.getState().interactionData || currentData;
         const expectedSessionId = freshData.id;
-        const protagonist = this.deps.isMultiplayerClient ? (this.deps.joinProtagonist || protagonistOverride) : protagonistOverride;
+        const protagonist = this.deps.isMultiplayerClient
+            ? (this.deps.joinProtagonist || protagonistOverride || this.getLocalProtagonist(freshData))
+            : (protagonistOverride || this.getLocalProtagonist(freshData));
+        if (!protagonist) return;
 
         const protagCheckTimeline = getMaxCharacterTimelineId(freshData, protagonist.id);
         const protagCheckLatest = findLatestMessage(freshData, protagonist, undefined, protagCheckTimeline)?.message;
@@ -3996,7 +3889,7 @@ class ChatSessionCoordinator {
                 if (!this.acquireLock(false)) return;
                 const lockEpoch = this.currentLockEpoch;
                 try {
-                    await this.runSequence(freshData, undefined, { lockEpoch, userInitiated: true });
+                    await this.runSequence(freshData, undefined, { lockEpoch });
                 } finally {
                     const isStillOwner = this.currentLockEpoch === lockEpoch;
                     this.releaseLockIfCurrent(lockEpoch);
@@ -4108,7 +4001,6 @@ class ChatSessionCoordinator {
                 new Set(Array.of(getCharacterTimelineKey(resolvedTargetChar.id, targetTimelineId))),
                 {
                     lockEpoch,
-                    userInitiated: !firstTurnRes.producedResponse,
                     precedingDeliveredTurn: firstTurnRes.producedResponse
                         ? { observableText: cleanTargetReply, wasVoiced: firstTurnRes.wasVoiced }
                         : undefined,
@@ -4308,7 +4200,7 @@ class ChatSessionCoordinator {
             saveRawInteractionData(updatedData).catch(console.warn);
 
             if (isProtagonist) {
-                await this.runSequence(updatedData, undefined, { lockEpoch, userInitiated: true });
+                await this.runSequence(updatedData, undefined, { lockEpoch });
             } else {
                 const char = freshData.participants.find(p => p.id === targetMsg.character.id) || targetMsg.character || allCharacters.find(c => c.id === targetMsg.character.id);
                 let lastProtagonistIdx = -1;
@@ -4494,7 +4386,6 @@ class ChatSessionCoordinator {
 
         if (!skipAutonomousRestart) {
             this.pendingInterruptedCheckUp = null;
-            this.pendingUnvoicedForegroundRecoverySessionId = null;
             this.anchorPerceptualFloorState(
                 hadActiveVoice ? HELDNER_VOICELESS_STOP_SILENCE_MS : 0,
                 {
@@ -4560,7 +4451,7 @@ class ChatSessionCoordinator {
 
             if (!this.acquireLock(false)) return;
             const lockEpoch = this.currentLockEpoch;
-            this.runSequence(currentData, undefined, { lockEpoch, userInitiated: true })
+            this.runSequence(currentData, undefined, { lockEpoch })
                 .finally(() => {
                     const isStillOwner = this.currentLockEpoch === lockEpoch;
                     this.releaseLockIfCurrent(lockEpoch);
@@ -5181,7 +5072,7 @@ class ChatSessionCoordinator {
             if (this.acquireLock(false)) {
                 const lockEpoch = this.currentLockEpoch;
                 try {
-                    updatedData = await this.runSequence(updatedData, undefined, { lockEpoch, userInitiated: true });
+                    updatedData = await this.runSequence(updatedData, undefined, { lockEpoch });
                 } finally {
                     const isStillOwner = this.currentLockEpoch === lockEpoch;
                     this.releaseLockIfCurrent(lockEpoch);
