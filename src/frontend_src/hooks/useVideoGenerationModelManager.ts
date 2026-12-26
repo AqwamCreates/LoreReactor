@@ -13,10 +13,13 @@ interface VideoGenerationModelState {
     port?: number;
     status?: 'starting' | 'ready' | 'error';
     isIdle?: boolean;
+    isLoadInFlight?: boolean;
 }
 
 interface ActiveVideoGenerationModel {
     id: string;
+    port?: number;
+    status?: 'starting' | 'ready' | 'error';
 }
 
 export function useVideoGenerationModelManager() {
@@ -27,18 +30,21 @@ export function useVideoGenerationModelManager() {
     const sessionLoadedRef = useRef(false);
     const runningVideoGenerationModels = useChatStore(s => (s as any).runningVideoGenerationModels ?? {}) as Record<string, VideoGenerationModelState>;
 
+    const runningVideoGenerationModelsRef = useRef(runningVideoGenerationModels);
+
     const setRunningVideoGenerationModels = useCallback((update: Record<string, VideoGenerationModelState> | ((prev: Record<string, VideoGenerationModelState>) => Record<string, VideoGenerationModelState>)) => {
-        useChatStore.setState((prev: any) => ({
-            runningVideoGenerationModels: typeof update === 'function'
-                ? update(prev.runningVideoGenerationModels as Record<string, VideoGenerationModelState> || {})
-                : update,
-        }));
+        useChatStore.setState((prev: any) => {
+            const current = (prev.runningVideoGenerationModels ?? {}) as Record<string, VideoGenerationModelState>;
+            const next: Record<string, VideoGenerationModelState> = typeof update === 'function' ? update(current) : update;
+            runningVideoGenerationModelsRef.current = next;
+            return { runningVideoGenerationModels: next };
+        });
     }, []);
 
     const { addToast } = useToast();
     const API_BASE = localURL;
-    
-    const runningVideoGenerationModelsRef = useRef(runningVideoGenerationModels);
+
+    const loadingIdsRef = useRef<Set<string>>(new Set());
     const videoGenerationModelsRef = useRef(videoGenerationModels);
     const addToastRef = useRef(addToast);
     const selectedVideoGenerationModelIdRef = useRef(selectedVideoGenerationModelId);
@@ -85,13 +91,13 @@ export function useVideoGenerationModelManager() {
         } else {
             useChatStore.setState({
                 selectedVideoGenerationModel: null,
-                selectedVideoGenerationModelId: null,
+                selectedVideoGenerationModelId,
             });
         }
     }, [selectedVideoGenerationModelId, videoGenerationModels]);
 
     const fetchVideoGenerationModelStatusFn = useCallback(async () => {
-        const hasRunning = Object.values(runningVideoGenerationModelsRef.current).some(m => m.isRunning);
+        const hasRunning = loadingIdsRef.current.size > 0 || Object.values(runningVideoGenerationModelsRef.current).some(m => m.isRunning);
         if (!hasRunning) return;
 
         try {
@@ -101,13 +107,27 @@ export function useVideoGenerationModelManager() {
             const data = await response.json();
             const newStatus: Record<string, VideoGenerationModelState> = {};
 
-            for (const m of data.activeModels || []) {
+            for (const m of (data.activeModels || []) as ActiveVideoGenerationModel[]) {
+                const prevEntry = runningVideoGenerationModelsRef.current[m.id];
                 newStatus[m.id] = {
                     isRunning: true,
                     port: m.port,
                     status: m.status,
                     isIdle: m.status === 'ready',
+                    ...(prevEntry?.isLoadInFlight ? { isLoadInFlight: true } : {}),
                 };
+            }
+
+            // Preserve optimistic Loading entries while their /load request is still in-flight
+            for (const [existingId, existingState] of Object.entries(runningVideoGenerationModelsRef.current)) {
+                if ((loadingIdsRef.current.has(existingId) || existingState?.isLoadInFlight) && !newStatus[existingId]) {
+                    newStatus[existingId] = existingState ?? {
+                        isRunning: true,
+                        status: 'starting',
+                        isIdle: false,
+                        isLoadInFlight: true,
+                    };
+                }
             }
 
             setRunningVideoGenerationModels(newStatus);
@@ -152,6 +172,9 @@ export function useVideoGenerationModelManager() {
     }, []);
 
     const unloadVideoGenerationModel = useCallback(async (id: string): Promise<boolean> => {
+        const wasLoading = loadingIdsRef.current.has(id) || Boolean(runningVideoGenerationModelsRef.current[id]?.isLoadInFlight);
+        loadingIdsRef.current.delete(id);
+
         try {
             const response = await fetch(`${API_BASE}/video_generation_models/unload`, {
                 method: 'POST',
@@ -159,7 +182,7 @@ export function useVideoGenerationModelManager() {
                 body: JSON.stringify({ id })
             });
 
-            if (response.ok) {
+            if (response.ok || wasLoading) {
                 setRunningVideoGenerationModels(prev => {
                     const next = { ...prev };
                     delete next[id];
@@ -169,6 +192,13 @@ export function useVideoGenerationModelManager() {
             }
             return false;
         } catch (e) {
+            if (wasLoading) {
+                setRunningVideoGenerationModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+            }
             const message = e instanceof Error ? e.message : "Unknown error";
             console.error(`Failed to unload video model ${id}:`, message);
             return false;
@@ -219,6 +249,8 @@ export function useVideoGenerationModelManager() {
     }, []);
 
     const toggleVideoGenerationModelLoad = useCallback(async (id: string, forceUnload = false) => {
+        if (loadingIdsRef.current.has(id) && !forceUnload) return;
+
         const videoGenerationModel = videoGenerationModelsRef.current.find(m => m.id === id);
         if (!videoGenerationModel) return;
 
@@ -256,30 +288,63 @@ export function useVideoGenerationModelManager() {
             await unloadOtherRunningVideoGenerationModels(id);
             const modelPath = videoGenerationModel.model || '';
 
+            loadingIdsRef.current.add(id);
+            setRunningVideoGenerationModels(prev => ({
+                ...prev,
+                [id]: { isRunning: true, status: 'starting', isIdle: false, isLoadInFlight: true },
+            }));
+            setSelectedVideoGenerationModelId(id);
+            deactivateActiveVideoGenerationModelStrategy();
+
             try {
                 addToastRef.current(`Starting video model ${videoGenerationModel.name}...`, "info");
                 const response = await fetch(`${API_BASE}/video_generation_models/load`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        id: videoGenerationModel.id, 
-                        modelPath, 
-                        args: [], 
+                    body: JSON.stringify({
+                        id: videoGenerationModel.id,
+                        modelPath,
+                        args: [],
                         backend: videoGenerationModel.backend,
                         activeModelIds: [videoGenerationModel.id],
                     })
                 });
 
+                const wasCancelled = !loadingIdsRef.current.has(id);
+                loadingIdsRef.current.delete(id);
+                if (wasCancelled) {
+                    if (response.ok) {
+                        await unloadVideoGenerationModel(id);
+                    }
+                    return;
+                }
+
                 if (response.ok) {
                     const data = await response.json();
                     addToastRef.current(`Video model loaded on port ${data.port}`, "success");
-                    setRunningVideoGenerationModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: true } }));
+                    setRunningVideoGenerationModels(prev => ({
+                        ...prev,
+                        [id]: {
+                            isRunning: true,
+                            port: data.port,
+                            status: data.status ?? 'starting',
+                            isIdle: data.status === 'ready',
+                        },
+                    }));
                     setSelectedVideoGenerationModelId(id);
                     deactivateActiveVideoGenerationModelStrategy();
+                    void fetchVideoGenerationModelStatusRef.current();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
             } catch (e: unknown) {
+                loadingIdsRef.current.delete(id);
+                setRunningVideoGenerationModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+                setSelectedVideoGenerationModelId(prev => (prev === id ? null : prev));
                 const message = e instanceof Error ? e.message : "Unknown error";
                 addToastRef.current(`Failed to start video model: ${message}`, "error");
             }
@@ -293,7 +358,7 @@ export function useVideoGenerationModelManager() {
     }, [API_BASE, unloadVideoGenerationModel, unloadOtherRunningVideoGenerationModels, setRunningVideoGenerationModels, deactivateActiveVideoGenerationModelStrategy]);
 
     const deleteVideoGenerationModel = useCallback(async (id: string) => {
-        if (runningVideoGenerationModelsRef.current[id]?.isRunning) {
+        if (runningVideoGenerationModelsRef.current[id]?.isRunning || loadingIdsRef.current.has(id)) {
             await unloadVideoGenerationModel(id);
         }
         try {

@@ -64,16 +64,29 @@ async function reconcileCategoryServerModels(
 
         useChatStore.setState((prev: any) => {
             const existingMap = prev[storeRunningKey] ?? {};
-            const syncedMap: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean }> = {};
+            const syncedMap: Record<string, { isRunning: boolean; port?: number; status?: string; isIdle?: boolean; isLoadInFlight?: boolean }> = {};
+
             for (const m of remainingModels) {
                 const prevEntry = existingMap[m.id];
                 syncedMap[m.id] = {
                     isRunning: true,
                     port: m.port,
                     status: m.status,
-                    isIdle: prevEntry?.isIdle ?? (m.status === 'ready'),
+                    isIdle: m.status === 'ready' ? (prevEntry?.isIdle ?? true) : false,
+                    ...(prevEntry?.isLoadInFlight ? { isLoadInFlight: true } : {}),
                 };
             }
+
+            // Preserve any allowed model whose /load request or startup is currently in-flight
+            for (const allowedId of allowedIds) {
+                if (!syncedMap[allowedId]) {
+                    const prevEntry = existingMap[allowedId];
+                    if (prevEntry?.isRunning && (prevEntry.status === 'starting' || prevEntry.isLoadInFlight)) {
+                        syncedMap[allowedId] = prevEntry;
+                    }
+                }
+            }
+
             return { [storeRunningKey]: syncedMap };
         });
     } catch (e) {

@@ -20,10 +20,14 @@ interface TextToSpeechModelState {
     port?: number;
     status?: 'starting' | 'ready' | 'error';
     isIdle?: boolean;
+    isLoadInFlight?: boolean;
 }
 
 interface ActiveTextToSpeechModel {
     id: string;
+    port?: number;
+    status?: 'starting' | 'ready' | 'error';
+    backend?: string;
 }
 
 export function useTextToSpeechModelManager() {
@@ -36,20 +40,23 @@ export function useTextToSpeechModelManager() {
         (s: any) => s.runningTextToSpeechModels ?? {}
     ) as Record<string, TextToSpeechModelState>;
 
+    const runningTextToSpeechModelsRef = useRef(runningTextToSpeechModels);
+
     const setRunningTextToSpeechModels = useCallback((
         update: Record<string, TextToSpeechModelState> | ((prev: Record<string, TextToSpeechModelState>) => Record<string, TextToSpeechModelState>)
     ) => {
-        useChatStore.setState((prev: any) => ({
-            runningTextToSpeechModels: typeof update === 'function'
-                ? update(prev.runningTextToSpeechModels as Record<string, TextToSpeechModelState> ?? {})
-                : update,
-        }));
+        useChatStore.setState((prev: any) => {
+            const current = (prev.runningTextToSpeechModels ?? {}) as Record<string, TextToSpeechModelState>;
+            const next: Record<string, TextToSpeechModelState> = typeof update === 'function' ? update(current) : update;
+            runningTextToSpeechModelsRef.current = next;
+            return { runningTextToSpeechModels: next };
+        });
     }, []);
 
     const { addToast } = useToast();
     const API_BASE = localURL;
     const idleNotifiedRef = useRef<Set<string>>(new Set());
-    const runningTextToSpeechModelsRef = useRef(runningTextToSpeechModels);
+    const loadingIdsRef = useRef<Set<string>>(new Set());
     const textToSpeechModelsRef = useRef(textToSpeechModels);
     const addToastRef = useRef(addToast);
     const selectedTextToSpeechModelIdRef = useRef(selectedTextToSpeechModelId);
@@ -102,7 +109,7 @@ export function useTextToSpeechModelManager() {
     }, [selectedTextToSpeechModelId, textToSpeechModels]);
 
     const fetchTextToSpeechModelStatusFn = useCallback(async () => {
-        const hasRunning = Object.values(runningTextToSpeechModelsRef.current).some(m => m.isRunning);
+        const hasRunning = loadingIdsRef.current.size > 0 || Object.values(runningTextToSpeechModelsRef.current).some(m => m.isRunning);
         if (!hasRunning) return;
 
         try {
@@ -112,38 +119,61 @@ export function useTextToSpeechModelManager() {
             const data = await response.json();
             const newStatus: Record<string, TextToSpeechModelState> = {};
 
-            for (const m of data.activeModels || []) {
-                const prevIdle = runningTextToSpeechModelsRef.current[m.id]?.isIdle ?? false;
+            for (const m of (data.activeModels || []) as ActiveTextToSpeechModel[]) {
+                const prevEntry = runningTextToSpeechModelsRef.current[m.id];
+                const prevIdle = m.status === 'ready' ? (prevEntry?.isIdle ?? false) : false;
 
                 newStatus[m.id] = {
                     isRunning: true,
                     port: m.port,
                     status: m.status,
                     isIdle: prevIdle,
+                    ...(prevEntry?.isLoadInFlight ? { isLoadInFlight: true } : {}),
                 };
 
-                if (m.status === 'ready' && m.port) {
-                    try {
-                        const healthRes = await fetch(`${localAddress}:${m.port}/health`).catch(() => null);
-                        const isIdle = healthRes ? healthRes.ok : true;
+                if (m.status === 'ready') {
+                    if (m.port) {
+                        try {
+                            const healthRes = await fetch(`${localAddress}:${m.port}/health`).catch(() => null);
+                            const isIdle = healthRes !== null && (healthRes.ok || healthRes.status === 404);
 
-                        newStatus[m.id].isIdle = isIdle;
+                            newStatus[m.id].isIdle = isIdle;
 
-                        if (isIdle && !idleNotifiedRef.current.has(m.id)) {
+                            if (isIdle && !idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.add(m.id);
+                                addToastRef.current("Text to Speech model idle and ready", "success");
+                            } else if (!isIdle && idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.delete(m.id);
+                            }
+                        } catch (e) {
+                            const message = e instanceof Error ? e.message : "Unknown error";
+                            console.error(`Failed to fetch status for Text to Speech model ${m.id}:`, e);
+                            addToastRef.current(`Failed to fetch status for Text to Speech model ${m.id}: ${message}`, "error");
+                        }
+                    } else {
+                        newStatus[m.id].isIdle = true;
+
+                        if (!idleNotifiedRef.current.has(m.id)) {
                             idleNotifiedRef.current.add(m.id);
                             addToastRef.current("Text to Speech model idle and ready", "success");
-                        } else if (!isIdle && idleNotifiedRef.current.has(m.id)) {
-                            idleNotifiedRef.current.delete(m.id);
                         }
-                    } catch (e) {
-                        const message = e instanceof Error ? e.message : "Unknown error";
-                        console.error(`Failed to fetch status for Text to Speech model ${m.id}:`, e);
-                        addToastRef.current(`Failed to fetch status for Text to Speech model ${m.id}: ${message}`, "error");
                     }
                 }
             }
 
-            const activeIds = new Set(data.activeModels?.map((m: ActiveTextToSpeechModel) => m.id) || []);
+            // Preserve optimistic Loading entries while their /load request is still in-flight
+            for (const [existingId, existingState] of Object.entries(runningTextToSpeechModelsRef.current)) {
+                if ((loadingIdsRef.current.has(existingId) || existingState?.isLoadInFlight) && !newStatus[existingId]) {
+                    newStatus[existingId] = existingState ?? {
+                        isRunning: true,
+                        status: 'starting',
+                        isIdle: false,
+                        isLoadInFlight: true,
+                    };
+                }
+            }
+
+            const activeIds = new Set(Object.keys(newStatus));
             for (const id of idleNotifiedRef.current) {
                 if (!activeIds.has(id)) idleNotifiedRef.current.delete(id);
             }
@@ -190,6 +220,9 @@ export function useTextToSpeechModelManager() {
     }, []);
 
     const unloadTextToSpeechModel = useCallback(async (id: string): Promise<boolean> => {
+        const wasLoading = loadingIdsRef.current.has(id) || Boolean(runningTextToSpeechModelsRef.current[id]?.isLoadInFlight);
+        loadingIdsRef.current.delete(id);
+
         try {
             const response = await fetch(`${API_BASE}/text_to_speech_models/unload`, {
                 method: 'POST',
@@ -197,7 +230,7 @@ export function useTextToSpeechModelManager() {
                 body: JSON.stringify({ id })
             });
 
-            if (response.ok) {
+            if (response.ok || wasLoading) {
                 idleNotifiedRef.current.delete(id);
                 setRunningTextToSpeechModels(prev => {
                     const next = { ...prev };
@@ -208,6 +241,14 @@ export function useTextToSpeechModelManager() {
             }
             return false;
         } catch (e) {
+            if (wasLoading) {
+                idleNotifiedRef.current.delete(id);
+                setRunningTextToSpeechModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+            }
             const message = e instanceof Error ? e.message : "Unknown error";
             console.error(`Failed to unload Text to Speech model ${id}:`, message);
             return false;
@@ -258,6 +299,8 @@ export function useTextToSpeechModelManager() {
     }, []);
 
     const toggleTextToSpeechModelLoad = useCallback(async (id: string, forceUnload = false) => {
+        if (loadingIdsRef.current.has(id) && !forceUnload) return;
+
         const model = textToSpeechModelsRef.current.find(m => m.id === id);
         if (!model) return;
 
@@ -296,6 +339,15 @@ export function useTextToSpeechModelManager() {
             const modelPath = model.model || '';
             const args = model.backend === 'Llama.cpp' ? buildModelLoadArguments(model as any) : [];
 
+            loadingIdsRef.current.add(id);
+            idleNotifiedRef.current.delete(id);
+            setRunningTextToSpeechModels(prev => ({
+                ...prev,
+                [id]: { isRunning: true, status: 'starting', isIdle: false, isLoadInFlight: true },
+            }));
+            setSelectedTextToSpeechModelId(id);
+            deactivateActiveTextToSpeechModelStrategy();
+
             try {
                 addToastRef.current(`Starting Text to Speech model ${model.name}...`, "info");
                 const response = await fetch(`${API_BASE}/text_to_speech_models/load`, {
@@ -310,19 +362,42 @@ export function useTextToSpeechModelManager() {
                     })
                 });
 
+                const wasCancelled = !loadingIdsRef.current.has(id);
+                loadingIdsRef.current.delete(id);
+                if (wasCancelled) {
+                    if (response.ok) {
+                        await unloadTextToSpeechModel(id);
+                    }
+                    return;
+                }
+
                 if (response.ok) {
                     const data = await response.json();
                     addToastRef.current(`Text to Speech model loaded on port ${data.port}`, "success");
                     setRunningTextToSpeechModels(prev => ({
                         ...prev,
-                        [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: true }
+                        [id]: {
+                            isRunning: true,
+                            port: data.port,
+                            status: data.status ?? 'ready',
+                            isIdle: false,
+                        }
                     }));
                     setSelectedTextToSpeechModelId(id);
                     deactivateActiveTextToSpeechModelStrategy();
+                    void fetchTextToSpeechModelStatusRef.current();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
             } catch (e: unknown) {
+                loadingIdsRef.current.delete(id);
+                idleNotifiedRef.current.delete(id);
+                setRunningTextToSpeechModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+                setSelectedTextToSpeechModelId(prev => (prev === id ? null : prev));
                 const message = e instanceof Error ? e.message : "Unknown error";
                 addToastRef.current(`Failed to start Text to Speech model: ${message}`, "error");
             }
@@ -335,7 +410,7 @@ export function useTextToSpeechModelManager() {
     }, [API_BASE, unloadTextToSpeechModel, unloadOtherRunningTextToSpeechModels, setRunningTextToSpeechModels, deactivateActiveTextToSpeechModelStrategy]);
 
     const deleteTextToSpeechModel = useCallback(async (id: string) => {
-        if (runningTextToSpeechModelsRef.current[id]?.isRunning) {
+        if (runningTextToSpeechModelsRef.current[id]?.isRunning || loadingIdsRef.current.has(id)) {
             await unloadTextToSpeechModel(id);
         }
         try {

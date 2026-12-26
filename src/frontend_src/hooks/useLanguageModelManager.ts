@@ -14,6 +14,7 @@ interface LanguageModelState {
     port?: number;
     status?: 'starting' | 'ready' | 'error';
     isIdle?: boolean;
+    isLoadInFlight?: boolean;
 }
 
 interface LanguageModelSlot {
@@ -23,6 +24,9 @@ interface LanguageModelSlot {
 
 interface ActiveLanguageModel {
     id: string;
+    port?: number;
+    status?: 'starting' | 'ready' | 'error';
+    backend?: string;
 }
 
 export function useLanguageModelManager() {
@@ -33,18 +37,21 @@ export function useLanguageModelManager() {
     const sessionLoadedRef = useRef(false);
     const runningLanguageModels = useChatStore(s => s.runningLanguageModels) as Record<string, LanguageModelState>;
 
+    const runningLanguageModelsRef = useRef(runningLanguageModels);
+
     const setRunningLanguageModels = useCallback((update: Record<string, LanguageModelState> | ((prev: Record<string, LanguageModelState>) => Record<string, LanguageModelState>)) => {
-        useChatStore.setState(prev => ({
-            runningLanguageModels: typeof update === 'function'
-                ? update(prev.runningLanguageModels as Record<string, LanguageModelState>)
-                : update,
-        }));
+        useChatStore.setState(prev => {
+            const current = (prev.runningLanguageModels ?? {}) as Record<string, LanguageModelState>;
+            const next: Record<string, LanguageModelState> = typeof update === 'function' ? update(current) : update;
+            runningLanguageModelsRef.current = next;
+            return { runningLanguageModels: next };
+        });
     }, []);
 
     const { addToast } = useToast();
     const API_BASE = localURL;
     const idleNotifiedRef = useRef<Set<string>>(new Set());
-    const runningLanguageModelsRef = useRef(runningLanguageModels);
+    const loadingIdsRef = useRef<Set<string>>(new Set());
     const languageModelsRef = useRef(languageModels);
     const addToastRef = useRef(addToast);
     const selectedLanguageModelIdRef = useRef(selectedLanguageModelId);
@@ -91,7 +98,7 @@ export function useLanguageModelManager() {
     }, [selectedLanguageModelId, languageModels]);
 
     const fetchLanguageModelStatusFn = useCallback(async () => {
-        const hasRunning = Object.values(runningLanguageModelsRef.current).some(m => m.isRunning);
+        const hasRunning = loadingIdsRef.current.size > 0 || Object.values(runningLanguageModelsRef.current).some(m => m.isRunning);
         if (!hasRunning) return;
 
         try {
@@ -101,47 +108,72 @@ export function useLanguageModelManager() {
             const data = await response.json();
             const newStatus: Record<string, LanguageModelState> = {};
 
-            for (const m of data.activeModels || []) {
-                const prevIdle = runningLanguageModelsRef.current[m.id]?.isIdle ?? false;
+            for (const m of (data.activeModels || []) as ActiveLanguageModel[]) {
+                const prevEntry = runningLanguageModelsRef.current[m.id];
+                const prevIdle = m.status === 'ready' ? (prevEntry?.isIdle ?? false) : false;
 
                 newStatus[m.id] = {
                     isRunning: true,
                     port: m.port,
                     status: m.status,
                     isIdle: prevIdle,
+                    ...(prevEntry?.isLoadInFlight ? { isLoadInFlight: true } : {}),
                 };
 
-                if (m.status === 'ready' && m.port) {
-                    try {
-                        const slotsRes = await fetch(`${localAddress}:${m.port}/slots`);
-                        if (!slotsRes.ok) continue;
+                if (m.status === 'ready') {
+                    const resolvedBackend = m.backend ?? languageModelsRef.current.find(lm => lm.id === m.id)?.backend;
 
-                        const slots: unknown = await slotsRes.json();
-                        const allIdle = Array.isArray(slots) &&
-                            slots.length > 0 &&
-                            slots.every((s: unknown) => {
-                                if (typeof s !== 'object' || s === null) return false;
-                                const slot = s as LanguageModelSlot;
-                                return !slot.busy && !slot.processing;
-                            });
+                    if (resolvedBackend === 'Llama.cpp' && m.port) {
+                        try {
+                            const slotsRes = await fetch(`${localAddress}:${m.port}/slots`).catch(() => null);
+                            if (!slotsRes || !slotsRes.ok) continue;
 
-                        newStatus[m.id].isIdle = allIdle;
+                            const slots: unknown = await slotsRes.json();
+                            const allIdle = Array.isArray(slots) &&
+                                slots.length > 0 &&
+                                slots.every((s: unknown) => {
+                                    if (typeof s !== 'object' || s === null) return false;
+                                    const slot = s as LanguageModelSlot;
+                                    return !slot.busy && !slot.processing;
+                                });
 
-                        if (allIdle && !idleNotifiedRef.current.has(m.id)) {
+                            newStatus[m.id].isIdle = allIdle;
+
+                            if (allIdle && !idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.add(m.id);
+                                addToastRef.current("Language model idle and ready", "success");
+                            } else if (!allIdle && idleNotifiedRef.current.has(m.id)) {
+                                idleNotifiedRef.current.delete(m.id);
+                            }
+                        } catch (e) {
+                            const message = e instanceof Error ? e.message : "Unknown error";
+                            console.error(`Failed to fetch status for language model ${m.id}:`, e);
+                            addToastRef.current(`Failed to fetch status for language model ${m.id}: ${message}`, "error");
+                        }
+                    } else {
+                        newStatus[m.id].isIdle = true;
+
+                        if (!idleNotifiedRef.current.has(m.id)) {
                             idleNotifiedRef.current.add(m.id);
                             addToastRef.current("Language model idle and ready", "success");
-                        } else if (!allIdle && idleNotifiedRef.current.has(m.id)) {
-                            idleNotifiedRef.current.delete(m.id);
                         }
-                    } catch (e) {
-                        const message = e instanceof Error ? e.message : "Unknown error";
-                        console.error(`Failed to fetch status for language model ${m.id}:`, e);
-                        addToastRef.current(`Failed to fetch status for language model ${m.id}: ${message}`, "error");
                     }
                 }
             }
 
-            const activeIds = new Set(data.activeModels?.map((m: ActiveLanguageModel) => m.id) || []);
+            // Preserve optimistic Loading entries while their /load request is still in-flight
+            for (const [existingId, existingState] of Object.entries(runningLanguageModelsRef.current)) {
+                if ((loadingIdsRef.current.has(existingId) || existingState?.isLoadInFlight) && !newStatus[existingId]) {
+                    newStatus[existingId] = existingState ?? {
+                        isRunning: true,
+                        status: 'starting',
+                        isIdle: false,
+                        isLoadInFlight: true,
+                    };
+                }
+            }
+
+            const activeIds = new Set(Object.keys(newStatus));
             for (const id of idleNotifiedRef.current) {
                 if (!activeIds.has(id)) idleNotifiedRef.current.delete(id);
             }
@@ -188,6 +220,9 @@ export function useLanguageModelManager() {
     }, []);
 
     const unloadLanguageModel = useCallback(async (id: string): Promise<boolean> => {
+        const wasLoading = loadingIdsRef.current.has(id) || Boolean(runningLanguageModelsRef.current[id]?.isLoadInFlight);
+        loadingIdsRef.current.delete(id);
+
         try {
             const response = await fetch(`${API_BASE}/language_models/unload`, {
                 method: 'POST',
@@ -195,7 +230,7 @@ export function useLanguageModelManager() {
                 body: JSON.stringify({ id })
             });
 
-            if (response.ok) {
+            if (response.ok || wasLoading) {
                 idleNotifiedRef.current.delete(id);
                 setRunningLanguageModels(prev => {
                     const next = { ...prev };
@@ -206,6 +241,14 @@ export function useLanguageModelManager() {
             }
             return false;
         } catch (e) {
+            if (wasLoading) {
+                idleNotifiedRef.current.delete(id);
+                setRunningLanguageModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+            }
             const message = e instanceof Error ? e.message : "Unknown error";
             console.error(`Failed to unload language model ${id}:`, message);
             return false;
@@ -256,6 +299,8 @@ export function useLanguageModelManager() {
     }, []);
 
     const toggleLanguageModelLoad = useCallback(async (id: string, forceUnload = false) => {
+        if (loadingIdsRef.current.has(id) && !forceUnload) return;
+
         const languageModel = languageModelsRef.current.find(m => m.id === id);
         if (!languageModel) return;
 
@@ -294,6 +339,15 @@ export function useLanguageModelManager() {
             const modelPath = languageModel.model || '';
             const args = buildModelLoadArguments(languageModel);
 
+            loadingIdsRef.current.add(id);
+            idleNotifiedRef.current.delete(id);
+            setRunningLanguageModels(prev => ({
+                ...prev,
+                [id]: { isRunning: true, status: 'starting', isIdle: false, isLoadInFlight: true },
+            }));
+            setSelectedLanguageModelId(id);
+            deactivateActiveLanguageModelStrategy();
+
             try {
                 addToastRef.current(`Starting language model ${languageModel.name}...`, "info");
                 const response = await fetch(`${API_BASE}/language_models/load`, {
@@ -308,16 +362,42 @@ export function useLanguageModelManager() {
                     })
                 });
 
+                const wasCancelled = !loadingIdsRef.current.has(id);
+                loadingIdsRef.current.delete(id);
+                if (wasCancelled) {
+                    if (response.ok) {
+                        await unloadLanguageModel(id);
+                    }
+                    return;
+                }
+
                 if (response.ok) {
                     const data = await response.json();
                     addToastRef.current(`Language model loaded on port ${data.port}`, "success");
-                    setRunningLanguageModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: false } }));
+                    setRunningLanguageModels(prev => ({
+                        ...prev,
+                        [id]: {
+                            isRunning: true,
+                            port: data.port,
+                            status: data.status ?? 'ready',
+                            isIdle: false,
+                        },
+                    }));
                     setSelectedLanguageModelId(id);
                     deactivateActiveLanguageModelStrategy();
+                    void fetchLanguageModelStatusRef.current();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
             } catch (e: unknown) {
+                loadingIdsRef.current.delete(id);
+                idleNotifiedRef.current.delete(id);
+                setRunningLanguageModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+                setSelectedLanguageModelId(prev => (prev === id ? null : prev));
                 const message = e instanceof Error ? e.message : "Unknown error";
                 addToastRef.current(`Failed to start language model: ${message}`, "error");
             }
@@ -331,7 +411,7 @@ export function useLanguageModelManager() {
     }, [API_BASE, unloadLanguageModel, unloadOtherRunningLanguageModels, setRunningLanguageModels, deactivateActiveLanguageModelStrategy]);
 
     const deleteLanguageModel = useCallback(async (id: string) => {
-        if (runningLanguageModelsRef.current[id]?.isRunning) {
+        if (runningLanguageModelsRef.current[id]?.isRunning || loadingIdsRef.current.has(id)) {
             await unloadLanguageModel(id);
         }
         try {

@@ -14,10 +14,13 @@ interface ImageGenerationModelState {
     port?: number;
     status?: 'starting' | 'ready' | 'error';
     isIdle?: boolean;
+    isLoadInFlight?: boolean;
 }
 
 interface ActiveImageGenerationModel {
     id: string;
+    port?: number;
+    status?: 'starting' | 'ready' | 'error';
 }
 
 export function useImageGenerationModelManager() {
@@ -28,18 +31,21 @@ export function useImageGenerationModelManager() {
     const sessionLoadedRef = useRef(false);
     const runningImageGenerationModels = useChatStore(s => s.runningImageGenerationModels) as Record<string, ImageGenerationModelState>;
 
+    const runningImageGenerationModelsRef = useRef(runningImageGenerationModels);
+
     const setRunningImageGenerationModels = useCallback((update: Record<string, ImageGenerationModelState> | ((prev: Record<string, ImageGenerationModelState>) => Record<string, ImageGenerationModelState>)) => {
-        useChatStore.setState(prev => ({
-            runningImageGenerationModels: typeof update === 'function'
-                ? update(prev.runningImageGenerationModels as Record<string, ImageGenerationModelState>)
-                : update,
-        }));
+        useChatStore.setState(prev => {
+            const current = (prev.runningImageGenerationModels ?? {}) as Record<string, ImageGenerationModelState>;
+            const next: Record<string, ImageGenerationModelState> = typeof update === 'function' ? update(current) : update;
+            runningImageGenerationModelsRef.current = next;
+            return { runningImageGenerationModels: next };
+        });
     }, []);
 
     const { addToast } = useToast();
     const API_BASE = localURL;
-    
-    const runningImageGenerationModelsRef = useRef(runningImageGenerationModels);
+
+    const loadingIdsRef = useRef<Set<string>>(new Set());
     const imageGenerationModelsRef = useRef(imageGenerationModels);
     const addToastRef = useRef(addToast);
     const selectedImageGenerationModelIdRef = useRef(selectedImageGenerationModelId);
@@ -86,13 +92,13 @@ export function useImageGenerationModelManager() {
         } else {
             useChatStore.setState({
                 selectedImageGenerationModel: null,
-                selectedImageGenerationModelId: null,
+                selectedImageGenerationModelId,
             });
         }
     }, [selectedImageGenerationModelId, imageGenerationModels]);
 
     const fetchImageGenerationModelStatusFn = useCallback(async () => {
-        const hasRunning = Object.values(runningImageGenerationModelsRef.current).some(m => m.isRunning);
+        const hasRunning = loadingIdsRef.current.size > 0 || Object.values(runningImageGenerationModelsRef.current).some(m => m.isRunning);
         if (!hasRunning) return;
 
         try {
@@ -102,13 +108,27 @@ export function useImageGenerationModelManager() {
             const data = await response.json();
             const newStatus: Record<string, ImageGenerationModelState> = {};
 
-            for (const m of data.activeModels || []) {
+            for (const m of (data.activeModels || []) as ActiveImageGenerationModel[]) {
+                const prevEntry = runningImageGenerationModelsRef.current[m.id];
                 newStatus[m.id] = {
                     isRunning: true,
                     port: m.port,
                     status: m.status,
                     isIdle: m.status === 'ready',
+                    ...(prevEntry?.isLoadInFlight ? { isLoadInFlight: true } : {}),
                 };
+            }
+
+            // Preserve optimistic Loading entries while their /load request is still in-flight
+            for (const [existingId, existingState] of Object.entries(runningImageGenerationModelsRef.current)) {
+                if ((loadingIdsRef.current.has(existingId) || existingState?.isLoadInFlight) && !newStatus[existingId]) {
+                    newStatus[existingId] = existingState ?? {
+                        isRunning: true,
+                        status: 'starting',
+                        isIdle: false,
+                        isLoadInFlight: true,
+                    };
+                }
             }
 
             setRunningImageGenerationModels(newStatus);
@@ -153,6 +173,9 @@ export function useImageGenerationModelManager() {
     }, []);
 
     const unloadImageGenerationModel = useCallback(async (id: string): Promise<boolean> => {
+        const wasLoading = loadingIdsRef.current.has(id) || Boolean(runningImageGenerationModelsRef.current[id]?.isLoadInFlight);
+        loadingIdsRef.current.delete(id);
+
         try {
             const response = await fetch(`${API_BASE}/image_generation_models/unload`, {
                 method: 'POST',
@@ -160,7 +183,7 @@ export function useImageGenerationModelManager() {
                 body: JSON.stringify({ id })
             });
 
-            if (response.ok) {
+            if (response.ok || wasLoading) {
                 setRunningImageGenerationModels(prev => {
                     const next = { ...prev };
                     delete next[id];
@@ -170,6 +193,13 @@ export function useImageGenerationModelManager() {
             }
             return false;
         } catch (e) {
+            if (wasLoading) {
+                setRunningImageGenerationModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+            }
             const message = e instanceof Error ? e.message : "Unknown error";
             console.error(`Failed to unload image model ${id}:`, message);
             return false;
@@ -220,6 +250,8 @@ export function useImageGenerationModelManager() {
     }, []);
 
     const toggleImageGenerationModelLoad = useCallback(async (id: string, forceUnload = false) => {
+        if (loadingIdsRef.current.has(id) && !forceUnload) return;
+
         const imageGenerationModel = imageGenerationModelsRef.current.find(m => m.id === id);
         if (!imageGenerationModel) return;
 
@@ -258,30 +290,63 @@ export function useImageGenerationModelManager() {
             const modelPath = imageGenerationModel.model || '';
             const args = buildImageGenerationModelLoadArguments(imageGenerationModel);
 
+            loadingIdsRef.current.add(id);
+            setRunningImageGenerationModels(prev => ({
+                ...prev,
+                [id]: { isRunning: true, status: 'starting', isIdle: false, isLoadInFlight: true },
+            }));
+            setSelectedImageGenerationModelId(id);
+            deactivateActiveImageGenerationModelStrategy();
+
             try {
                 addToastRef.current(`Starting image model ${imageGenerationModel.name}...`, "info");
                 const response = await fetch(`${API_BASE}/image_generation_models/load`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        id: imageGenerationModel.id, 
-                        modelPath, 
-                        args, 
+                    body: JSON.stringify({
+                        id: imageGenerationModel.id,
+                        modelPath,
+                        args,
                         backend: imageGenerationModel.backend || 'stable-diffusion.cpp',
                         activeModelIds: [imageGenerationModel.id],
                     })
                 });
 
+                const wasCancelled = !loadingIdsRef.current.has(id);
+                loadingIdsRef.current.delete(id);
+                if (wasCancelled) {
+                    if (response.ok) {
+                        await unloadImageGenerationModel(id);
+                    }
+                    return;
+                }
+
                 if (response.ok) {
                     const data = await response.json();
                     addToastRef.current(`Image model loaded on port ${data.port}`, "success");
-                    setRunningImageGenerationModels(prev => ({ ...prev, [id]: { isRunning: true, port: data.port, status: 'ready', isIdle: true } }));
+                    setRunningImageGenerationModels(prev => ({
+                        ...prev,
+                        [id]: {
+                            isRunning: true,
+                            port: data.port,
+                            status: data.status ?? 'starting',
+                            isIdle: data.status === 'ready',
+                        },
+                    }));
                     setSelectedImageGenerationModelId(id);
                     deactivateActiveImageGenerationModelStrategy();
+                    void fetchImageGenerationModelStatusRef.current();
                 } else {
                     throw new Error((await response.json()).error || "Unknown error");
                 }
             } catch (e: unknown) {
+                loadingIdsRef.current.delete(id);
+                setRunningImageGenerationModels(prev => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+                setSelectedImageGenerationModelId(prev => (prev === id ? null : prev));
                 const message = e instanceof Error ? e.message : "Unknown error";
                 addToastRef.current(`Failed to start image model: ${message}`, "error");
             }
@@ -295,7 +360,7 @@ export function useImageGenerationModelManager() {
     }, [API_BASE, unloadImageGenerationModel, unloadOtherRunningImageGenerationModels, setRunningImageGenerationModels, deactivateActiveImageGenerationModelStrategy]);
 
     const deleteImageGenerationModel = useCallback(async (id: string) => {
-        if (runningImageGenerationModelsRef.current[id]?.isRunning) {
+        if (runningImageGenerationModelsRef.current[id]?.isRunning || loadingIdsRef.current.has(id)) {
             await unloadImageGenerationModel(id);
         }
         try {
