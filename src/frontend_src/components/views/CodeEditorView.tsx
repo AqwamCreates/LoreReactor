@@ -1,0 +1,4230 @@
+// src/frontend_src/components/views/CodeEditorView.tsx
+
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Highlight, themes } from 'prism-react-renderer';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { ViewModeProps } from './types';
+import type {
+  Character,
+  FileMessage,
+  HistoryMessage,
+  InteractionData,
+  Profile,
+  ToolPermissions,
+} from '../../types';
+import { WorkspaceShell, useWorkspaceShell } from '../WorkspaceShell';
+import { useRuntimeStore } from '../../hooks/useRuntimeStore';
+import { useUIStore } from '../../hooks/useUIStore';
+import { useToast } from '../../contexts/ToastContext';
+import { localURL } from '../../../configurations';
+import {
+  type ActiveFileEntry,
+  getLatestFileMessage,
+  getActiveFiles,
+  getNextFileIndexKey,
+  getFileFullPath,
+  getFileBaseName,
+  readFileContentSafe,
+  upsertFileInHistories,
+  deleteFileInHistories,
+  isBinaryDocumentEntry,
+  isImageFileEntry,
+  isTextFileEntry,
+} from '../../utilities/fileHistoryLogic';
+import { inferMimeTypeFromPath, isTextOrCodeMimeOrPath } from '../../utilities/fileTypeHelper';
+import { saveRawInteractionData } from '../../storages/serverStorage';
+import { asError } from '../../../shared/errorLogic';
+import type { TerminalServerMessage } from '../../../shared/terminalProtocol';
+
+if (typeof window !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+}
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+const TERMINAL_TAB_PREFIX = 'term:';
+const isTerminalTabId = (id: string | null | undefined): id is string =>
+  Boolean(id && id.startsWith(TERMINAL_TAB_PREFIX));
+
+// ─── Shared Character Terminal Bridge & Permission Gate ──────────────────────
+
+export interface TerminalCommandExecutionResult {
+  terminalId: string;
+  terminalTitle: string;
+  output: string;
+  exitCode: number;
+}
+
+export interface RegisteredTerminalController {
+  id: string;
+  title: string;
+  runExternalCommand: (
+    command: string,
+    actorName?: string,
+  ) => Promise<{ output: string; exitCode: number }>;
+}
+
+const terminalControllers = new Map<string, RegisteredTerminalController>();
+let activeTerminalControllerId: string | null = null;
+let spawnTerminalHandler: (() => Promise<string> | string) | null = null;
+
+export function registerTerminalController(controller: RegisteredTerminalController): () => void {
+  terminalControllers.set(controller.id, controller);
+  if (!activeTerminalControllerId) {
+    activeTerminalControllerId = controller.id;
+  }
+  return () => {
+    terminalControllers.delete(controller.id);
+    if (activeTerminalControllerId === controller.id) {
+      const firstRemaining = terminalControllers.keys().next().value ?? null;
+      activeTerminalControllerId = firstRemaining;
+    }
+  };
+}
+
+export function setActiveTerminalControllerId(id: string | null): void {
+  if (id && terminalControllers.has(id)) {
+    activeTerminalControllerId = id;
+  }
+}
+
+export function registerTerminalSpawner(spawner: (() => Promise<string> | string) | null): void {
+  spawnTerminalHandler = spawner;
+}
+
+export function getOpenTerminalSummaries(): Array<{ id: string; title: string; isActive: boolean }> {
+  return Array.from(terminalControllers.values()).map(c => ({
+    id: c.id,
+    title: c.title,
+    isActive: c.id === activeTerminalControllerId,
+  }));
+}
+
+export function canCharacterUseShellTerminal(params: {
+  character: Character | null | undefined;
+  interactionData?: InteractionData | null;
+  profile?: Profile | null;
+  toolPermissions?: ToolPermissions | null;
+  latestCharacterMessage?: HistoryMessage | null;
+}): { allowed: boolean; reason?: string } {
+  const { character, interactionData, profile, toolPermissions, latestCharacterMessage } = params;
+  if (!character) {
+    return { allowed: false, reason: 'No character specified.' };
+  }
+
+  const effectiveProfile = profile ?? interactionData?.profile ?? null;
+  const profileShellState = effectiveProfile?.tools?.shell ?? 0;
+  if (profileShellState === -1) {
+    return { allowed: false, reason: `The 'shell' tool is globally disabled in the active Profile.` };
+  }
+
+  const charHasShellEnabled =
+    profileShellState === 1 ||
+    Boolean(latestCharacterMessage?.currentTools?.shell ?? character.tools?.shell);
+  if (!charHasShellEnabled) {
+    return { allowed: false, reason: `${character.name} does not have the 'shell' tool activated.` };
+  }
+
+  if (!toolPermissions) {
+    return {
+      allowed: false,
+      reason: `${character.name} is not whitelisted for 'shell' access (no ToolPermissions provided).`,
+    };
+  }
+
+  const perm =
+    toolPermissions[character.id]?.shell ??
+    toolPermissions['*']?.shell ??
+    toolPermissions['global']?.shell;
+  if (!perm) {
+    return {
+      allowed: false,
+      reason: `${character.name} is not whitelisted by the user for the 'shell' tool.`,
+    };
+  }
+  if (perm.isBlacklisted) {
+    return { allowed: false, reason: `${character.name} is blacklisted from using the 'shell' tool.` };
+  }
+
+  const now = Date.now();
+  if (perm.startTimestamp && now < perm.startTimestamp) {
+    return { allowed: false, reason: `${character.name}'s 'shell' permission is not active yet.` };
+  }
+  if (perm.expirationTimestamp !== undefined && now > perm.expirationTimestamp) {
+    return { allowed: false, reason: `${character.name}'s 'shell' whitelist permission has expired.` };
+  }
+
+  return { allowed: true };
+}
+
+export async function executeCharacterShellCommand(params: {
+  character: Character;
+  command: string;
+  targetTerminalId?: string;
+  interactionData?: InteractionData | null;
+  profile?: Profile | null;
+  toolPermissions?: ToolPermissions | null;
+  latestCharacterMessage?: HistoryMessage | null;
+}): Promise<TerminalCommandExecutionResult> {
+  const auth = canCharacterUseShellTerminal(params);
+  if (!auth.allowed) {
+    return {
+      terminalId: 'none',
+      terminalTitle: 'Permission Denied',
+      output: `Permission denied: ${auth.reason}`,
+      exitCode: 126,
+    };
+  }
+
+  let controller: RegisteredTerminalController | undefined;
+  if (params.targetTerminalId && terminalControllers.has(params.targetTerminalId)) {
+    controller = terminalControllers.get(params.targetTerminalId);
+  } else if (activeTerminalControllerId && terminalControllers.has(activeTerminalControllerId)) {
+    controller = terminalControllers.get(activeTerminalControllerId);
+  } else {
+    const first = terminalControllers.values().next().value;
+    if (first) controller = first;
+  }
+
+  if (!controller && spawnTerminalHandler) {
+    const spawnedId = await Promise.resolve(spawnTerminalHandler());
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline) {
+      controller =
+        terminalControllers.get(spawnedId) ??
+        terminalControllers.values().next().value;
+      if (controller) break;
+      await new Promise(r => setTimeout(r, 25));
+    }
+  }
+
+  if (!controller) {
+    return {
+      terminalId: 'none',
+      terminalTitle: 'No Active Terminal',
+      output: 'Error: No active terminal tab is open in Code Editor View.',
+      exitCode: 1,
+    };
+  }
+
+  const { output, exitCode } = await controller.runExternalCommand(
+    params.command,
+    params.character.name,
+  );
+  return { terminalId: controller.id, terminalTitle: controller.title, output, exitCode };
+}
+
+function resolveConcreteMonoFontFamily(): string {
+  const fallback =
+    "'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', 'Fira Code', Consolas, 'Courier New', monospace";
+  if (typeof window === 'undefined' || typeof document === 'undefined') return fallback;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim();
+  if (!raw || raw.includes('var(')) return fallback;
+  return `${raw}, ${fallback}`;
+}
+
+const getFileExtensionLabel = (path: string | undefined): string => {
+  if (!path) return 'PLAIN TEXT';
+  const ext = path.split('.').pop()?.toLowerCase();
+  const map: Record<string, string> = {
+    ts: 'TYPESCRIPT',
+    tsx: 'TYPESCRIPT JSX',
+    js: 'JAVASCRIPT',
+    jsx: 'JAVASCRIPT JSX',
+    py: 'PYTHON',
+    rs: 'RUST',
+    json: 'JSON',
+    css: 'CSS',
+    html: 'HTML',
+    md: 'MARKDOWN',
+    lua: 'LUA',
+    cpp: 'C++',
+    c: 'C',
+    cs: 'C#',
+    go: 'GO',
+    sh: 'SHELL',
+    yml: 'YAML',
+    yaml: 'YAML',
+    pdf: 'PDF',
+  };
+  return (ext && map[ext]) || (ext ? ext.toUpperCase() : 'PLAIN TEXT');
+};
+
+function isPdfFile(path?: string, mimeType?: string, content?: string): boolean {
+  if (path && path.toLowerCase().endsWith('.pdf')) return true;
+  if (mimeType && mimeType.toLowerCase() === 'application/pdf') return true;
+  if (content && content.startsWith('data:application/pdf')) return true;
+  return false;
+}
+
+const getPrismLanguage = (path: string | undefined): string => {
+  if (!path) return 'tsx';
+  const ext = path.split('.').pop()?.toLowerCase();
+  const map: Record<string, string> = {
+    ts: 'typescript',
+    tsx: 'tsx',
+    js: 'javascript',
+    jsx: 'jsx',
+    py: 'python',
+    rs: 'rust',
+    json: 'json',
+    css: 'css',
+    scss: 'scss',
+    html: 'markup',
+    xml: 'markup',
+    svg: 'markup',
+    md: 'markdown',
+    lua: 'lua',
+    cpp: 'cpp',
+    c: 'c',
+    cs: 'csharp',
+    go: 'go',
+    sh: 'bash',
+    bash: 'bash',
+    yml: 'yaml',
+    yaml: 'yaml',
+    sql: 'sql',
+  };
+  return (ext && map[ext]) || 'tsx';
+};
+
+function resolvePrismTokenClass(types: string[], content: string): string {
+  if (
+    types.includes('comment') ||
+    types.includes('prolog') ||
+    types.includes('doctype') ||
+    types.includes('cdata')
+  ) {
+    const trimmed = content.trim();
+    if (types.includes('doc-comment') || trimmed.startsWith('/**') || trimmed.startsWith('///')) {
+      return 'ce-tok-jsdoc';
+    }
+    return 'ce-tok-comment';
+  }
+  if (
+    types.includes('string') ||
+    types.includes('char') ||
+    types.includes('template-string') ||
+    types.includes('attr-value') ||
+    types.includes('regex')
+  ) {
+    return 'ce-tok-string';
+  }
+  if (
+    types.includes('keyword') ||
+    types.includes('atrule') ||
+    types.includes('important') ||
+    types.includes('directive')
+  ) {
+    return 'ce-tok-keyword';
+  }
+  if (types.includes('boolean') || types.includes('constant') || types.includes('builtin')) {
+    return 'ce-tok-constant';
+  }
+  if (types.includes('class-name') || types.includes('maybe-class-name') || types.includes('namespace')) {
+    return 'ce-tok-type';
+  }
+  if (types.includes('function') || types.includes('method')) {
+    return 'ce-tok-function';
+  }
+  if (
+    types.includes('property') ||
+    types.includes('attr-name') ||
+    types.includes('selector') ||
+    types.includes('parameter')
+  ) {
+    return 'ce-tok-property';
+  }
+  if (types.includes('number') || types.includes('unit')) {
+    return 'ce-tok-number';
+  }
+  if (types.includes('decorator') || types.includes('annotation') || types.includes('symbol')) {
+    return 'ce-tok-decorator';
+  }
+  if (types.includes('tag')) {
+    return 'ce-tok-tag';
+  }
+  if (types.includes('operator') || types.includes('punctuation')) {
+    return 'ce-tok-operator';
+  }
+  return '';
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export interface SearchMatchRange {
+  start: number;
+  end: number;
+  line: number;
+}
+
+function renderTokenWithSearchHighlights(
+  tokenText: string,
+  tokenStartOffset: number,
+  cls: string,
+  matches: SearchMatchRange[],
+  activeMatchIdx: number,
+  keyPrefix: string | number,
+): React.ReactNode {
+  if (!tokenText) return null;
+  const tokenEndOffset = tokenStartOffset + tokenText.length;
+
+  if (
+    matches.length === 0 ||
+    matches[matches.length - 1].end <= tokenStartOffset ||
+    matches[0].start >= tokenEndOffset
+  ) {
+    return cls ? (
+      <span key={keyPrefix} className={cls}>{tokenText}</span>
+    ) : (
+      <React.Fragment key={keyPrefix}>{tokenText}</React.Fragment>
+    );
+  }
+
+  const pieces: React.ReactNode[] = [];
+  let cursor = 0;
+
+  for (let mIdx = 0; mIdx < matches.length; mIdx++) {
+    const m = matches[mIdx];
+    if (m.end <= tokenStartOffset) continue;
+    if (m.start >= tokenEndOffset) break;
+
+    const relStart = Math.max(0, m.start - tokenStartOffset);
+    const relEnd = Math.min(tokenText.length, m.end - tokenStartOffset);
+
+    if (relStart > cursor) pieces.push(tokenText.slice(cursor, relStart));
+    if (relEnd > relStart) {
+      const isCurrent = mIdx === activeMatchIdx;
+      pieces.push(
+        <mark key={`${keyPrefix}-m-${mIdx}`} className={`ce-search-hit ${isCurrent ? 'active' : ''}`}>
+          {tokenText.slice(relStart, relEnd)}
+        </mark>,
+      );
+    }
+    cursor = relEnd;
+  }
+
+  if (cursor < tokenText.length) pieces.push(tokenText.slice(cursor));
+  return cls ? (
+    <span key={keyPrefix} className={cls}>{pieces}</span>
+  ) : (
+    <React.Fragment key={keyPrefix}>{pieces}</React.Fragment>
+  );
+}
+
+// ─── Unified Persistent Terminal Instance (@xterm/xterm + OS PTY) ────────────
+
+const PTY_QUIET_MS = 2500;
+const PTY_MAX_WAIT_MS = 120_000;
+const PTY_MAX_OUTPUT_CHARS = 100_000;
+const PTY_IDLE_DOT_MS = 700;
+
+const stripTerminalAnsi = (raw: string): string =>
+  raw
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g, '')
+    .replace(/\r+\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim();
+
+interface TerminalSessionDescriptor {
+  id: string;
+  title: string;
+  number: number;
+}
+
+interface BrowserTerminalPaneProps {
+  session: TerminalSessionDescriptor;
+  isActive: boolean;
+  getFilesSnapshot: () => ActiveFileEntry[];
+  getFileHistoriesSnapshot: () => Record<string, FileMessage[]>;
+  resolveFileContentById: (fileMessageId: string) => Promise<string>;
+  onUpsertWorkspaceFile: (path: string, content: string) => void;
+  onDeleteWorkspaceFile: (pathOrIndex: string) => boolean;
+  onOpenWorkspaceFile: (fileIndex: string) => void;
+  onCloseTerminalTab: (tabId: string) => void;
+  onRunningChange: (tabId: string, isRunning: boolean) => void;
+}
+
+const BrowserTerminalPane = React.memo(function BrowserTerminalPane({
+  session,
+  isActive,
+  getFilesSnapshot,
+  getFileHistoriesSnapshot,
+  resolveFileContentById,
+  onUpsertWorkspaceFile,
+  onDeleteWorkspaceFile,
+  onOpenWorkspaceFile,
+  onCloseTerminalTab,
+  onRunningChange,
+}: BrowserTerminalPaneProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitAddonRef = useRef<FitAddon | null>(null);
+
+  const callbacksRef = useRef({
+    getFilesSnapshot,
+    getFileHistoriesSnapshot,
+    resolveFileContentById,
+    onUpsertWorkspaceFile,
+    onDeleteWorkspaceFile,
+    onOpenWorkspaceFile,
+    onCloseTerminalTab,
+    onRunningChange,
+  });
+
+  useEffect(() => {
+    callbacksRef.current = {
+      getFilesSnapshot,
+      getFileHistoriesSnapshot,
+      resolveFileContentById,
+      onUpsertWorkspaceFile,
+      onDeleteWorkspaceFile,
+      onOpenWorkspaceFile,
+      onCloseTerminalTab,
+      onRunningChange,
+    };
+  });
+
+  useEffect(() => {
+    const container = hostRef.current;
+    if (!container) return;
+
+    const term = new Terminal({
+      cursorBlink: true,
+      cursorStyle: 'block',
+      fontFamily: resolveConcreteMonoFontFamily(),
+      fontSize: 14,
+      lineHeight: 1.45,
+      letterSpacing: 0,
+      fontWeight: '400',
+      fontWeightBold: '600',
+      minimumContrastRatio: 4.5,
+      scrollback: 10000,
+      convertEol: false,
+      theme: {
+        background: '#0d0f17',
+        foreground: '#f1f5f9',
+        cursor: '#818cf8',
+        cursorAccent: '#0d0f17',
+        selectionBackground: 'rgba(99, 102, 241, 0.35)',
+        black: '#1e293b',
+        red: '#f87171',
+        green: '#4ade80',
+        yellow: '#facc15',
+        blue: '#60a5fa',
+        magenta: '#c084fc',
+        cyan: '#38bdf8',
+        white: '#f8fafc',
+        brightBlack: '#94a3b8',
+        brightRed: '#fca5a5',
+        brightGreen: '#86efac',
+        brightYellow: '#fde047',
+        brightBlue: '#93c5fd',
+        brightMagenta: '#d8b4fe',
+        brightCyan: '#7dd3fc',
+        brightWhite: '#ffffff',
+      },
+    });
+
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(container);
+
+    try {
+      if (container.offsetWidth > 0 && container.offsetHeight > 0) fitAddon.fit();
+    } catch (error) {
+      console.debug('[CodeEditorView] Initial terminal fit failed:', error);
+    }
+
+    termRef.current = term;
+    fitAddonRef.current = fitAddon;
+
+    type ShellMode = 'connecting' | 'pty' | 'fallback';
+    let mode: ShellMode = 'connecting';
+    let everConnectedPty = false;
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let lastPtyReadyAt = 0;
+    let lastPtyOutputAt = 0;
+    let ptyActivityArmed = false;
+    let ptyActivityTimer = 0;
+    let pendingPtyCommand: { push: (data: string) => void; end: (exitCode: number) => void } | null = null;
+    const readyWaiters: Array<(resolvedMode: ShellMode) => void> = [];
+
+    const notifyReadyWaiters = (resolvedMode: ShellMode) => {
+      const list = readyWaiters.splice(0, readyWaiters.length);
+      for (const resolveWaiter of list) resolveWaiter(resolvedMode);
+    };
+
+    const sendPty = (message: object) => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    };
+
+    const markPtyActivity = () => {
+      window.clearTimeout(ptyActivityTimer);
+      callbacksRef.current.onRunningChange(session.id, true);
+      ptyActivityTimer = window.setTimeout(() => {
+        if (!pendingPtyCommand) {
+          ptyActivityArmed = false;
+          callbacksRef.current.onRunningChange(session.id, false);
+        }
+      }, PTY_IDLE_DOT_MS);
+    };
+
+    const clearPtyActivity = () => {
+      window.clearTimeout(ptyActivityTimer);
+      ptyActivityArmed = false;
+      if (!pendingPtyCommand) callbacksRef.current.onRunningChange(session.id, false);
+    };
+
+    let cwd = '/workspace';
+    let inputBuffer = '';
+    let cursorOffset = 0;
+    const history: string[] = [];
+    let historyIdx = -1;
+    let isRunningJob = false;
+    let activeAbortController: AbortController | null = null;
+    const envVars: Record<string, string> = {
+      USER: 'developer',
+      SHELL: '/bin/wsh',
+      TERM: 'xterm-256color',
+    };
+
+    const stripAnsi = (str: string) => str.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+    const writePrompt = () => {
+      term.write(`\r\n\x1b[1;32mdeveloper@workspace\x1b[0m:\x1b[1;34m${cwd}\x1b[0m$ `);
+    };
+
+    const refreshInputLine = (newBuffer: string, newCursor = newBuffer.length) => {
+      let seq = '\x1b[?25l';
+      if (cursorOffset > 0) seq += `\x1b[${cursorOffset}D`;
+      seq += '\x1b[K' + newBuffer;
+      const moveLeft = newBuffer.length - newCursor;
+      if (moveLeft > 0) seq += `\x1b[${moveLeft}D`;
+      seq += '\x1b[?25h';
+      term.write(seq);
+      inputBuffer = newBuffer;
+      cursorOffset = newCursor;
+    };
+
+    const activateFallbackShell = () => {
+      if (disposed || mode === 'fallback') return;
+      mode = 'fallback';
+      term.options.convertEol = true;
+      term.writeln(`\x1b[1;36m✦ Workspace Terminal (${session.title})\x1b[0m — In-Browser Fallback Mode (Backend PTY offline)`);
+      term.writeln(`\x1b[90mType \x1b[1;33mhelp\x1b[90m for commands (including \x1b[1;33mlog\x1b[90m, \x1b[1;33mdiff\x1b[90m, \x1b[1;33mcheckout\x1b[90m for fileHistories).\x1b[0m`);
+      writePrompt();
+      notifyReadyWaiters('fallback');
+    };
+
+    const connectPty = () => {
+      if (disposed) return;
+      mode = 'connecting';
+      term.options.convertEol = false;
+
+      let wsUrl: URL;
+      try {
+        const base = localURL.replace(/\/+$/, '');
+        wsUrl = new URL(`${base}/terminal`, window.location.href);
+        wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+      } catch (error) {
+        console.debug('[CodeEditorView] Using fallback in connectPty():', error);
+        activateFallbackShell();
+        return;
+      }
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch (error) {
+        console.debug('[CodeEditorView] Using fallback in connectPty():', error);
+        activateFallbackShell();
+        return;
+      }
+
+      socket = ws;
+      let openedThisAttempt = false;
+      let exitReported = false;
+
+      ws.onopen = () => {
+        if (disposed || socket !== ws) return;
+        try {
+          if (container.offsetWidth > 0 && container.offsetHeight > 0) fitAddon.fit();
+        } catch (error) {
+          console.debug('[CodeEditorView] Terminal fit failed:', error);
+        }
+        ws.send(JSON.stringify({ type: 'start', cols: term.cols, rows: term.rows }));
+      };
+
+      ws.onmessage = event => {
+        if (disposed || socket !== ws) return;
+        let msg: TerminalServerMessage;
+        try {
+          msg = JSON.parse(event.data as string) as TerminalServerMessage;
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'ready') {
+          openedThisAttempt = true;
+          everConnectedPty = true;
+          lastPtyReadyAt = Date.now();
+          mode = 'pty';
+          try {
+            if (container.offsetWidth > 0 && container.offsetHeight > 0) {
+              fitAddon.fit();
+              ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+            }
+          } catch (error) {
+            console.debug('[CodeEditorView] Terminal resize failed:', error);
+          }
+          notifyReadyWaiters('pty');
+        } else if (msg.type === 'output' && typeof msg.data === 'string') {
+          lastPtyOutputAt = Date.now();
+          term.write(msg.data);
+          pendingPtyCommand?.push(msg.data);
+          if (ptyActivityArmed) markPtyActivity();
+        } else if (msg.type === 'exit') {
+          exitReported = true;
+          const code = typeof msg.exitCode === 'number' ? msg.exitCode : 0;
+          const hadPending = Boolean(pendingPtyCommand);
+          pendingPtyCommand?.end(code);
+          clearPtyActivity();
+          if (code === 0 && !hadPending) {
+            ws.onclose = null;
+            socket = null;
+            callbacksRef.current.onCloseTerminalTab(session.id);
+            return;
+          }
+          term.write(`\r\n\x1b[90m[process exited with code ${code} — press Enter to start a new shell]\x1b[0m`);
+        }
+      };
+
+      ws.onclose = () => {
+        if (disposed || socket !== ws) return;
+        socket = null;
+        clearPtyActivity();
+        pendingPtyCommand?.end(1);
+        if (!everConnectedPty && !openedThisAttempt) {
+          activateFallbackShell();
+          return;
+        }
+        mode = 'connecting';
+        if (!exitReported) term.write('\r\n\x1b[90m[disconnected — press Enter to reconnect]\x1b[0m');
+      };
+    };
+
+    const resolveWorkspaceFile = (target: string): ActiveFileEntry | undefined => {
+      const cleaned = target.replace(/^\.?\//, '').trim();
+      const list = callbacksRef.current.getFilesSnapshot();
+      return (
+        list.find(f => `#${f.fileIndex}` === cleaned || f.fileIndex === cleaned) ??
+        list.find(f => f.path === target || f.path === cleaned) ??
+        list.find(f => getFileBaseName(f.path) === cleaned)
+      );
+    };
+
+    const resolveHistoryKey = (target: string): { key: string; entries: FileMessage[] } | undefined => {
+      const cleaned = target.replace(/^\.?\//, '').replace(/^#/, '').trim();
+      const histories = callbacksRef.current.getFileHistoriesSnapshot();
+      if (histories[cleaned] && histories[cleaned].length > 0) {
+        return { key: cleaned, entries: histories[cleaned] };
+      }
+      for (const [k, entries] of Object.entries(histories)) {
+        if (!Array.isArray(entries) || entries.length === 0) continue;
+        const lastNamed = [...entries].reverse().find(e => e.path && e.path.trim() !== '');
+        if (
+          lastNamed &&
+          (lastNamed.path === target || lastNamed.path === cleaned || getFileBaseName(lastNamed.path) === cleaned)
+        ) {
+          return { key: k, entries };
+        }
+      }
+      return undefined;
+    };
+
+    const executeCommandLine = async (
+      rawLine: string,
+      externalActorName?: string,
+    ): Promise<{ output: string; exitCode: number }> => {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        writePrompt();
+        return { output: '', exitCode: 0 };
+      }
+      if (!externalActorName) {
+        history.push(trimmed);
+        historyIdx = history.length;
+      }
+
+      let commandPart = trimmed;
+      let redirectFile: string | null = null;
+      let appendRedirect = false;
+      const redirMatch = trimmed.match(/^(.*?)\s*(>>|>)\s*([^\s>]+)$/);
+      if (redirMatch) {
+        commandPart = redirMatch[1].trim();
+        appendRedirect = redirMatch[2] === '>>';
+        redirectFile = redirMatch[3].trim();
+      }
+
+      const segments = commandPart.split(/\s*(?:&&|;)\s*/).map(s => s.trim()).filter(Boolean);
+      const abortCtrl = new AbortController();
+      activeAbortController = abortCtrl;
+      isRunningJob = true;
+      callbacksRef.current.onRunningChange(session.id, true);
+
+      let capturedOutput = '';
+      const plainLogBuffer: string[] = [];
+      let exitCode = 0;
+
+      const outPrintln = (text = '') => {
+        plainLogBuffer.push(stripAnsi(text));
+        if (redirectFile) capturedOutput += `${stripAnsi(text)}\n`;
+        else term.writeln(text);
+      };
+
+      try {
+        for (const seg of segments) {
+          if (abortCtrl.signal.aborted) break;
+          const tokens = seg.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+          const args = tokens.map(t => t.replace(/^["']|["']$/g, ''));
+          const cmd = (args[0] || '').toLowerCase();
+          const rest = args.slice(1);
+
+          switch (cmd) {
+            case 'help': {
+              outPrintln('\x1b[1;36mAvailable In-Browser Workspace Commands:\x1b[0m');
+              outPrintln('  \x1b[1;33mls\x1b[0m [-l]                    List active workspace files, line counts & sizes');
+              outPrintln('  \x1b[1;33mlog\x1b[0m [file|#id]             Inspect revision history in interactionData.fileHistories');
+              outPrintln('  \x1b[1;33mdiff\x1b[0m <file|#id> [rA] [rB]  Diff file revisions in interactionData.fileHistories');
+              outPrintln('  \x1b[1;33mcheckout\x1b[0m <file|#id> <rev>  Restore a file to revision rN from fileHistories');
+              outPrintln('  \x1b[1;33mcat\x1b[0m <file|#id>             Print file contents');
+              outPrintln('  \x1b[1;33mhead\x1b[0m / \x1b[1;33mtail\x1b[0m [-n N] <file>  Print first or last N lines of a file');
+              outPrintln('  \x1b[1;33mgrep\x1b[0m [-i] <pat> [file]     Search text across workspace files');
+              outPrintln('  \x1b[1;33mwc\x1b[0m <file>                  Count lines, words, and bytes');
+              outPrintln('  \x1b[1;33mtouch\x1b[0m <path>               Create a new workspace file');
+              outPrintln('  \x1b[1;33mwrite\x1b[0m <path> <text>        Write or overwrite text to a workspace file');
+              outPrintln('  \x1b[1;33mcp\x1b[0m / \x1b[1;33mmv\x1b[0m / \x1b[1;33mrm\x1b[0m              Copy, rename/move, or delete workspace files');
+              outPrintln('  \x1b[1;33mopen\x1b[0m <file|#id>            Open file in Code Editor tab');
+              outPrintln('  \x1b[1;33mnode\x1b[0m / \x1b[1;33mjs\x1b[0m <file|-e ..>     Execute JS file or expression in-browser');
+              outPrintln('  \x1b[1;33msleep\x1b[0m <seconds>            Run background timer (test background tabs!)');
+              outPrintln('  \x1b[1;33mclear\x1b[0m / \x1b[1;33mhistory\x1b[0m / \x1b[1;33mexit\x1b[0m     Clear screen, view history, or close tab');
+              break;
+            }
+            case 'log': {
+              const histories = callbacksRef.current.getFileHistoriesSnapshot();
+              const targetArg = rest[0];
+              if (!targetArg) {
+                const keys = Object.keys(histories).sort(
+                  (a, b) => (Number.parseInt(a, 10) || 0) - (Number.parseInt(b, 10) || 0),
+                );
+                if (keys.length === 0) {
+                  outPrintln('\x1b[90m(no fileHistories recorded in interactionData)\x1b[0m');
+                  break;
+                }
+                outPrintln('\x1b[1;36mWorkspace fileHistories Summary:\x1b[0m');
+                for (const k of keys) {
+                  const list = histories[k] || [];
+                  if (list.length === 0) continue;
+                  const latest = list[list.length - 1];
+                  const lastNamed = [...list].reverse().find(e => e.path && e.path.trim() !== '');
+                  const isDeleted = !latest.path || latest.path.trim() === '';
+                  const statusBadge = isDeleted ? '\x1b[31m[DELETED]\x1b[0m' : '\x1b[32m[ACTIVE]\x1b[0m ';
+                  outPrintln(
+                    `  \x1b[1;36m#${k.padEnd(3)}\x1b[0m ${statusBadge} ${String(list.length).padStart(2)} rev(s)  \x1b[1;37m${lastNamed?.path || '(unnamed)'}\x1b[0m`,
+                  );
+                }
+                outPrintln('\x1b[90mTip: Run \x1b[1;33mlog <#id|file>\x1b[90m to inspect individual revisions.\x1b[0m');
+                break;
+              }
+              const resolved = resolveHistoryKey(targetArg);
+              if (!resolved) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mlog: '${targetArg}': No matching entry in fileHistories\x1b[0m`);
+                break;
+              }
+              const { key, entries } = resolved;
+              const lastNamed = [...entries].reverse().find(e => e.path && e.path.trim() !== '');
+              outPrintln(`\x1b[1;36mRevision History for #${key} (${lastNamed?.path || 'file'}):\x1b[0m`);
+              for (let idx = 0; idx < entries.length; idx++) {
+                const rev = entries[idx];
+                const revNum = idx + 1;
+                const isLatest = idx === entries.length - 1;
+                const isDeletion = !rev.path || rev.path.trim() === '';
+                const ts = rev.lastUpdatedTimestamp || rev.firstCreatedTimestamp;
+                const dateStr = ts ? new Date(ts).toLocaleTimeString() : 'n/a';
+                const bytes = rev.byteSize ?? 0;
+                const tag = isDeletion ? '\x1b[31mDELETED\x1b[0m' : `${String(bytes).padStart(6)}B  path=${rev.path}`;
+                outPrintln(
+                  `  \x1b[1;33mr${revNum}\x1b[0m${isLatest ? ' \x1b[32m(HEAD)\x1b[0m' : '       '}  \x1b[90m${dateStr}\x1b[0m  ${tag}`,
+                );
+              }
+              break;
+            }
+            case 'diff': {
+              const targetArg = rest[0];
+              if (!targetArg) {
+                exitCode = 1;
+                outPrintln('\x1b[31mdiff: usage: diff <file|#id> [revA] [revB]\x1b[0m');
+                break;
+              }
+              const resolved = resolveHistoryKey(targetArg);
+              if (!resolved || resolved.entries.length === 0) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mdiff: '${targetArg}': No history found\x1b[0m`);
+                break;
+              }
+              const { key, entries } = resolved;
+              if (entries.length < 2 && !rest[1]) {
+                outPrintln(`File #${key} only has 1 revision (r1) in fileHistories — no previous revision to diff against.`);
+                break;
+              }
+              const parseRev = (arg: string | undefined, fallbackIdx: number) => {
+                if (!arg) return fallbackIdx;
+                const n = Number.parseInt(arg.replace(/^r/i, ''), 10);
+                return Number.isFinite(n) ? Math.max(0, Math.min(entries.length - 1, n - 1)) : fallbackIdx;
+              };
+              const idxA = rest[2] ? parseRev(rest[1], Math.max(0, entries.length - 2)) : Math.max(0, entries.length - 2);
+              const idxB = rest[2] ? parseRev(rest[2], entries.length - 1) : parseRev(rest[1], entries.length - 1);
+              const revA = entries[idxA];
+              const revB = entries[idxB];
+              const contentA = revA ? await callbacksRef.current.resolveFileContentById(revA.id) : '';
+              const contentB = revB ? await callbacksRef.current.resolveFileContentById(revB.id) : '';
+              const diff = computeLineDiff(contentA, contentB);
+              outPrintln(`\x1b[1;36mDiff #${key}: r${idxA + 1} -> r${idxB + 1}\x1b[0m (\x1b[32m+${diff.added}\x1b[0m / \x1b[31m-${diff.removed}\x1b[0m)`);
+              if (diff.identical) {
+                outPrintln('\x1b[90m(Revisions are identical)\x1b[0m');
+              } else {
+                for (const row of diff.lines) {
+                  if (row.type === 'add') outPrintln(`\x1b[32m+ ${String(row.newLineNum ?? '').padStart(4)} | ${row.text}\x1b[0m`);
+                  else if (row.type === 'del') outPrintln(`\x1b[31m- ${String(row.oldLineNum ?? '').padStart(4)} | ${row.text}\x1b[0m`);
+                }
+              }
+              break;
+            }
+            case 'checkout': {
+              const [targetArg, revArg] = rest;
+              if (!targetArg || !revArg) {
+                exitCode = 1;
+                outPrintln('\x1b[31mcheckout: usage: checkout <file|#id> <rN>\x1b[0m');
+                break;
+              }
+              const resolved = resolveHistoryKey(targetArg);
+              if (!resolved) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mcheckout: '${targetArg}': No history found\x1b[0m`);
+                break;
+              }
+              const revNum = Number.parseInt(revArg.replace(/^r/i, ''), 10);
+              if (!Number.isFinite(revNum) || revNum < 1 || revNum > resolved.entries.length) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mcheckout: invalid revision '${revArg}' (available: r1..r${resolved.entries.length})\x1b[0m`);
+                break;
+              }
+              const chosen = resolved.entries[revNum - 1];
+              const fallbackPath =
+                chosen.path || [...resolved.entries].reverse().find(e => e.path && e.path.trim() !== '')?.path;
+              if (!fallbackPath) {
+                exitCode = 1;
+                outPrintln('\x1b[31mcheckout: target revision has no valid file path\x1b[0m');
+                break;
+              }
+              const chosenContent = await callbacksRef.current.resolveFileContentById(chosen.id);
+              callbacksRef.current.onUpsertWorkspaceFile(fallbackPath, chosenContent);
+              outPrintln(`\x1b[32m✓ Restored #${resolved.key} (${fallbackPath}) to revision r${revNum}\x1b[0m`);
+              break;
+            }
+            case 'clear':
+            case 'cls':
+              term.clear();
+              break;
+            case 'pwd':
+              outPrintln(cwd);
+              break;
+            case 'cd': {
+              const target = rest[0] || '/workspace';
+              if (target === '..') {
+                const parts = cwd.split('/').filter(Boolean);
+                parts.pop();
+                cwd = '/' + parts.join('/') || '/workspace';
+              } else if (target.startsWith('/')) {
+                cwd = target;
+              } else {
+                cwd = `${cwd.replace(/\/$/, '')}/${target}`;
+              }
+              break;
+            }
+            case 'whoami':
+              outPrintln(externalActorName || envVars.USER);
+              break;
+            case 'date':
+              outPrintln(new Date().toString());
+              break;
+            case 'echo':
+              outPrintln(rest.join(' ').replace(/\$([A-Za-z_]\w*)/g, (_, k) => envVars[k] ?? ''));
+              break;
+            case 'export':
+              for (const pair of rest) {
+                const eq = pair.indexOf('=');
+                if (eq !== -1) envVars[pair.slice(0, eq)] = pair.slice(eq + 1);
+              }
+              break;
+            case 'env':
+              Object.entries(envVars).forEach(([k, v]) => outPrintln(`${k}=${v}`));
+              break;
+            case 'history':
+              history.forEach((h, i) => outPrintln(`  ${i + 1}  ${h}`));
+              break;
+            case 'ls':
+            case 'dir': {
+              const files = callbacksRef.current.getFilesSnapshot();
+              const longFmt = rest.includes('-l') || rest.includes('-la') || rest.includes('-al');
+              if (files.length === 0) {
+                outPrintln('\x1b[90m(empty workspace)\x1b[0m');
+              } else if (longFmt) {
+                for (const f of files) {
+                  const content = await callbacksRef.current.resolveFileContentById(f.id);
+                  const size = f.byteSize || new Blob([content]).size;
+                  const linesCount = isTextFileEntry(f.path, f.mimeType) && content ? content.split('\n').length : 0;
+                  outPrintln(
+                    `\x1b[1;36m#${f.fileIndex.padEnd(3)}\x1b[0m ${String(size).padStart(7)}B  ${String(linesCount).padStart(5)}L  \x1b[1;37m${f.path}\x1b[0m`,
+                  );
+                }
+              } else {
+                outPrintln(files.map(f => `\x1b[1;36m[#${f.fileIndex}]\x1b[0m ${getFileBaseName(f.path)}`).join('   '));
+              }
+              break;
+            }
+            case 'cat': {
+              if (rest.length === 0) {
+                exitCode = 1;
+                outPrintln('\x1b[31mcat: missing file operand\x1b[0m');
+                break;
+              }
+              for (const target of rest) {
+                const entry = resolveWorkspaceFile(target);
+                if (!entry) {
+                  exitCode = 1;
+                  outPrintln(`\x1b[31mcat: ${target}: No such workspace file\x1b[0m`);
+                } else {
+                  outPrintln(await callbacksRef.current.resolveFileContentById(entry.id));
+                }
+              }
+              break;
+            }
+            case 'head':
+            case 'tail': {
+              let count = 10;
+              const fileArgs: string[] = [];
+              for (let i = 0; i < rest.length; i++) {
+                if (rest[i] === '-n' && rest[i + 1]) {
+                  count = Math.max(1, Number.parseInt(rest[i + 1], 10) || 10);
+                  i++;
+                } else if (/^-\d+$/.test(rest[i])) {
+                  count = Math.max(1, Number.parseInt(rest[i].slice(1), 10) || 10);
+                } else {
+                  fileArgs.push(rest[i]);
+                }
+              }
+              const target = fileArgs[0];
+              const entry = target ? resolveWorkspaceFile(target) : undefined;
+              if (!entry) {
+                exitCode = 1;
+                outPrintln(`\x1b[31m${cmd}: ${target || ''}: No such workspace file\x1b[0m`);
+              } else {
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                const allLines = content.split('\n');
+                outPrintln((cmd === 'head' ? allLines.slice(0, count) : allLines.slice(-count)).join('\n'));
+              }
+              break;
+            }
+            case 'wc': {
+              const target = rest.find(r => !r.startsWith('-'));
+              const entry = target ? resolveWorkspaceFile(target) : undefined;
+              if (!entry) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mwc: ${target || ''}: No such workspace file\x1b[0m`);
+              } else {
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                const l = content ? content.split('\n').length : 0;
+                const w = content.trim() ? content.trim().split(/\s+/).length : 0;
+                const b = new Blob([content]).size;
+                outPrintln(`  ${l} lines   ${w} words   ${b} bytes  ${entry.path}`);
+              }
+              break;
+            }
+            case 'grep': {
+              const ignoreCase = rest.includes('-i');
+              const positional = rest.filter(r => !r.startsWith('-'));
+              const pattern = positional[0];
+              const fileFilter = positional[1];
+              if (!pattern) {
+                exitCode = 1;
+                outPrintln('\x1b[31mgrep: usage: grep [-i] <pattern> [file]\x1b[0m');
+                break;
+              }
+              const re = new RegExp(pattern, ignoreCase ? 'gi' : 'g');
+              const allFiles = callbacksRef.current.getFilesSnapshot();
+              const targets = fileFilter
+                ? allFiles.filter(f => f.path.includes(fileFilter) || `#${f.fileIndex}` === fileFilter)
+                : allFiles;
+              let matchTotal = 0;
+              for (const f of targets) {
+                if (!isTextFileEntry(f.path, f.mimeType)) continue;
+                const content = await callbacksRef.current.resolveFileContentById(f.id);
+                content.split('\n').forEach((lineText, idx) => {
+                  re.lastIndex = 0;
+                  if (re.test(lineText)) {
+                    matchTotal++;
+                    const highlighted = lineText.replace(re, m => `\x1b[1;33m${m}\x1b[0m`);
+                    outPrintln(`\x1b[35m${getFileBaseName(f.path)}\x1b[0m:\x1b[32m${idx + 1}\x1b[0m: ${highlighted}`);
+                  }
+                });
+              }
+              if (matchTotal === 0) outPrintln('\x1b[90m(no matches)\x1b[0m');
+              break;
+            }
+            case 'touch': {
+              const targetPath = rest[0];
+              if (!targetPath) {
+                exitCode = 1;
+                outPrintln('\x1b[31mtouch: missing file operand\x1b[0m');
+                break;
+              }
+              const existing = resolveWorkspaceFile(targetPath);
+              const existingContent = existing ? await callbacksRef.current.resolveFileContentById(existing.id) : '';
+              callbacksRef.current.onUpsertWorkspaceFile(existing ? existing.path : targetPath, existingContent);
+              outPrintln(`\x1b[32m✓ Touched ${existing ? existing.path : targetPath}\x1b[0m`);
+              break;
+            }
+            case 'write': {
+              const targetPath = rest[0];
+              const content = rest.slice(1).join(' ');
+              if (!targetPath) {
+                exitCode = 1;
+                outPrintln('\x1b[31mwrite: usage: write <path> <content>\x1b[0m');
+                break;
+              }
+              const existing = resolveWorkspaceFile(targetPath);
+              callbacksRef.current.onUpsertWorkspaceFile(existing ? existing.path : targetPath, content);
+              outPrintln(`\x1b[32m✓ Wrote ${content.length} chars to ${targetPath}\x1b[0m`);
+              break;
+            }
+            case 'cp': {
+              const [src, dest] = rest;
+              if (!src || !dest) {
+                exitCode = 1;
+                outPrintln('\x1b[31mcp: usage: cp <source> <destination>\x1b[0m');
+                break;
+              }
+              const entry = resolveWorkspaceFile(src);
+              if (!entry) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mcp: cannot stat '${src}': No such file\x1b[0m`);
+              } else {
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                callbacksRef.current.onUpsertWorkspaceFile(dest, content);
+                outPrintln(`\x1b[32m✓ Copied ${entry.path} -> ${dest}\x1b[0m`);
+              }
+              break;
+            }
+            case 'mv': {
+              const [src, dest] = rest;
+              if (!src || !dest) {
+                exitCode = 1;
+                outPrintln('\x1b[31mmv: usage: mv <source> <destination>\x1b[0m');
+                break;
+              }
+              const entry = resolveWorkspaceFile(src);
+              if (!entry) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mmv: cannot stat '${src}': No such file\x1b[0m`);
+              } else {
+                const content = await callbacksRef.current.resolveFileContentById(entry.id);
+                callbacksRef.current.onUpsertWorkspaceFile(dest, content);
+                callbacksRef.current.onDeleteWorkspaceFile(entry.fileIndex);
+                outPrintln(`\x1b[32m✓ Moved ${entry.path} -> ${dest}\x1b[0m`);
+              }
+              break;
+            }
+            case 'rm': {
+              const target = rest.find(r => !r.startsWith('-'));
+              if (!target) {
+                exitCode = 1;
+                outPrintln('\x1b[31mrm: missing operand\x1b[0m');
+                break;
+              }
+              if (callbacksRef.current.onDeleteWorkspaceFile(target)) {
+                outPrintln(`\x1b[32m✓ Removed ${target}\x1b[0m`);
+              } else {
+                exitCode = 1;
+                outPrintln(`\x1b[31mrm: cannot remove '${target}': No such file\x1b[0m`);
+              }
+              break;
+            }
+            case 'open':
+            case 'code': {
+              const target = rest[0];
+              const entry = target ? resolveWorkspaceFile(target) : undefined;
+              if (!entry) {
+                exitCode = 1;
+                outPrintln(`\x1b[31mopen: ${target || ''}: No such workspace file\x1b[0m`);
+              } else {
+                callbacksRef.current.onOpenWorkspaceFile(entry.fileIndex);
+                outPrintln(`\x1b[32m✓ Opened ${entry.path} (#${entry.fileIndex})\x1b[0m`);
+              }
+              break;
+            }
+            case 'node':
+            case 'js': {
+              let codeToRun = '';
+              if (rest[0] === '-e' || rest[0] === '--eval') {
+                codeToRun = rest.slice(1).join(' ');
+              } else if (rest[0]) {
+                const entry = resolveWorkspaceFile(rest[0]);
+                codeToRun = entry ? await callbacksRef.current.resolveFileContentById(entry.id) : rest.join(' ');
+              }
+              if (!codeToRun) {
+                exitCode = 1;
+                outPrintln('\x1b[31mUsage: node <file.js> or node -e "<js expression>"\x1b[0m');
+                break;
+              }
+              try {
+                const customConsole = {
+                  log: (...a: unknown[]) =>
+                    outPrintln(a.map(x => (typeof x === 'object' ? JSON.stringify(x, null, 2) : String(x))).join(' ')),
+                  warn: (...a: unknown[]) => outPrintln(`\x1b[33m${a.map(String).join(' ')}\x1b[0m`),
+                  error: (...a: unknown[]) => outPrintln(`\x1b[31m${a.map(String).join(' ')}\x1b[0m`),
+                };
+                const fn = new Function('console', 'files', `"use strict";\n${codeToRun}`);
+                const result = await Promise.resolve(fn(customConsole, callbacksRef.current.getFilesSnapshot()));
+                if (result !== undefined) {
+                  outPrintln(`\x1b[36m${typeof result === 'object' ? JSON.stringify(result, null, 2) : String(result)}\x1b[0m`);
+                }
+              } catch (err) {
+                exitCode = 1;
+                outPrintln(`\x1b[31m${asError(err).stack || asError(err).message || String(err)}\x1b[0m`);
+              }
+              break;
+            }
+            case 'sleep': {
+              const secs = Math.min(3600, Math.max(0.1, Number.parseFloat(rest[0] || '1') || 1));
+              outPrintln(`\x1b[90m[Running in ${session.title} for ${secs}s... switch tabs freely or press Ctrl+C to abort]\x1b[0m`);
+              await new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(resolve, secs * 1000);
+                abortCtrl.signal.addEventListener(
+                  'abort',
+                  () => {
+                    clearTimeout(timer);
+                    reject(new Error('Interrupted'));
+                  },
+                  { once: true },
+                );
+              });
+              outPrintln(`\x1b[32m✓ Sleep (${secs}s) completed in ${session.title}.\x1b[0m`);
+              break;
+            }
+            case 'exit':
+              callbacksRef.current.onCloseTerminalTab(session.id);
+              return { output: 'Terminal closed.', exitCode: 0 };
+            default:
+              exitCode = 127;
+              outPrintln(`\x1b[31mwsh: command not found: ${cmd}\x1b[0m (type \x1b[1;33mhelp\x1b[0m for available commands)`);
+              break;
+          }
+        }
+
+        if (redirectFile && !abortCtrl.signal.aborted) {
+          const existing = resolveWorkspaceFile(redirectFile);
+          const targetPath = existing ? existing.path : redirectFile;
+          const existingContent =
+            appendRedirect && existing ? await callbacksRef.current.resolveFileContentById(existing.id) : '';
+          const nextContent =
+            appendRedirect && existing ? `${existingContent}${capturedOutput}` : capturedOutput.replace(/\n$/, '');
+          callbacksRef.current.onUpsertWorkspaceFile(targetPath, nextContent);
+          term.writeln(`\x1b[32m✓ Redirected output to ${targetPath}\x1b[0m`);
+          plainLogBuffer.push(`Redirected output to ${targetPath}`);
+        }
+      } catch (err) {
+        exitCode = 130;
+        if (asError(err).message === 'Interrupted') {
+          term.writeln('\x1b[33m^C\x1b[0m');
+          plainLogBuffer.push('^C');
+        } else {
+          term.writeln(`\x1b[31mError: ${asError(err).message || String(err)}\x1b[0m`);
+          plainLogBuffer.push(`Error: ${asError(err).message || String(err)}`);
+        }
+      } finally {
+        isRunningJob = false;
+        activeAbortController = null;
+        callbacksRef.current.onRunningChange(session.id, false);
+        writePrompt();
+        if (inputBuffer) term.write(inputBuffer);
+      }
+
+      return { output: plainLogBuffer.join('\n').trim(), exitCode };
+    };
+
+    const unregisterBridge = registerTerminalController({
+      id: session.id,
+      title: session.title,
+      runExternalCommand: async (command: string, actorName?: string) => {
+        const actorLabel = actorName || 'character';
+        if (mode === 'connecting') {
+          if (!socket && everConnectedPty) {
+            term.write('\r\n');
+            connectPty();
+          }
+          const settled = await new Promise<ShellMode | 'timeout'>(resolve => {
+            const timer = window.setTimeout(() => resolve('timeout'), 8000);
+            readyWaiters.push(m => {
+              window.clearTimeout(timer);
+              resolve(m);
+            });
+          });
+          if (settled === 'timeout' || mode === 'connecting') {
+            return { output: 'Error: Timed out connecting to terminal shell.', exitCode: 1 };
+          }
+        }
+
+        if (mode === 'pty') {
+          if (pendingPtyCommand) {
+            return { output: 'Error: the shell is busy with another command.', exitCode: 1 };
+          }
+          if (Date.now() - lastPtyReadyAt < 400) {
+            const settleDeadline = Date.now() + 800;
+            while (Date.now() < settleDeadline) {
+              await new Promise(r => setTimeout(r, 60));
+              if (lastPtyOutputAt > 0 && Date.now() - lastPtyOutputAt >= 120) break;
+            }
+          }
+          return new Promise<{ output: string; exitCode: number }>(resolve => {
+            let output = '';
+            let quietTimer = 0;
+            const end = (exitCode: number) => {
+              window.clearTimeout(quietTimer);
+              window.clearTimeout(limitTimer);
+              pendingPtyCommand = null;
+              callbacksRef.current.onRunningChange(session.id, false);
+              resolve({ output: stripTerminalAnsi(output), exitCode });
+            };
+            const resetQuiet = () => {
+              window.clearTimeout(quietTimer);
+              quietTimer = window.setTimeout(() => end(0), PTY_QUIET_MS);
+            };
+            const limitTimer = window.setTimeout(() => end(124), PTY_MAX_WAIT_MS);
+            pendingPtyCommand = {
+              end,
+              push: data => {
+                output = (output + data).slice(-PTY_MAX_OUTPUT_CHARS);
+                resetQuiet();
+              },
+            };
+            callbacksRef.current.onRunningChange(session.id, true);
+            term.write(`\x1b[1;35m[🤖 ${actorLabel}]\x1b[0m `);
+            sendPty({ type: 'input', data: `${command}\r` });
+            resetQuiet();
+          });
+        }
+
+        term.write(`\r\x1b[K\x1b[1;35m🤖 [${actorLabel}@workspace\x1b[0m:\x1b[1;34m${cwd}\x1b[1;35m]\x1b[0m$ ${command}\r\n`);
+        return executeCommandLine(command, actorLabel);
+      },
+    });
+
+    const disposable = term.onData(data => {
+      if (mode === 'pty') {
+        if (data.includes('\r')) {
+          ptyActivityArmed = true;
+          markPtyActivity();
+        } else if (data === '\x03') {
+          ptyActivityArmed = false;
+        }
+        sendPty({ type: 'input', data });
+        return;
+      }
+      if (mode === 'connecting') {
+        if (!socket && data === '\r') {
+          term.write('\r\n');
+          connectPty();
+        }
+        return;
+      }
+      if (data === '\x03') {
+        if (isRunningJob && activeAbortController) activeAbortController.abort();
+        else {
+          term.write('^C');
+          inputBuffer = '';
+          cursorOffset = 0;
+          writePrompt();
+        }
+        return;
+      }
+      if (data === '\x0c') {
+        term.clear();
+        return;
+      }
+      if (isRunningJob) return;
+      if (data === '\r') {
+        const lineToRun = inputBuffer;
+        inputBuffer = '';
+        cursorOffset = 0;
+        term.write('\r\n');
+        void executeCommandLine(lineToRun);
+        return;
+      }
+      if (data === '\x7f') {
+        if (cursorOffset > 0) {
+          if (cursorOffset === inputBuffer.length) {
+            inputBuffer = inputBuffer.slice(0, -1);
+            cursorOffset--;
+            term.write('\b \b');
+          } else {
+            refreshInputLine(inputBuffer.slice(0, cursorOffset - 1) + inputBuffer.slice(cursorOffset), cursorOffset - 1);
+          }
+        }
+        return;
+      }
+      if (data === '\x1b[A') {
+        if (history.length > 0 && historyIdx > 0) {
+          historyIdx--;
+          refreshInputLine(history[historyIdx]);
+        }
+        return;
+      }
+      if (data === '\x1b[B') {
+        if (historyIdx < history.length - 1) {
+          historyIdx++;
+          refreshInputLine(history[historyIdx]);
+        } else {
+          historyIdx = history.length;
+          refreshInputLine('');
+        }
+        return;
+      }
+      if (data === '\x1b[D') {
+        if (cursorOffset > 0) {
+          cursorOffset--;
+          term.write(data);
+        }
+        return;
+      }
+      if (data === '\x1b[C') {
+        if (cursorOffset < inputBuffer.length) {
+          cursorOffset++;
+          term.write(data);
+        }
+        return;
+      }
+      if (data === '\t') {
+        const words = inputBuffer.slice(0, cursorOffset).split(/\s+/);
+        const partial = words[words.length - 1] || '';
+        if (partial) {
+          const files = callbacksRef.current.getFilesSnapshot();
+          const match = files.find(f => getFileBaseName(f.path).toLowerCase().startsWith(partial.toLowerCase()));
+          if (match) {
+            const completion = getFileBaseName(match.path).slice(partial.length);
+            if (completion) {
+              if (cursorOffset === inputBuffer.length) {
+                inputBuffer += completion;
+                cursorOffset += completion.length;
+                term.write(completion);
+              } else {
+                refreshInputLine(
+                  inputBuffer.slice(0, cursorOffset) + completion + inputBuffer.slice(cursorOffset),
+                  cursorOffset + completion.length,
+                );
+              }
+            }
+          }
+        }
+        return;
+      }
+      if (data >= ' ' && !data.startsWith('\x1b')) {
+        const clean = data.replace(/[\r\n]+/g, ' ');
+        if (cursorOffset === inputBuffer.length) {
+          inputBuffer += clean;
+          cursorOffset += clean.length;
+          term.write(clean);
+        } else {
+          refreshInputLine(
+            inputBuffer.slice(0, cursorOffset) + clean + inputBuffer.slice(cursorOffset),
+            cursorOffset + clean.length,
+          );
+        }
+      }
+    });
+
+    const resizeDisposable = term.onResize(({ cols, rows }) => {
+      if (mode === 'pty') sendPty({ type: 'resize', cols, rows });
+    });
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (container.offsetWidth > 0 && container.offsetHeight > 0) {
+        try {
+          fitAddon.fit();
+        } catch (error) {
+          console.debug('[CodeEditorView] Terminal fit failed:', error);
+        }
+      }
+    });
+
+    resizeObserver.observe(container);
+    connectPty();
+
+    return () => {
+      disposed = true;
+      unregisterBridge();
+      pendingPtyCommand?.end(1);
+      window.clearTimeout(ptyActivityTimer);
+      activeAbortController?.abort();
+      resizeObserver.disconnect();
+      disposable.dispose();
+      resizeDisposable.dispose();
+      if (socket) {
+        socket.onopen = socket.onmessage = socket.onclose = null;
+        socket.close();
+        socket = null;
+      }
+      callbacksRef.current.onRunningChange(session.id, false);
+      term.dispose();
+    };
+  }, [session.id, session.title]);
+
+  useEffect(() => {
+    if (isActive && fitAddonRef.current && termRef.current) {
+      setActiveTerminalControllerId(session.id);
+      const frame = requestAnimationFrame(() => {
+        try {
+          fitAddonRef.current?.fit();
+          termRef.current?.focus();
+        } catch (error) {
+          console.debug('[CodeEditorView] Terminal fit or focus failed:', error);
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [isActive, session.id]);
+
+  return (
+    <div className="ce-terminal-pane" style={{ display: isActive ? 'flex' : 'none' }}>
+      <div ref={hostRef} className="ce-xterm-host" />
+    </div>
+  );
+});
+
+function readPendingFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error || new Error('Failed to read file as data URL'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function createFileWithFullPath(bits: BlobPart[], fullPath: string, options?: FilePropertyBag): File {
+  const fileName = fullPath.split(/[\\/]/).pop() || fullPath;
+  const file = new File(bits, fileName, options);
+  try {
+    Object.defineProperty(file, 'customPath', { value: fullPath, writable: true, configurable: true });
+    Object.defineProperty(file, 'path', { value: fullPath, writable: true, configurable: true });
+  } catch {
+    (file as File & { customPath?: string; path?: string }).customPath = fullPath;
+    (file as File & { customPath?: string; path?: string }).path = fullPath;
+  }
+  return file;
+}
+
+function dataUrlToUint8Array(dataUrl: string): Uint8Array {
+  const commaIdx = dataUrl.indexOf(',');
+  const header = commaIdx !== -1 ? dataUrl.slice(0, commaIdx) : '';
+  const payload = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  if (header.includes(';base64') || commaIdx === -1) {
+    try {
+      const binary = atob(payload.replace(/[\r\n\s]/g, ''));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    } catch {
+      return new Uint8Array(0);
+    }
+  }
+  return new TextEncoder().encode(decodeURIComponent(payload));
+}
+
+// ─── Mozilla PDF.js In-Editor Document Viewer ────────────────────────────────
+
+interface CodeEditorPdfPreviewProps {
+  dataUrl: string;
+  filePath: string;
+  selectedFileId: string | null;
+  onOpenFileMenu: (e: React.MouseEvent, fileIndex: string, path: string) => void;
+}
+
+const CodeEditorPdfPreview = React.memo(function CodeEditorPdfPreview({
+  dataUrl,
+  filePath,
+  selectedFileId,
+  onOpenFileMenu,
+}: CodeEditorPdfPreviewProps) {
+  const scrollWrapRef = useRef<HTMLDivElement | null>(null);
+  const pagesHostRef = useRef<HTMLDivElement | null>(null);
+  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+
+  const [docReadyTick, setDocReadyTick] = useState(0);
+  const [pageCount, setPageCount] = useState<number>(0);
+  const [zoomPercent, setZoomPercent] = useState<number>(100);
+  const [isRendering, setIsRendering] = useState<boolean>(false);
+  const [renderError, setRenderError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setRenderError(null);
+    setPageCount(0);
+
+    if (!dataUrl) {
+      setRenderError('PDF file content is empty.');
+      return;
+    }
+    const pdfBytes = dataUrlToUint8Array(dataUrl);
+    if (pdfBytes.length === 0) {
+      setRenderError('Could not decode PDF bytes.');
+      return;
+    }
+
+    const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+    const logReleaseError = (error: unknown) => console.warn('[CodeEditorView] Could not release a PDF document:', error);
+    loadingTask.promise
+      .then(async doc => {
+        if (cancelled) {
+          await doc.destroy().catch(logReleaseError);
+          return;
+        }
+        if (pdfDocRef.current && pdfDocRef.current !== doc) {
+          void pdfDocRef.current.destroy().catch(logReleaseError);
+        }
+        pdfDocRef.current = doc;
+        setPageCount(doc.numPages);
+        setDocReadyTick(t => t + 1);
+      })
+      .catch(err => {
+        if (!cancelled) setRenderError((err as Error)?.message || 'Failed to parse PDF document.');
+      });
+
+    return () => {
+      cancelled = true;
+      void loadingTask.destroy().catch(logReleaseError);
+      if (pdfDocRef.current) {
+        void pdfDocRef.current.destroy().catch(logReleaseError);
+        pdfDocRef.current = null;
+      }
+    };
+  }, [dataUrl]);
+
+  useEffect(() => {
+    const doc = pdfDocRef.current;
+    const host = pagesHostRef.current;
+    if (!doc || !host || pageCount <= 0) return;
+
+    let cancelled = false;
+    const activeRenderTasks: Array<{ cancel: () => void }> = [];
+    host.innerHTML = '';
+    setIsRendering(true);
+
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+    const availableWidth = Math.max(340, (scrollWrapRef.current?.clientWidth || host.clientWidth || 760) - 48);
+    const zoomFactor = zoomPercent / 100;
+
+    (async () => {
+      try {
+        for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+          if (cancelled) break;
+          const page = await doc.getPage(pageNum);
+          if (cancelled) break;
+
+          const baseViewport = page.getViewport({ scale: 1 });
+          const fitScale = Math.min(1.5, availableWidth / Math.max(1, baseViewport.width));
+          const cssScale = fitScale * zoomFactor;
+          const viewport = page.getViewport({ scale: cssScale * dpr });
+
+          const pageWrapper = document.createElement('div');
+          pageWrapper.style.display = 'flex';
+          pageWrapper.style.flexDirection = 'column';
+          pageWrapper.style.alignItems = 'center';
+          pageWrapper.style.gap = '6px';
+          pageWrapper.style.maxWidth = '100%';
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+          canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+          canvas.style.borderRadius = '6px';
+          canvas.style.boxShadow = '0 4px 18px rgba(0, 0, 0, 0.45)';
+          canvas.style.background = '#ffffff';
+          canvas.style.display = 'block';
+
+          const ctx = canvas.getContext('2d');
+          if (!ctx) continue;
+          pageWrapper.appendChild(canvas);
+
+          if (doc.numPages > 1) {
+            const caption = document.createElement('span');
+            caption.textContent = `Page ${pageNum} of ${doc.numPages}`;
+            caption.style.fontSize = '0.72rem';
+            caption.style.opacity = '0.6';
+            caption.style.userSelect = 'none';
+            pageWrapper.appendChild(caption);
+          }
+
+          host.appendChild(pageWrapper);
+          const renderTask = page.render({ canvas, canvasContext: ctx, viewport });
+          activeRenderTasks.push(renderTask);
+          await renderTask.promise;
+        }
+        if (!cancelled) setIsRendering(false);
+      } catch (err) {
+        if (cancelled || (err as Error)?.name === 'RenderingCancelledException') return;
+        setRenderError((err as Error)?.message || 'Failed to render PDF pages.');
+        setIsRendering(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const task of activeRenderTasks) {
+        try {
+          task.cancel();
+        } catch (error) {
+          // The page may have finished rendering first.
+          console.debug('[CodeEditorView] Could not cancel a PDF page render:', error);
+        }
+      }
+    };
+  }, [docReadyTick, pageCount, zoomPercent]);
+
+  return (
+    <>
+      <div ref={scrollWrapRef} className="ce-scroll" style={{ justifyContent: 'center', overflow: 'auto', padding: '20px 24px' }}>
+        {renderError ? (
+          <p className="ce-empty">Could not render PDF ({getFileBaseName(filePath)}): {renderError}</p>
+        ) : (
+          <div
+            ref={pagesHostRef}
+            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '18px', minWidth: 'min-content', margin: '0 auto' }}
+          />
+        )}
+      </div>
+      <div className="ce-statusbar">
+        <button
+          type="button"
+          className="ce-statusbar-path"
+          title={`${filePath} (Click to open File Menu)`}
+          onClick={e => {
+            if (selectedFileId) onOpenFileMenu(e, selectedFileId, filePath);
+          }}
+        >
+          <span>{getFileBaseName(filePath)}</span>
+        </button>
+        <div className="ce-statusbar-metrics">
+          <button type="button" className="ce-statusbar-ln-btn" disabled={zoomPercent <= 50} onClick={() => setZoomPercent(z => Math.max(50, z - 25))} title="Zoom Out">−</button>
+          <button type="button" className="ce-statusbar-ln-btn" onClick={() => setZoomPercent(100)} title="Reset Zoom (100%)">{zoomPercent}%</button>
+          <button type="button" className="ce-statusbar-ln-btn" disabled={zoomPercent >= 250} onClick={() => setZoomPercent(z => Math.min(250, z + 25))} title="Zoom In">＋</button>
+          <span>{isRendering ? `Rendering${pageCount > 0 ? ` (${pageCount}p)` : '…'}` : `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`}</span>
+          <span>PDF.JS</span>
+        </div>
+      </div>
+    </>
+  );
+});
+
+export interface DiskCheckResult {
+  existingPaths: string[];
+  existingFiles: Record<string, string>;
+}
+
+async function checkExistingFilesOnDisk(paths: string[]): Promise<DiskCheckResult> {
+  if (paths.length === 0) return { existingPaths: [], existingFiles: {} };
+
+  try {
+    const response = await fetch(`${localURL}/file/write`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ checkOnly: true, files: paths.map(p => ({ path: p })) }),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      if (Array.isArray(data?.existingPaths)) {
+        return {
+          existingPaths: data.existingPaths,
+          existingFiles: data.existingFiles && typeof data.existingFiles === 'object' ? data.existingFiles : {},
+        };
+      }
+    }
+  } catch (error) {
+    console.debug('[CodeEditorView] File check through local server failed, trying Tauri:', error);
+  }
+
+  const internals = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__ : null;
+  if (internals && typeof internals.invoke === 'function') {
+    const existingPaths: string[] = [];
+    const existingFiles: Record<string, string> = {};
+    let checkSucceededAtLeastOnce = false;
+
+    for (const p of paths) {
+      try {
+        const exists = await internals.invoke('plugin:fs|exists', { path: p });
+        checkSucceededAtLeastOnce = true;
+        if (exists) {
+          existingPaths.push(p);
+          try {
+            const text = await internals.invoke('plugin:fs|read_text_file', { path: p });
+            if (typeof text === 'string') existingFiles[p] = text;
+            else if (text instanceof Uint8Array || Array.isArray(text)) {
+              existingFiles[p] = new TextDecoder().decode(new Uint8Array(text));
+            }
+          } catch (error) {
+            // Binary files can't be read as text. They still count as existing.
+            console.debug(`[CodeEditorView] Could not read ${p} as text:`, error);
+          }
+        }
+      } catch (error) {
+        // Not knowing is not the same as "no file", so keep the overwrite warning.
+        console.warn(`[CodeEditorView] Could not check whether ${p} exists:`, error);
+        existingPaths.push(p);
+      }
+    }
+    if (checkSucceededAtLeastOnce) return { existingPaths, existingFiles };
+  }
+
+  return {
+    existingPaths: paths.filter(p => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('/') || p.startsWith('\\\\')),
+    existingFiles: {},
+  };
+}
+
+export interface DiffLineEntry {
+  type: 'same' | 'add' | 'del';
+  oldLineNum: number | null;
+  newLineNum: number | null;
+  text: string;
+}
+
+export interface ComputedDiff {
+  lines: DiffLineEntry[];
+  added: number;
+  removed: number;
+  identical: boolean;
+}
+
+function computeLineDiff(oldText: string, newText: string): ComputedDiff {
+  const normOld = oldText.replace(/\r\n/g, '\n');
+  const normNew = newText.replace(/\r\n/g, '\n');
+
+  if (normOld === normNew) {
+    return {
+      lines: normNew.split('\n').map((text, idx) => ({
+        type: 'same',
+        oldLineNum: idx + 1,
+        newLineNum: idx + 1,
+        text,
+      })),
+      added: 0,
+      removed: 0,
+      identical: true,
+    };
+  }
+
+  const oldLines = normOld.split('\n');
+  const newLines = normNew.split('\n');
+
+  let start = 0;
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) {
+    start++;
+  }
+
+  let endOld = oldLines.length - 1;
+  let endNew = newLines.length - 1;
+  while (endOld >= start && endNew >= start && oldLines[endOld] === newLines[endNew]) {
+    endOld--;
+    endNew--;
+  }
+
+  const prefixEntries: DiffLineEntry[] = [];
+  for (let i = 0; i < start; i++) {
+    prefixEntries.push({ type: 'same', oldLineNum: i + 1, newLineNum: i + 1, text: oldLines[i] });
+  }
+
+  const midOld = oldLines.slice(start, endOld + 1);
+  const midNew = newLines.slice(start, endNew + 1);
+  const midEntries: DiffLineEntry[] = [];
+  let added = 0;
+  let removed = 0;
+
+  const N = midOld.length;
+  const M = midNew.length;
+
+  if (N * M <= 400_000) {
+    const dp = new Int32Array((N + 1) * (M + 1));
+    const stride = M + 1;
+    for (let i = N - 1; i >= 0; i--) {
+      for (let j = M - 1; j >= 0; j--) {
+        if (midOld[i] === midNew[j]) {
+          dp[i * stride + j] = 1 + dp[(i + 1) * stride + (j + 1)];
+        } else {
+          const down = dp[(i + 1) * stride + j];
+          const right = dp[i * stride + (j + 1)];
+          dp[i * stride + j] = down >= right ? down : right;
+        }
+      }
+    }
+
+    let i = 0;
+    let j = 0;
+    while (i < N && j < M) {
+      if (midOld[i] === midNew[j]) {
+        midEntries.push({ type: 'same', oldLineNum: start + i + 1, newLineNum: start + j + 1, text: midOld[i] });
+        i++;
+        j++;
+      } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+        midEntries.push({ type: 'del', oldLineNum: start + i + 1, newLineNum: null, text: midOld[i] });
+        removed++;
+        i++;
+      } else {
+        midEntries.push({ type: 'add', oldLineNum: null, newLineNum: start + j + 1, text: midNew[j] });
+        added++;
+        j++;
+      }
+    }
+    while (i < N) {
+      midEntries.push({ type: 'del', oldLineNum: start + i + 1, newLineNum: null, text: midOld[i] });
+      removed++;
+      i++;
+    }
+    while (j < M) {
+      midEntries.push({ type: 'add', oldLineNum: null, newLineNum: start + j + 1, text: midNew[j] });
+      added++;
+      j++;
+    }
+  } else {
+    for (let i = 0; i < N; i++) {
+      midEntries.push({ type: 'del', oldLineNum: start + i + 1, newLineNum: null, text: midOld[i] });
+      removed++;
+    }
+    for (let j = 0; j < M; j++) {
+      midEntries.push({ type: 'add', oldLineNum: null, newLineNum: start + j + 1, text: midNew[j] });
+      added++;
+      j++;
+    }
+  }
+
+  const suffixEntries: DiffLineEntry[] = [];
+  const suffixLen = oldLines.length - 1 - endOld;
+  for (let k = 0; k < suffixLen; k++) {
+    suffixEntries.push({
+      type: 'same',
+      oldLineNum: endOld + 1 + k + 1,
+      newLineNum: endNew + 1 + k + 1,
+      text: oldLines[endOld + 1 + k],
+    });
+  }
+
+  return {
+    lines: [...prefixEntries, ...midEntries, ...suffixEntries],
+    added,
+    removed,
+    identical: added === 0 && removed === 0,
+  };
+}
+
+async function writeFilesToDisk(
+  filesToWrite: Array<{ path: string; content: string }>,
+): Promise<{ succeeded: number; failed: number; errors: string[] }> {
+  let succeeded = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  try {
+    const response = await fetch(`${localURL}/file/write`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ files: filesToWrite.map(f => ({ path: f.path, content: f.content })) }),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      if (Array.isArray(data?.results)) {
+        for (const r of data.results) {
+          if (r?.success) succeeded++;
+          else {
+            failed++;
+            if (r?.error) errors.push(`${r.path}: ${r.error}`);
+          }
+        }
+        return { succeeded, failed, errors };
+      }
+      return { succeeded: filesToWrite.length, failed: 0, errors: [] };
+    }
+  } catch (error) {
+    console.warn('[CodeEditorView] File write through local server failed, trying Tauri:', error);
+  }
+
+  const internals = typeof window !== 'undefined' ? window.__TAURI_INTERNALS__ : null;
+  if (internals && typeof internals.invoke === 'function') {
+    for (const item of filesToWrite) {
+      try {
+        const bytes = item.content.startsWith('data:')
+          ? dataUrlToUint8Array(item.content)
+          : new TextEncoder().encode(item.content);
+        await internals.invoke('plugin:fs|write_file', { path: item.path, contents: Array.from(bytes) });
+        succeeded++;
+      } catch (err) {
+        failed++;
+        errors.push(`${item.path}: ${asError(err).message || 'Tauri fs write failed'}`);
+      }
+    }
+    return { succeeded, failed, errors };
+  }
+
+  return {
+    succeeded: 0,
+    failed: filesToWrite.length,
+    errors: ['Local file write endpoint (/file/write) or Tauri fs plugin is not reachable.'],
+  };
+}
+
+interface FileMenuTarget {
+  x: number;
+  y: number;
+  fileIndex: string;
+  path: string;
+}
+
+interface PendingOverwritePrompt {
+  targetIndices: string[];
+  existingPaths: string[];
+  createCount: number;
+  exitModeOnSuccess: boolean;
+}
+
+function computeClampedMenuPosition(
+  target: FileMenuTarget | null,
+  menuEl: HTMLDivElement | null,
+  measuredDims: { width: number; height: number },
+): { left: number; top: number } {
+  if (!target) return { left: 0, top: 0 };
+
+  const container =
+    menuEl?.closest('.ws-root, .chat-container, #root') ||
+    (typeof document !== 'undefined' ? document.querySelector('.ws-root, .chat-container, #root') : null);
+
+  const bounds = container
+    ? container.getBoundingClientRect()
+    : {
+        left: 0,
+        top: 0,
+        right: typeof window !== 'undefined' ? window.innerWidth : 1200,
+        bottom: typeof window !== 'undefined' ? window.innerHeight : 800,
+      };
+
+  const menuWidth = measuredDims.width;
+  const menuHeight = measuredDims.height;
+  const offset = 10;
+  const edge = 8;
+
+  const spaceRight = bounds.right - (target.x + offset);
+  const spaceLeft = target.x - offset - bounds.left;
+  const fitsRight = spaceRight >= menuWidth + edge;
+  const fitsLeft = spaceLeft >= menuWidth + edge;
+
+  let placeLeft = false;
+  if (!fitsRight && fitsLeft) placeLeft = true;
+  else if (!fitsRight && !fitsLeft) placeLeft = spaceLeft > spaceRight;
+
+  let left = placeLeft ? target.x - offset - menuWidth : target.x + offset;
+  const minLeft = bounds.left + edge;
+  const maxLeft = Math.max(minLeft, bounds.right - menuWidth - edge);
+  left = Math.max(minLeft, Math.min(maxLeft, left));
+
+  let top = target.y;
+  const minTop = bounds.top + edge;
+  const maxTop = Math.max(minTop, bounds.bottom - menuHeight - edge);
+  if (top + menuHeight > bounds.bottom - edge) top = maxTop;
+  top = Math.max(minTop, Math.min(maxTop, top));
+
+  return { left, top };
+}
+
+export const CodeEditorView = React.memo(function CodeEditorView(props: ViewModeProps) {
+  const { pendingFiles = [], setPendingFiles } = props;
+  const shell = useWorkspaceShell(props);
+  const {
+    interactionData,
+    snapshotInteractionData,
+    isViewingPastSnapshot,
+    panes,
+    exitPastSnapshot,
+  } = shell;
+
+  const { addToast } = useToast();
+  const setInteractionData = useRuntimeStore(s => s.setInteractionData);
+  const copyToClipboard = useRuntimeStore(s => s.copyToClipboard);
+
+  const selectedFileId = useUIStore(s => s.selectedFileId);
+  const setSelectedFileId = useUIStore(s => s.setSelectedFileId);
+  const openTabIds = useUIStore(s => s.openTabIds);
+  const closedTabIds = useUIStore(s => s.closedTabIds);
+  const openFileTab = useUIStore(s => s.openFileTab);
+  const closeFileTab = useUIStore(s => s.closeFileTab);
+  const closeOtherFileTabs = useUIStore(s => s.closeOtherFileTabs);
+  const closeFileTabsToRight = useUIStore(s => s.closeFileTabsToRight);
+  const closeFileTabsToLeft = useUIStore(s => s.closeFileTabsToLeft);
+  const closeAllFileTabs = useUIStore(s => s.closeAllFileTabs);
+  const reopenClosedFileTab = useUIStore(s => s.reopenClosedFileTab);
+
+  const [query, setQuery] = useState('');
+  const [newPath, setNewPath] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [isTyping, setIsTyping] = useState(false);
+  const [typingTick, setTypingTick] = useState(0);
+  const [cursorPos, setCursorPos] = useState<{ ln: number; col: number }>({ ln: 1, col: 1 });
+
+  const [terminalSessions, setTerminalSessions] = useState<TerminalSessionDescriptor[]>([]);
+  const [runningTerminalIds, setRunningTerminalIds] = useState<Set<string>>(() => new Set());
+  const nextTerminalCounterRef = useRef(1);
+
+  const [isFindOpen, setIsFindOpen] = useState(false);
+  const [isReplaceExpanded, setIsReplaceExpanded] = useState(false);
+  const [isRenameSymbolMode, setIsRenameSymbolMode] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceQuery, setReplaceQuery] = useState('');
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [findWholeWord, setFindWholeWord] = useState(false);
+  const [findRegex, setFindRegex] = useState(false);
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [isGoToLineOpen, setIsGoToLineOpen] = useState(false);
+  const [goToLineInput, setGoToLineInput] = useState('');
+  const [wordWrap, setWordWrap] = useState(false);
+
+  const codeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorScrollRef = useRef<HTMLDivElement | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [isWriteMode, setIsWriteMode] = useState(false);
+  const [selectedWriteIds, setSelectedWriteIds] = useState<Set<string>>(() => new Set());
+  const [existingDiskPathsSet, setExistingDiskPathsSet] = useState<Set<string>>(() => new Set());
+  const [existingDiskContentsMap, setExistingDiskContentsMap] = useState<Record<string, string>>({});
+  const [isDiffPreviewActive, setIsDiffPreviewActive] = useState(false);
+  const [isWritingFiles, setIsWritingFiles] = useState(false);
+  const [pendingOverwritePrompt, setPendingOverwritePrompt] = useState<PendingOverwritePrompt | null>(null);
+
+  const pendingContentMapRef = useRef<WeakMap<File, string>>(new WeakMap());
+  const [pendingReadVersion, setPendingReadVersion] = useState(0);
+
+  const [fileContentsCache, setFileContentsCache] = useState<Record<string, string>>({});
+  const fileContentsCacheRef = useRef<Record<string, string>>({});
+  fileContentsCacheRef.current = fileContentsCache;
+  const [isLoadingFileContent, setIsLoadingFileContent] = useState(false);
+
+  useEffect(() => {
+    if (!pendingFiles.length) return;
+    let cancelled = false;
+    const unreadFiles = pendingFiles.filter(f => !pendingContentMapRef.current.has(f));
+    if (unreadFiles.length === 0) return;
+
+    Promise.all(
+      unreadFiles.map(async file => {
+        try {
+          const filePath = getFileFullPath(file);
+          const mime = file.type || inferMimeTypeFromPath(filePath);
+          const isText =
+            !isBinaryDocumentEntry(filePath, mime) &&
+            !isImageFileEntry(filePath, mime) &&
+            isTextOrCodeMimeOrPath(mime, filePath);
+          const content = isText ? await file.text() : await readPendingFileAsDataUrl(file);
+          pendingContentMapRef.current.set(file, content);
+        } catch {
+          pendingContentMapRef.current.set(file, '');
+        }
+      }),
+    ).then(() => {
+      if (!cancelled) setPendingReadVersion(v => v + 1);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingFiles]);
+
+  const [fileMenuTarget, setFileMenuTarget] = useState<FileMenuTarget | null>(null);
+  const [filePathDraft, setFilePathDraft] = useState('');
+  const fileMenuRef = useRef<HTMLDivElement | null>(null);
+  const [measuredFileMenuDims, setMeasuredFileMenuDims] = useState<{ width: number; height: number }>({
+    width: 240,
+    height: 225,
+  });
+
+  const [tabMenuTarget, setTabMenuTarget] = useState<FileMenuTarget | null>(null);
+  const tabMenuRef = useRef<HTMLDivElement | null>(null);
+  const [measuredTabMenuDims, setMeasuredTabMenuDims] = useState<{ width: number; height: number }>({
+    width: 230,
+    height: 185,
+  });
+
+  const committedFiles = useMemo(() => getActiveFiles(snapshotInteractionData), [snapshotInteractionData]);
+  const nextBaseFileIndex = useMemo(
+    () => Number.parseInt(getNextFileIndexKey(interactionData), 10) || 1,
+    [interactionData],
+  );
+
+  const pendingFileEntries = useMemo<(ActiveFileEntry & { pendingIdx: number; content: string })[]>(() => {
+    void pendingReadVersion;
+    if (isViewingPastSnapshot || !pendingFiles.length) return [];
+    return pendingFiles.map((file, idx) => {
+      const fileIndex = String(nextBaseFileIndex + idx);
+      const id = `pending-${fileIndex}`;
+      const path = getFileFullPath(file);
+      const content = pendingContentMapRef.current.get(file) ?? '';
+      const mimeType = file.type || inferMimeTypeFromPath(path) || 'text/plain';
+      const byteSize = file.size || new TextEncoder().encode(content).length;
+      const ts = file.lastModified || 0;
+      return {
+        id,
+        fileIndex,
+        path,
+        content,
+        byteSize,
+        mimeType,
+        firstCreatedTimestamp: ts,
+        lastUpdatedTimestamp: ts,
+        pendingIdx: idx,
+      };
+    });
+  }, [pendingFiles, nextBaseFileIndex, isViewingPastSnapshot, pendingReadVersion]);
+
+  useEffect(() => {
+    if (pendingFileEntries.length === 0) return;
+    const initialCache: Record<string, string> = {};
+    for (const entry of pendingFileEntries) initialCache[entry.id] = entry.content;
+    setFileContentsCache(prev => ({ ...prev, ...initialCache }));
+  }, [pendingFileEntries]);
+
+  const pendingByFileIndex = useMemo(() => {
+    const map = new Map<string, ActiveFileEntry & { pendingIdx: number; content: string }>();
+    for (const entry of pendingFileEntries) map.set(entry.fileIndex, entry);
+    return map;
+  }, [pendingFileEntries]);
+
+  const files = useMemo<ActiveFileEntry[]>(
+    () => [...committedFiles, ...pendingFileEntries],
+    [committedFiles, pendingFileEntries],
+  );
+
+  const validFileIdsSet = useMemo(() => {
+    const set = new Set(files.map(f => f.fileIndex));
+    for (const t of terminalSessions) set.add(t.id);
+    return set;
+  }, [files, terminalSessions]);
+
+  useEffect(() => {
+    setTerminalSessions(prev => {
+      const next = prev.filter(t => openTabIds.includes(t.id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [openTabIds]);
+
+  const handleSpawnTerminalTab = useCallback(() => {
+    const num = nextTerminalCounterRef.current++;
+    const tabId = `${TERMINAL_TAB_PREFIX}${num}`;
+    const descriptor: TerminalSessionDescriptor = { id: tabId, title: `Terminal ${num}`, number: num };
+    setTerminalSessions(prev => [...prev, descriptor]);
+    openFileTab(tabId, true);
+    return tabId;
+  }, [openFileTab]);
+
+  useEffect(() => {
+    registerTerminalSpawner(handleSpawnTerminalTab);
+    return () => registerTerminalSpawner(null);
+  }, [handleSpawnTerminalTab]);
+
+  const handleTerminalRunningChange = useCallback((tabId: string, isRunning: boolean) => {
+    setRunningTerminalIds(prev => {
+      const next = new Set(prev);
+      if (isRunning) next.add(tabId);
+      else next.delete(tabId);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isWriteMode && !pendingOverwritePrompt) return;
+    let cancelled = false;
+    const allPaths = Array.from(new Set(files.map(f => f.path.trim()).filter(Boolean)));
+    if (allPaths.length === 0) {
+      setExistingDiskPathsSet(new Set());
+      setExistingDiskContentsMap({});
+      return;
+    }
+
+    checkExistingFilesOnDisk(allPaths).then(({ existingPaths, existingFiles }) => {
+      if (!cancelled) {
+        setExistingDiskPathsSet(new Set(existingPaths.map(p => p.trim())));
+        setExistingDiskContentsMap(prev => ({ ...prev, ...existingFiles }));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isWriteMode, pendingOverwritePrompt, files]);
+
+  useEffect(() => {
+    setSelectedWriteIds(prev => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validFileIdsSet.has(id) && !isTerminalTabId(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+    if (files.length === 0 && isWriteMode) {
+      setIsWriteMode(false);
+      setIsDiffPreviewActive(false);
+      setPendingOverwritePrompt(null);
+    }
+  }, [validFileIdsSet, files.length, isWriteMode]);
+
+  const hasReopenableClosedTab = useMemo(
+    () => closedTabIds.some(id => validFileIdsSet.has(id) && !isTerminalTabId(id)),
+    [closedTabIds, validFileIdsSet],
+  );
+
+  const resolveFileMessage = useCallback(
+    (fileIndex: string | null | undefined): FileMessage | null => {
+      if (!fileIndex || isTerminalTabId(fileIndex)) return null;
+      const committed = snapshotInteractionData
+        ? getLatestFileMessage(snapshotInteractionData, fileIndex)
+        : undefined;
+      if (committed && committed.path && committed.path.trim() !== '') return committed;
+      const pending = pendingByFileIndex.get(String(fileIndex));
+      if (pending) {
+        return {
+          id: pending.id,
+          path: pending.path,
+          content: pending.content,
+          byteSize: pending.byteSize,
+          mimeType: pending.mimeType,
+          firstCreatedTimestamp: pending.firstCreatedTimestamp,
+          lastUpdatedTimestamp: pending.lastUpdatedTimestamp,
+        };
+      }
+      return null;
+    },
+    [snapshotInteractionData, pendingByFileIndex],
+  );
+
+  const resolveFileContentById = useCallback(async (fileMessageId: string): Promise<string> => {
+    if (!fileMessageId) return '';
+    const cached = fileContentsCacheRef.current[fileMessageId];
+    if (cached !== undefined) return cached;
+    const loaded = await readFileContentSafe(fileMessageId);
+    if (typeof loaded === 'string') {
+      setFileContentsCache(prev => ({ ...prev, [fileMessageId]: loaded }));
+      return loaded;
+    }
+    return '';
+  }, []);
+
+  const lastSessionIdRef = useRef<string | undefined>(interactionData?.id);
+  const autoOpenedIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (interactionData?.id !== lastSessionIdRef.current) {
+      lastSessionIdRef.current = interactionData?.id;
+      autoOpenedIdsRef.current.clear();
+      setSelectedWriteIds(new Set());
+      setIsWriteMode(false);
+      setIsDiffPreviewActive(false);
+      setPendingOverwritePrompt(null);
+    }
+  }, [interactionData?.id]);
+
+  useEffect(() => {
+    if (!files.length) return;
+    const unseenFiles = files.filter(f => !autoOpenedIdsRef.current.has(f.fileIndex));
+    if (unseenFiles.length === 0) return;
+    for (const f of unseenFiles) autoOpenedIdsRef.current.add(f.fileIndex);
+    unseenFiles.forEach((entry, idx) => openFileTab(entry.fileIndex, idx === unseenFiles.length - 1));
+  }, [files, openFileTab]);
+
+  useEffect(() => {
+    for (const tabId of openTabIds) {
+      if (!validFileIdsSet.has(tabId)) closeFileTab(tabId);
+    }
+  }, [validFileIdsSet, openTabIds, closeFileTab]);
+
+  const shownFiles = useMemo(() => {
+    const q = query.toLowerCase().trim();
+    return q ? files.filter(f => f.path.toLowerCase().includes(q) || `#${f.fileIndex}` === q) : files;
+  }, [files, query]);
+
+  useEffect(() => {
+    if (!typingTick) return;
+    setIsTyping(true);
+    const id = setTimeout(() => setIsTyping(false), 3200);
+    return () => clearTimeout(id);
+  }, [typingTick]);
+
+  const isSelectedTabTerminal = isTerminalTabId(selectedFileId);
+  const currentFile = useMemo(
+    () => resolveFileMessage(selectedFileId),
+    [selectedFileId, resolveFileMessage],
+  );
+
+  useEffect(() => {
+    if (!currentFile?.id || isSelectedTabTerminal) {
+      setIsLoadingFileContent(false);
+      return;
+    }
+    const targetId = currentFile.id;
+    const inlineContent = currentFile.content;
+    if (typeof inlineContent === 'string') {
+      if (fileContentsCacheRef.current[targetId] !== inlineContent) {
+        setFileContentsCache(prev => ({ ...prev, [targetId]: inlineContent }));
+      }
+      setIsLoadingFileContent(false);
+      return;
+    }
+    if (fileContentsCacheRef.current[targetId] !== undefined) {
+      setIsLoadingFileContent(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingFileContent(true);
+    readFileContentSafe(currentFile)
+      .then(content => {
+        if (cancelled) return;
+        if (typeof content === 'string') {
+          setFileContentsCache(prev => ({ ...prev, [targetId]: content }));
+        }
+        setIsLoadingFileContent(false);
+      })
+      .catch(() => {
+        if (!cancelled) setIsLoadingFileContent(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentFile?.id, currentFile?.content, isSelectedTabTerminal]);
+
+  const rawFileContent = currentFile?.id
+    ? (fileContentsCache[currentFile.id] ?? currentFile.content ?? '')
+    : '';
+
+  const fileContent = useMemo(() => {
+    if (!currentFile || !rawFileContent) return rawFileContent;
+    return isTextFileEntry(currentFile.path, currentFile.mimeType)
+      ? rawFileContent.replace(/\r\n/g, '\n')
+      : rawFileContent;
+  }, [currentFile, rawFileContent]);
+
+  const currentLanguage = useMemo(() => getPrismLanguage(currentFile?.path), [currentFile?.path]);
+  const isCurrentFilePdf = useMemo(
+    () => Boolean(currentFile && isPdfFile(currentFile.path, currentFile.mimeType, fileContent)),
+    [currentFile, fileContent],
+  );
+  const isCurrentFileImage = useMemo(
+    () =>
+      Boolean(
+        currentFile &&
+          (fileContent.startsWith('data:image/') ||
+            (fileContent.startsWith('data:') && isImageFileEntry(currentFile.path, currentFile.mimeType))),
+      ),
+    [currentFile, fileContent],
+  );
+
+  const searchMatches = useMemo<SearchMatchRange[]>(() => {
+    if (!isFindOpen || !findQuery || !fileContent) return [];
+    const text = fileContent;
+    try {
+      let pattern = findRegex ? findQuery : escapeRegExp(findQuery);
+      if (findWholeWord) pattern = `\\b(?:${pattern})\\b`;
+      const flags = findCaseSensitive ? 'g' : 'gi';
+      const regex = new RegExp(pattern, flags);
+      const results: SearchMatchRange[] = [];
+      let m: RegExpExecArray | null;
+      while ((m = regex.exec(text)) !== null) {
+        if (m[0].length === 0) {
+          regex.lastIndex++;
+          continue;
+        }
+        const lineNum = text.slice(0, m.index).split('\n').length;
+        results.push({ start: m.index, end: m.index + m[0].length, line: lineNum });
+        if (results.length >= 2000) break;
+      }
+      return results;
+    } catch {
+      return [];
+    }
+  }, [isFindOpen, findQuery, fileContent, findRegex, findWholeWord, findCaseSensitive]);
+
+  useEffect(() => {
+    if (activeMatchIndex >= searchMatches.length) setActiveMatchIndex(0);
+  }, [searchMatches.length, activeMatchIndex]);
+
+  const scrollToMatchRange = useCallback((match: SearchMatchRange | undefined, focusEditor = false) => {
+    if (!match) return;
+    const scrollEl = editorScrollRef.current;
+    if (scrollEl) {
+      const lineHeightPx = 13.5 * 1.68;
+      scrollEl.scrollTo({ top: Math.max(0, (match.line - 4) * lineHeightPx), behavior: 'smooth' });
+    }
+    if (focusEditor && codeTextareaRef.current) {
+      const el = codeTextareaRef.current;
+      el.focus();
+      el.setSelectionRange(match.start, match.end);
+    }
+  }, []);
+
+  const handleFindNext = useCallback(() => {
+    if (searchMatches.length === 0) return;
+    const nextIdx = (activeMatchIndex + 1) % searchMatches.length;
+    setActiveMatchIndex(nextIdx);
+    scrollToMatchRange(searchMatches[nextIdx], false);
+  }, [searchMatches, activeMatchIndex, scrollToMatchRange]);
+
+  const handleFindPrevious = useCallback(() => {
+    if (searchMatches.length === 0) return;
+    const prevIdx = (activeMatchIndex - 1 + searchMatches.length) % searchMatches.length;
+    setActiveMatchIndex(prevIdx);
+    scrollToMatchRange(searchMatches[prevIdx], false);
+  }, [searchMatches, activeMatchIndex, scrollToMatchRange]);
+
+  const currentFileExistsOnDisk = useMemo(
+    () => Boolean(currentFile?.path && existingDiskPathsSet.has(currentFile.path.trim())),
+    [currentFile?.path, existingDiskPathsSet],
+  );
+
+  const currentFileDiskContent = useMemo(() => {
+    if (!currentFile?.path) return undefined;
+    const trimmed = currentFile.path.trim();
+    return existingDiskContentsMap[trimmed] ?? existingDiskContentsMap[currentFile.path];
+  }, [currentFile?.path, existingDiskContentsMap]);
+
+  const currentFileDiff = useMemo<ComputedDiff | null>(() => {
+    if (!isWriteMode || !isDiffPreviewActive || !currentFile || !isTextFileEntry(currentFile.path, currentFile.mimeType)) {
+      return null;
+    }
+    if (currentFileExistsOnDisk && typeof currentFileDiskContent === 'string') {
+      return computeLineDiff(currentFileDiskContent, fileContent);
+    }
+    if (!currentFileExistsOnDisk) {
+      const newLines = fileContent.replace(/\r\n/g, '\n').split('\n');
+      return {
+        lines: newLines.map((text, idx) => ({ type: 'add', oldLineNum: null, newLineNum: idx + 1, text })),
+        added: newLines.length,
+        removed: 0,
+        identical: false,
+      };
+    }
+    return null;
+  }, [isWriteMode, isDiffPreviewActive, currentFile, currentFileExistsOnDisk, currentFileDiskContent, fileContent]);
+
+  const handleEnterWriteMode = useCallback(() => {
+    setIsWriteMode(true);
+    setIsDiffPreviewActive(true);
+    setPendingOverwritePrompt(null);
+    setSelectedWriteIds(new Set(shownFiles.map(f => f.fileIndex)));
+  }, [shownFiles]);
+
+  const handleCancelWriteMode = useCallback(() => {
+    setIsWriteMode(false);
+    setIsDiffPreviewActive(false);
+    setSelectedWriteIds(new Set());
+    setPendingOverwritePrompt(null);
+  }, []);
+
+  const toggleWriteFileSelection = useCallback((fileIndex: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setPendingOverwritePrompt(null);
+    setSelectedWriteIds(prev => {
+      const next = new Set(prev);
+      if (next.has(fileIndex)) next.delete(fileIndex);
+      else next.add(fileIndex);
+      return next;
+    });
+  }, []);
+
+  const allShownSelected = useMemo(
+    () => shownFiles.length > 0 && shownFiles.every(f => selectedWriteIds.has(f.fileIndex)),
+    [shownFiles, selectedWriteIds],
+  );
+
+  const toggleSelectAllShownFiles = useCallback(() => {
+    setPendingOverwritePrompt(null);
+    setSelectedWriteIds(prev => {
+      const next = new Set(prev);
+      if (allShownSelected) {
+        for (const f of shownFiles) next.delete(f.fileIndex);
+      } else {
+        for (const f of shownFiles) next.add(f.fileIndex);
+      }
+      return next;
+    });
+  }, [allShownSelected, shownFiles]);
+
+  const writeSummaryCounts = useMemo(() => {
+    let overwriteCount = 0;
+    let createCount = 0;
+    for (const id of selectedWriteIds) {
+      const msg = resolveFileMessage(id);
+      const p = msg?.path?.trim();
+      if (!p) continue;
+      if (existingDiskPathsSet.has(p)) overwriteCount++;
+      else createCount++;
+    }
+    return { overwriteCount, createCount };
+  }, [selectedWriteIds, resolveFileMessage, existingDiskPathsSet]);
+
+  const performWriteToDisk = useCallback(
+    async (targetIndices: string[], exitModeOnSuccess: boolean) => {
+      const payload: Array<{ path: string; content: string }> = [];
+      for (const idx of targetIndices) {
+        const msg = resolveFileMessage(idx);
+        if (msg && msg.path && msg.path.trim() !== '') {
+          const content = await resolveFileContentById(msg.id);
+          payload.push({ path: msg.path.trim(), content });
+        }
+      }
+      if (payload.length === 0) return;
+
+      setIsWritingFiles(true);
+      try {
+        const { succeeded, failed, errors } = await writeFilesToDisk(payload);
+        if (succeeded > 0 && failed === 0) {
+          addToast(`Wrote ${succeeded} file${succeeded === 1 ? '' : 's'} to disk.`, 'success');
+          setExistingDiskPathsSet(prev => {
+            const next = new Set(prev);
+            for (const item of payload) next.add(item.path);
+            return next;
+          });
+          setExistingDiskContentsMap(prev => {
+            const next = { ...prev };
+            for (const item of payload) next[item.path] = item.content;
+            return next;
+          });
+          setPendingOverwritePrompt(null);
+          if (exitModeOnSuccess) {
+            setIsWriteMode(false);
+            setIsDiffPreviewActive(false);
+            setSelectedWriteIds(new Set());
+          }
+        } else if (succeeded > 0 && failed > 0) {
+          addToast(`Wrote ${succeeded} file${succeeded === 1 ? '' : 's'} (${failed} failed: ${errors[0] || 'error'}).`, 'info');
+          setPendingOverwritePrompt(null);
+        } else {
+          addToast(errors[0] || 'Failed to write files to disk.', 'error');
+        }
+      } finally {
+        setIsWritingFiles(false);
+      }
+    },
+    [resolveFileMessage, resolveFileContentById, addToast],
+  );
+
+  const requestWriteForFileIndices = useCallback(
+    async (targetIndices: string[], exitModeOnSuccess = false) => {
+      if (isWritingFiles || targetIndices.length === 0) return;
+      const candidatePaths: string[] = [];
+      for (const idx of targetIndices) {
+        const msg = resolveFileMessage(idx);
+        if (msg && msg.path && msg.path.trim() !== '') candidatePaths.push(msg.path.trim());
+      }
+      if (candidatePaths.length === 0) return;
+
+      setIsWritingFiles(true);
+      let existingPaths: string[] = [];
+      try {
+        const res = await checkExistingFilesOnDisk(candidatePaths);
+        existingPaths = res.existingPaths;
+        setExistingDiskPathsSet(prev => {
+          const next = new Set(prev);
+          for (const p of res.existingPaths) next.add(p.trim());
+          return next;
+        });
+        setExistingDiskContentsMap(prev => ({ ...prev, ...res.existingFiles }));
+      } finally {
+        setIsWritingFiles(false);
+      }
+
+      if (existingPaths.length > 0) {
+        setIsWriteMode(true);
+        setIsDiffPreviewActive(true);
+        setSelectedWriteIds(new Set(targetIndices));
+        const existingSet = new Set(existingPaths.map(p => p.trim()));
+        const firstExistingIdx =
+          targetIndices.find(idx => {
+            const m = resolveFileMessage(idx);
+            return m?.path && existingSet.has(m.path.trim());
+          }) ?? targetIndices[0];
+        if (firstExistingIdx) openFileTab(firstExistingIdx, true);
+        setPendingOverwritePrompt({
+          targetIndices,
+          existingPaths,
+          createCount: Math.max(0, candidatePaths.length - existingPaths.length),
+          exitModeOnSuccess,
+        });
+        return;
+      }
+
+      await performWriteToDisk(targetIndices, exitModeOnSuccess);
+    },
+    [isWritingFiles, resolveFileMessage, openFileTab, performWriteToDisk],
+  );
+
+  const handleConfirmOverwrite = useCallback(() => {
+    if (!pendingOverwritePrompt || isWritingFiles) return;
+    const currentTargets = Array.from(selectedWriteIds);
+    if (currentTargets.length === 0) {
+      setPendingOverwritePrompt(null);
+      return;
+    }
+    void performWriteToDisk(currentTargets, pendingOverwritePrompt.exitModeOnSuccess);
+  }, [pendingOverwritePrompt, isWritingFiles, selectedWriteIds, performWriteToDisk]);
+
+  const handleWriteSelectedFiles = useCallback(() => {
+    void requestWriteForFileIndices(Array.from(selectedWriteIds), true);
+  }, [selectedWriteIds, requestWriteForFileIndices]);
+
+  const persist = useCallback(
+    (updated: NonNullable<typeof interactionData>) => {
+      setInteractionData(updated);
+      setSaveState('saving');
+      Promise.resolve(saveRawInteractionData(updated))
+        .then(() => setSaveState('saved'))
+        .catch(err => {
+          console.warn(err);
+          setSaveState('error');
+        });
+    },
+    [setInteractionData],
+  );
+
+  const writeCurrent = useCallback(
+    (content: string) => {
+      if (!selectedFileId || !currentFile || !interactionData) return;
+
+      const pendingEntry = pendingByFileIndex.get(selectedFileId);
+      if (pendingEntry && setPendingFiles) {
+        setFileContentsCache(prev => ({ ...prev, [pendingEntry.id]: content }));
+        setPendingFiles(prev => {
+          const target = prev[pendingEntry.pendingIdx];
+          if (!target) return prev;
+          const updatedFile = createFileWithFullPath([content], pendingEntry.path, {
+            type: target.type || inferMimeTypeFromPath(pendingEntry.path),
+            lastModified: Date.now(),
+          });
+          pendingContentMapRef.current.set(updatedFile, content);
+          const next = [...prev];
+          next[pendingEntry.pendingIdx] = updatedFile;
+          return next;
+        });
+        setPendingReadVersion(v => v + 1);
+        setTypingTick(t => t + 1);
+        return;
+      }
+
+      exitPastSnapshot();
+      const { updatedData, fileMessage } = upsertFileInHistories(
+        interactionData,
+        currentFile.path,
+        content,
+        selectedFileId,
+        Date.now(),
+      );
+      setFileContentsCache(prev => ({
+        ...prev,
+        [currentFile.id]: content,
+        [fileMessage.id]: content,
+      }));
+      persist(updatedData);
+      setTypingTick(t => t + 1);
+    },
+    [selectedFileId, currentFile, interactionData, pendingByFileIndex, setPendingFiles, exitPastSnapshot, persist],
+  );
+
+  const handleReplaceCurrentMatch = useCallback(() => {
+    if (!fileContent || searchMatches.length === 0) return;
+    const target = searchMatches[activeMatchIndex] ?? searchMatches[0];
+    if (!target) return;
+    writeCurrent(fileContent.slice(0, target.start) + replaceQuery + fileContent.slice(target.end));
+  }, [fileContent, searchMatches, activeMatchIndex, replaceQuery, writeCurrent]);
+
+  const handleReplaceAllMatches = useCallback(() => {
+    if (!fileContent || searchMatches.length === 0) return;
+    let result = '';
+    let lastIdx = 0;
+    for (const m of searchMatches) {
+      result += fileContent.slice(lastIdx, m.start) + replaceQuery;
+      lastIdx = m.end;
+    }
+    result += fileContent.slice(lastIdx);
+    const count = searchMatches.length;
+    writeCurrent(result);
+    addToast(
+      isRenameSymbolMode
+        ? `Renamed ${count} symbol occurrence${count === 1 ? '' : 's'}.`
+        : `Replaced ${count} occurrence${count === 1 ? '' : 's'}.`,
+      'success',
+    );
+  }, [fileContent, searchMatches, replaceQuery, writeCurrent, addToast, isRenameSymbolMode]);
+
+  const openFindBar = useCallback((options?: { replace?: boolean; renameSymbol?: boolean }) => {
+    const el = codeTextareaRef.current;
+    let selectedWord = '';
+    if (el && el.selectionStart !== el.selectionEnd) {
+      selectedWord = el.value.slice(el.selectionStart, el.selectionEnd);
+    } else if (el && options?.renameSymbol) {
+      const pos = el.selectionStart ?? 0;
+      const left = el.value.slice(0, pos).match(/[A-Za-z0-9_$]+$/)?.[0] ?? '';
+      const right = el.value.slice(pos).match(/^[A-Za-z0-9_$]+/)?.[0] ?? '';
+      selectedWord = left + right;
+    }
+
+    setIsGoToLineOpen(false);
+    setIsFindOpen(true);
+
+    if (options?.renameSymbol) {
+      setIsReplaceExpanded(true);
+      setIsRenameSymbolMode(true);
+      setFindWholeWord(true);
+      setFindCaseSensitive(true);
+      setFindRegex(false);
+      if (selectedWord) {
+        setFindQuery(selectedWord);
+        setReplaceQuery(selectedWord);
+      }
+      requestAnimationFrame(() => {
+        replaceInputRef.current?.focus();
+        replaceInputRef.current?.select();
+      });
+    } else {
+      setIsRenameSymbolMode(false);
+      if (options?.replace !== undefined) setIsReplaceExpanded(options.replace);
+      if (selectedWord && !selectedWord.includes('\n')) setFindQuery(selectedWord);
+      requestAnimationFrame(() => {
+        findInputRef.current?.focus();
+        findInputRef.current?.select();
+      });
+    }
+  }, []);
+
+  const handleJumpToLine = useCallback(
+    (lineNumber: number) => {
+      if (!fileContent) return;
+      const allLines = fileContent.split('\n');
+      const clampedLine = Math.max(1, Math.min(allLines.length, lineNumber));
+      let charOffset = 0;
+      for (let i = 0; i < clampedLine - 1; i++) charOffset += allLines[i].length + 1;
+      const lineLen = allLines[clampedLine - 1]?.length ?? 0;
+
+      if (editorScrollRef.current) {
+        const lineHeightPx = 13.5 * 1.68;
+        editorScrollRef.current.scrollTo({ top: Math.max(0, (clampedLine - 4) * lineHeightPx), behavior: 'smooth' });
+      }
+      if (codeTextareaRef.current) {
+        const el = codeTextareaRef.current;
+        el.focus();
+        el.setSelectionRange(charOffset, charOffset + lineLen);
+        setCursorPos({ ln: clampedLine, col: 1 });
+      }
+      setIsGoToLineOpen(false);
+    },
+    [fileContent],
+  );
+
+  const createFile = () => {
+    if (!newPath?.trim() || !interactionData) return;
+    exitPastSnapshot();
+    const { updatedData, fileIndex, fileMessage } = upsertFileInHistories(
+      interactionData,
+      newPath.trim(),
+      '',
+      undefined,
+      Date.now(),
+    );
+    autoOpenedIdsRef.current.add(fileIndex);
+    setFileContentsCache(prev => ({ ...prev, [fileMessage.id]: '' }));
+    persist(updatedData);
+    openFileTab(fileIndex, true);
+    setNewPath(null);
+  };
+
+  const getFilesSnapshotForTerminal = useCallback(() => files, [files]);
+  const getFileHistoriesSnapshotForTerminal = useCallback(
+    () => snapshotInteractionData?.fileHistories ?? interactionData?.fileHistories ?? {},
+    [snapshotInteractionData?.fileHistories, interactionData?.fileHistories],
+  );
+
+  const handleTerminalUpsertFile = useCallback(
+    (targetPath: string, content: string) => {
+      if (!interactionData) return;
+      const existing = files.find(f => f.path === targetPath || getFileBaseName(f.path) === targetPath);
+      const { updatedData, fileIndex, fileMessage } = upsertFileInHistories(
+        interactionData,
+        existing ? existing.path : targetPath,
+        content,
+        existing?.fileIndex,
+        Date.now(),
+      );
+      autoOpenedIdsRef.current.add(fileIndex);
+      setFileContentsCache(prev => ({ ...prev, [fileMessage.id]: content }));
+      persist(updatedData);
+    },
+    [interactionData, files, persist],
+  );
+
+  const handleTerminalDeleteFile = useCallback(
+    (pathOrIndex: string): boolean => {
+      if (!interactionData) return false;
+      const cleaned = pathOrIndex.replace(/^#/, '').trim();
+      const entry =
+        files.find(f => f.fileIndex === cleaned) ??
+        files.find(f => f.path === cleaned || getFileBaseName(f.path) === cleaned);
+      if (!entry) return false;
+      persist(deleteFileInHistories(interactionData, entry.fileIndex, Date.now()));
+      closeFileTab(entry.fileIndex);
+      return true;
+    },
+    [interactionData, files, persist, closeFileTab],
+  );
+
+  const openFileMenu = useCallback((e: React.MouseEvent, fileIndex: string, path: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setTabMenuTarget(null);
+    setFileMenuTarget(prev => (prev && prev.fileIndex === fileIndex ? null : { x: e.clientX, y: e.clientY, fileIndex, path }));
+    setFilePathDraft(path);
+  }, []);
+
+  const closeFileMenu = useCallback(() => {
+    setFileMenuTarget(null);
+    setFilePathDraft('');
+  }, []);
+
+  const openTabMenu = useCallback((e: React.MouseEvent, fileIndex: string, path: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setFileMenuTarget(null);
+    setFilePathDraft('');
+    setTabMenuTarget(prev => (prev && prev.fileIndex === fileIndex ? null : { x: e.clientX, y: e.clientY, fileIndex, path }));
+  }, []);
+
+  const closeTabMenu = useCallback(() => setTabMenuTarget(null), []);
+
+  const closeAllMenus = useCallback(() => {
+    setFileMenuTarget(null);
+    setFilePathDraft('');
+    setTabMenuTarget(null);
+  }, []);
+
+  const commitRenameFromMenu = useCallback(async () => {
+    if (!fileMenuTarget || !interactionData) return;
+    const trimmed = filePathDraft.trim();
+    if (!trimmed) return;
+    const { fileIndex } = fileMenuTarget;
+
+    const pendingEntry = pendingByFileIndex.get(fileIndex);
+    if (pendingEntry && setPendingFiles) {
+      if (pendingEntry.path !== trimmed) {
+        setPendingFiles(prev => {
+          const target = prev[pendingEntry.pendingIdx];
+          if (!target) return prev;
+          const renamedFile = createFileWithFullPath([target], trimmed, {
+            type: target.type || inferMimeTypeFromPath(trimmed),
+            lastModified: Date.now(),
+          });
+          if (pendingContentMapRef.current.has(target)) {
+            pendingContentMapRef.current.set(renamedFile, pendingContentMapRef.current.get(target) ?? '');
+          }
+          const next = [...prev];
+          next[pendingEntry.pendingIdx] = renamedFile;
+          return next;
+        });
+        setPendingReadVersion(v => v + 1);
+      }
+      closeFileMenu();
+      return;
+    }
+
+    const latest =
+      getLatestFileMessage(snapshotInteractionData, fileIndex) ??
+      getLatestFileMessage(interactionData, fileIndex);
+    if (!latest) {
+      closeFileMenu();
+      return;
+    }
+    if (latest.path !== trimmed) {
+      const content = (await readFileContentSafe(latest)) ?? '';
+      exitPastSnapshot();
+      const { updatedData, fileMessage } = upsertFileInHistories(
+        interactionData,
+        trimmed,
+        content,
+        fileIndex,
+        Date.now(),
+      );
+      setFileContentsCache(prev => ({ ...prev, [fileMessage.id]: content }));
+      persist(updatedData);
+    }
+    closeFileMenu();
+  }, [fileMenuTarget, filePathDraft, interactionData, pendingByFileIndex, setPendingFiles, snapshotInteractionData, exitPastSnapshot, persist, closeFileMenu]);
+
+  const deleteFile = useCallback(
+    (fileIndex: string) => {
+      if (!interactionData) return;
+      const pendingEntry = pendingByFileIndex.get(fileIndex);
+      if (pendingEntry && setPendingFiles) {
+        setPendingFiles(prev => prev.filter((_, idx) => idx !== pendingEntry.pendingIdx));
+        closeFileTab(fileIndex);
+        closeAllMenus();
+        setFileContentsCache(prev => {
+          const next = { ...prev };
+          delete next[pendingEntry.id];
+          return next;
+        });
+        return;
+      }
+
+      exitPastSnapshot();
+      persist(deleteFileInHistories(interactionData, fileIndex, Date.now()));
+      closeFileTab(fileIndex);
+      closeAllMenus();
+    },
+    [interactionData, pendingByFileIndex, setPendingFiles, exitPastSnapshot, persist, closeFileTab, closeAllMenus],
+  );
+
+  const downloadFileFromMenu = useCallback(
+    async (fileIndex: string) => {
+      const fileMsg = resolveFileMessage(fileIndex);
+      if (!fileMsg) return;
+      const fileName = getFileBaseName(fileMsg.path);
+      const contentToDownload = (await readFileContentSafe(fileMsg)) ?? '';
+      const a = document.createElement('a');
+      if (contentToDownload.startsWith('data:')) {
+        a.href = contentToDownload;
+      } else {
+        const blob = new Blob([contentToDownload], { type: 'text/plain;charset=utf-8' });
+        a.href = URL.createObjectURL(blob);
+      }
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if (!contentToDownload.startsWith('data:')) {
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+      closeFileMenu();
+    },
+    [resolveFileMessage, closeFileMenu],
+  );
+
+  useIsomorphicLayoutEffect(() => {
+    if (fileMenuRef.current) {
+      const rect = fileMenuRef.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setMeasuredFileMenuDims(prev =>
+          prev.width !== rect.width || prev.height !== rect.height ? { width: rect.width, height: rect.height } : prev,
+        );
+      }
+    }
+  }, [fileMenuTarget, filePathDraft]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (tabMenuRef.current) {
+      const rect = tabMenuRef.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setMeasuredTabMenuDims(prev =>
+          prev.width !== rect.width || prev.height !== rect.height ? { width: rect.width, height: rect.height } : prev,
+        );
+      }
+    }
+  }, [tabMenuTarget, openTabIds.length, hasReopenableClosedTab]);
+
+  useEffect(() => {
+    if (!fileMenuTarget && !tabMenuTarget && !pendingOverwritePrompt) return;
+    const handleKeyDownWindow = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeAllMenus();
+        setPendingOverwritePrompt(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDownWindow);
+    return () => window.removeEventListener('keydown', handleKeyDownWindow);
+  }, [fileMenuTarget, tabMenuTarget, pendingOverwritePrompt, closeAllMenus]);
+
+  const fileMenuPos = computeClampedMenuPosition(fileMenuTarget, fileMenuRef.current, measuredFileMenuDims);
+  const tabMenuPos = computeClampedMenuPosition(tabMenuTarget, tabMenuRef.current, measuredTabMenuDims);
+
+  const updateCursorMetrics = (el: HTMLTextAreaElement) => {
+    const pos = el.selectionStart ?? 0;
+    const linesUpTo = el.value.slice(0, pos).split('\n');
+    setCursorPos({ ln: linesUpTo.length, col: (linesUpTo[linesUpTo.length - 1]?.length ?? 0) + 1 });
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openFindBar({ replace: false });
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      openFindBar({ replace: true });
+      return;
+    }
+    if (e.key === 'F2') {
+      e.preventDefault();
+      openFindBar({ renameSymbol: true });
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
+      e.preventDefault();
+      setIsFindOpen(false);
+      setIsGoToLineOpen(v => !v);
+      setGoToLineInput(String(cursorPos.ln));
+      return;
+    }
+    if (e.altKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      setWordWrap(w => !w);
+      return;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const { selectionStart: start, selectionEnd: end, value } = el;
+      if (start !== end || e.shiftKey) {
+        const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+        const block = value.slice(lineStart, end);
+        const transformed = e.shiftKey
+          ? block.split('\n').map(l => l.replace(/^ {1,4}|\t/, '')).join('\n')
+          : block.split('\n').map(l => `    ${l}`).join('\n');
+        writeCurrent(`${value.slice(0, lineStart)}${transformed}${value.slice(end)}`);
+        requestAnimationFrame(() => {
+          el.selectionStart = lineStart;
+          el.selectionEnd = lineStart + transformed.length;
+          updateCursorMetrics(el);
+        });
+        return;
+      }
+      writeCurrent(`${value.slice(0, start)}    ${value.slice(end)}`);
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + 4;
+        updateCursorMetrics(el);
+      });
+    }
+  };
+
+  const lines = fileContent.split('\n') ?? [];
+  const isFilesExpanded = !panes.fileViewer;
+
+  const tabMenuTargetPos = tabMenuTarget ? openTabIds.indexOf(tabMenuTarget.fileIndex) : -1;
+  const isTabMenuTargetOpen = tabMenuTargetPos !== -1;
+  const hasTabsToLeft = isTabMenuTargetOpen && tabMenuTargetPos > 0;
+  const hasTabsToRight = isTabMenuTargetOpen && tabMenuTargetPos < openTabIds.length - 1;
+  const hasOtherOpenTabs = isTabMenuTargetOpen ? openTabIds.length > 1 : openTabIds.length > 0;
+
+  const leftSidebar = (
+    <aside className={`ws-card ce-files ${isFilesExpanded ? 'ce-files-expanded' : ''}`}>
+      <div className="ce-files-top">
+        <input
+          className="ce-input"
+          value={query}
+          placeholder={
+            isFilesExpanded
+              ? `Search ${files.length} workspace file${files.length === 1 ? '' : 's'} by path or #index...`
+              : 'Search files...'
+          }
+          onChange={e => setQuery(e.target.value)}
+        />
+        <button
+          type="button"
+          className={`ce-add-btn ${newPath !== null ? 'active' : ''}`}
+          title="New file"
+          onClick={() => setNewPath(p => (p === null ? '' : null))}
+        >
+          ＋
+        </button>
+      </div>
+      {newPath !== null && (
+        <input
+          className="ce-input ce-new-input"
+          autoFocus
+          value={newPath}
+          placeholder="path/to/file.ext (Enter)"
+          onChange={e => setNewPath(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') createFile();
+            if (e.key === 'Escape') setNewPath(null);
+          }}
+        />
+      )}
+      <div className="ce-list">
+        {shownFiles.map(f => {
+          const isMenuOpenForThis = fileMenuTarget?.fileIndex === f.fileIndex;
+          const isSelectedForWrite = selectedWriteIds.has(f.fileIndex);
+          const existsOnDisk = existingDiskPathsSet.has(f.path.trim());
+          const writeRowClass =
+            isWriteMode && isSelectedForWrite
+              ? existsOnDisk
+                ? 'checkout-overwrite'
+                : 'checkout-create'
+              : '';
+          const displayLabel = isFilesExpanded ? f.path : getFileBaseName(f.path);
+          const isText = isTextFileEntry(f.path, f.mimeType);
+          const cachedContent = fileContentsCache[f.id] ?? f.content;
+          const lineCount =
+            isText && cachedContent !== undefined
+              ? cachedContent
+                ? cachedContent.replace(/\r\n/g, '\n').split('\n').length
+                : 0
+              : null;
+          const extBadge = getFileExtensionLabel(f.path);
+
+          return (
+            <div
+              key={f.fileIndex}
+              className={`ce-file ${f.fileIndex === selectedFileId ? 'active' : ''} ${
+                isMenuOpenForThis ? 'menu-open' : ''
+              } ${writeRowClass}`}
+              title={
+                isWriteMode
+                  ? `${f.path} — ${
+                      existsOnDisk
+                        ? 'Will OVERWRITE existing file on disk (Click to inspect Diff)'
+                        : 'Will CREATE new file on disk (Click to inspect Preview)'
+                    }`
+                  : `${f.path} (Right-click or click #${f.fileIndex} for File Menu)`
+              }
+              onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
+            >
+              {isWriteMode && (
+                <input
+                  type="checkbox"
+                  className={`ce-file-checkbox ${existsOnDisk ? 'is-overwrite' : 'is-create'}`}
+                  checked={isSelectedForWrite}
+                  title={existsOnDisk ? `Overwrite existing file: ${f.path}` : `Create new file: ${f.path}`}
+                  onChange={() => toggleWriteFileSelection(f.fileIndex)}
+                  onClick={e => e.stopPropagation()}
+                />
+              )}
+              <button
+                type="button"
+                className="ce-file-name"
+                onClick={() => openFileTab(f.fileIndex, true)}
+                onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
+              >
+                <span>{displayLabel}</span>
+              </button>
+              {isWriteMode && isFilesExpanded && (
+                <span
+                  className={`ce-checkout-status-tag ${existsOnDisk ? 'is-overwrite' : 'is-create'}`}
+                  title={
+                    existsOnDisk
+                      ? 'File already exists on disk — will be overwritten'
+                      : 'File does not exist on disk yet — will be created'
+                  }
+                >
+                  {existsOnDisk ? 'OVERWRITE' : 'NEW'}
+                </span>
+              )}
+              {isFilesExpanded && (
+                <div className="ce-file-expanded-meta">
+                  <span className="ce-file-meta-pill">{extBadge}</span>
+                  {lineCount !== null ? (
+                    <span className="ce-file-meta-lines">
+                      {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+                    </span>
+                  ) : (
+                    <span className="ce-file-meta-lines">{f.byteSize}B</span>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                className="ce-file-index-badge"
+                title="File options (Rename path / Write / Copy / Download)"
+                onClick={e => openFileMenu(e, f.fileIndex, f.path)}
+                onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
+              >
+                #{f.fileIndex}
+              </button>
+              <button
+                type="button"
+                className="ws-tab-close"
+                title="Delete file"
+                onClick={e => {
+                  e.stopPropagation();
+                  deleteFile(f.fileIndex);
+                }}
+                onContextMenu={e => openFileMenu(e, f.fileIndex, f.path)}
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
+        {!shownFiles.length && (
+          <p className="ce-empty">
+            {query
+              ? 'No matching files.'
+              : isViewingPastSnapshot
+              ? 'No files existed at this turn.'
+              : 'No files yet. Click ＋ to create one.'}
+          </p>
+        )}
+      </div>
+      {files.length > 0 && (
+        <div className="ce-files-footer">
+          {pendingOverwritePrompt ? (
+            <div className="ce-footer-checkout-bar">
+              <button
+                type="button"
+                className="ce-footer-confirm-btn ce-footer-overwrite-warn"
+                disabled={isWritingFiles || selectedWriteIds.size === 0}
+                onClick={handleConfirmOverwrite}
+                title={`Confirm writing ${selectedWriteIds.size} selected file(s) (${writeSummaryCounts.overwriteCount} overwrite, ${writeSummaryCounts.createCount} new)`}
+              >
+                {isWritingFiles
+                  ? 'Writing...'
+                  : writeSummaryCounts.createCount > 0
+                  ? `⚠️ Overwrite ${writeSummaryCounts.overwriteCount}, +${writeSummaryCounts.createCount} New`
+                  : `⚠️ Overwrite (${writeSummaryCounts.overwriteCount})`}
+              </button>
+              <button
+                type="button"
+                className="ce-footer-cancel-btn"
+                onClick={() => setPendingOverwritePrompt(null)}
+                title="Back to selection"
+              >
+                ✕
+              </button>
+            </div>
+          ) : !isWriteMode ? (
+            <button
+              type="button"
+              className="ce-footer-checkout-trigger"
+              onClick={handleEnterWriteMode}
+              title="Select files to write / overwrite to their full file paths on disk"
+            >
+              <span>📤 Write Files</span>
+              <span className="ce-footer-count">{files.length}</span>
+            </button>
+          ) : (
+            <div className="ce-footer-checkout-bar">
+              <button
+                type="button"
+                className={`ce-footer-select-btn ${allShownSelected ? 'active' : ''}`}
+                onClick={toggleSelectAllShownFiles}
+                title={allShownSelected ? 'Deselect all' : 'Select all'}
+              >
+                {allShownSelected ? '☑ All' : '☐ All'}
+              </button>
+              <button
+                type="button"
+                className={`ce-footer-confirm-btn ${
+                  writeSummaryCounts.overwriteCount > 0 ? 'ce-footer-overwrite-warn' : 'ce-footer-create-new'
+                }`}
+                disabled={isWritingFiles || selectedWriteIds.size === 0}
+                onClick={handleWriteSelectedFiles}
+                title={`Selected: ${writeSummaryCounts.overwriteCount} to overwrite (Yellow), ${writeSummaryCounts.createCount} new to create (Green)`}
+              >
+                {isWritingFiles ? 'Checking...' : `📤 Write (${selectedWriteIds.size})`}
+              </button>
+              <button
+                type="button"
+                className="ce-footer-cancel-btn"
+                onClick={handleCancelWriteMode}
+                title="Cancel Write Files selection"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+
+  const overlays = (
+    <>
+      {fileMenuTarget && (
+        <div
+          ref={fileMenuRef}
+          className="action-menu-container ce-file-action-menu"
+          style={
+            {
+              left: `${fileMenuPos.left}px`,
+              top: `${fileMenuPos.top}px`,
+              transform: 'none',
+              '--menu-left': `${fileMenuPos.left}px`,
+              '--menu-top': `${fileMenuPos.top}px`,
+              '--menu-transform': 'none',
+              zIndex: 9999,
+            } as React.CSSProperties
+          }
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="action-menu-header">
+            <span>
+              File #{fileMenuTarget.fileIndex} — {getFileBaseName(fileMenuTarget.path)}
+            </span>
+            <button
+              type="button"
+              className={`action-format-toggle ${
+                filePathDraft.trim() && filePathDraft.trim() !== fileMenuTarget.path
+                  ? 'action-format-toggle-active'
+                  : ''
+              }`}
+              onClick={commitRenameFromMenu}
+              title="Save updated file path"
+            >
+              Save
+            </button>
+          </div>
+          <div style={{ position: 'relative', marginBottom: '4px' }}>
+            <input
+              className="action-menu-search"
+              type="text"
+              autoFocus
+              value={filePathDraft}
+              onChange={e => setFilePathDraft(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void commitRenameFromMenu();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  closeFileMenu();
+                }
+              }}
+              placeholder="path/to/file.ext (Enter to rename)"
+              style={{
+                paddingRight: filePathDraft !== fileMenuTarget.path ? '28px' : undefined,
+                width: '100%',
+                boxSizing: 'border-box',
+              }}
+            />
+            {filePathDraft !== fileMenuTarget.path && (
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  setFilePathDraft(fileMenuTarget.path);
+                }}
+                style={{
+                  position: 'absolute',
+                  right: '6px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-h)',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem',
+                  opacity: 0.6,
+                  padding: '4px',
+                }}
+                title="Reset path"
+              >
+                ↺
+              </button>
+            )}
+          </div>
+          <div className="action-menu-list">
+            <div
+              className="action-menu-item"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                const targetIdx = fileMenuTarget.fileIndex;
+                closeFileMenu();
+                void requestWriteForFileIndices([targetIdx], false);
+              }}
+            >
+              <span className="action-menu-item-label">📤 Write to Path</span>
+            </div>
+            <div
+              className="action-menu-item"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                copyToClipboard(fileMenuTarget.path);
+                closeFileMenu();
+              }}
+            >
+              <span className="action-menu-item-label">📋 Copy File Path</span>
+            </div>
+            <div
+              className="action-menu-item"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                copyToClipboard(getFileBaseName(fileMenuTarget.path));
+                closeFileMenu();
+              }}
+            >
+              <span className="action-menu-item-label">📄 Copy File Name</span>
+            </div>
+            <div
+              className="action-menu-item"
+              role="button"
+              tabIndex={0}
+              onClick={async () => {
+                const msg = resolveFileMessage(fileMenuTarget.fileIndex);
+                if (msg) copyToClipboard((await readFileContentSafe(msg)) ?? '');
+                closeFileMenu();
+              }}
+            >
+              <span className="action-menu-item-label">📝 Copy File Content</span>
+            </div>
+            <div
+              className="action-menu-item"
+              role="button"
+              tabIndex={0}
+              onClick={() => void downloadFileFromMenu(fileMenuTarget.fileIndex)}
+            >
+              <span className="action-menu-item-label">⬇️ Download File</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tabMenuTarget && (
+        <div
+          ref={tabMenuRef}
+          className="action-menu-container ce-file-action-menu"
+          style={
+            {
+              left: `${tabMenuPos.left}px`,
+              top: `${tabMenuPos.top}px`,
+              transform: 'none',
+              '--menu-left': `${tabMenuPos.left}px`,
+              '--menu-top': `${tabMenuPos.top}px`,
+              '--menu-transform': 'none',
+              zIndex: 9999,
+            } as React.CSSProperties
+          }
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="action-menu-header">
+            <span>
+              {isTerminalTabId(tabMenuTarget.fileIndex)
+                ? `Terminal — ${tabMenuTarget.path}`
+                : `Tab #${tabMenuTarget.fileIndex} — ${getFileBaseName(tabMenuTarget.path)}`}
+            </span>
+          </div>
+          <div className="action-menu-list">
+            <div
+              className={`action-menu-item ${!hasOtherOpenTabs ? 'action-menu-item-disabled' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                if (!hasOtherOpenTabs) return;
+                closeOtherFileTabs(tabMenuTarget.fileIndex);
+                closeTabMenu();
+              }}
+            >
+              <span className="action-menu-item-label">↔ Close Other Tabs</span>
+            </div>
+            <div
+              className={`action-menu-item ${!hasTabsToRight ? 'action-menu-item-disabled' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                if (!hasTabsToRight) return;
+                closeFileTabsToRight(tabMenuTarget.fileIndex);
+                closeTabMenu();
+              }}
+            >
+              <span className="action-menu-item-label">⇥ Close Tabs to the Right</span>
+            </div>
+            <div
+              className={`action-menu-item ${!hasTabsToLeft ? 'action-menu-item-disabled' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                if (!hasTabsToLeft) return;
+                closeFileTabsToLeft(tabMenuTarget.fileIndex);
+                closeTabMenu();
+              }}
+            >
+              <span className="action-menu-item-label">⇤ Close Tabs to the Left</span>
+            </div>
+            <div
+              className={`action-menu-item ${openTabIds.length === 0 ? 'action-menu-item-disabled' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                if (openTabIds.length === 0) return;
+                closeAllFileTabs();
+                closeTabMenu();
+              }}
+            >
+              <span className="action-menu-item-label">🧹 Close All Tabs</span>
+            </div>
+            <div
+              className={`action-menu-item ${!hasReopenableClosedTab ? 'action-menu-item-disabled' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                if (!hasReopenableClosedTab) return;
+                reopenClosedFileTab(validFileIdsSet);
+                closeTabMenu();
+              }}
+            >
+              <span className="action-menu-item-label">↺ Open Previously Closed Tab</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  const tabNodes = openTabIds.map(id => {
+    if (isTerminalTabId(id)) {
+      const termSession = terminalSessions.find(t => t.id === id);
+      if (!termSession) return null;
+      const isActive = id === selectedFileId;
+      const isTabMenuOpenForThis = tabMenuTarget?.fileIndex === id;
+      const isJobRunning = runningTerminalIds.has(id);
+      return (
+        <div
+          key={id}
+          className={`ws-tab ce-tab-terminal ${isActive ? 'active' : ''} ${
+            isTabMenuOpenForThis ? 'menu-open' : ''
+          }`}
+          title={`${termSession.title} — Runs in background until tab is closed`}
+          onContextMenu={e => openTabMenu(e, id, termSession.title)}
+        >
+          <button
+            type="button"
+            className="ws-tab-label"
+            onClick={() => setSelectedFileId(id)}
+            onContextMenu={e => openTabMenu(e, id, termSession.title)}
+          >
+            <span className="ce-term-tab-icon">&gt;_</span>
+            <span>{termSession.title}</span>
+            <span
+              className={`ce-term-tab-dot ${isJobRunning ? 'running' : ''}`}
+              title={isJobRunning ? 'Process running in terminal' : 'Idle'}
+            />
+          </button>
+          <button
+            type="button"
+            className="ws-tab-close"
+            title="Close terminal tab (terminates session)"
+            onClick={e => {
+              e.stopPropagation();
+              closeFileTab(id);
+            }}
+            onContextMenu={e => openTabMenu(e, id, termSession.title)}
+          >
+            ×
+          </button>
+        </div>
+      );
+    }
+
+    const file = resolveFileMessage(id);
+    if (!file?.path) return null;
+    const isActive = id === selectedFileId;
+    const isTabMenuOpenForThis = tabMenuTarget?.fileIndex === id;
+    return (
+      <div
+        key={id}
+        className={`ws-tab ${isActive ? 'active' : ''} ${isTabMenuOpenForThis ? 'menu-open' : ''}`}
+        title={`${file.path} (Right-click anywhere on tab for Tab Menu)`}
+        onContextMenu={e => openTabMenu(e, id, file.path)}
+      >
+        <button
+          type="button"
+          className="ws-tab-label"
+          onClick={() => setSelectedFileId(id)}
+          onContextMenu={e => openTabMenu(e, id, file.path)}
+        >
+          {getFileBaseName(file.path)}
+        </button>
+        <button
+          type="button"
+          className="ws-tab-close"
+          title="Close tab (keeps file in workspace)"
+          onClick={e => {
+            e.stopPropagation();
+            closeFileTab(id);
+          }}
+          onContextMenu={e => openTabMenu(e, id, file.path)}
+        >
+          ×
+        </button>
+      </div>
+    );
+  });
+
+  const toolbarExtras = (
+    <>
+      {currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, currentFile.mimeType) && (
+        <div className="ce-editor-tools-group">
+          <button
+            type="button"
+            className={`ce-tool-btn ${isFindOpen && !isRenameSymbolMode ? 'active' : ''}`}
+            onClick={() => {
+              if (isFindOpen && !isRenameSymbolMode) setIsFindOpen(false);
+              else openFindBar({ replace: false });
+            }}
+            title="Find / Search in File (Ctrl+F)"
+          >
+            🔍
+          </button>
+          <button
+            type="button"
+            className={`ce-tool-btn ${isFindOpen && isRenameSymbolMode ? 'active' : ''}`}
+            onClick={() => {
+              if (isFindOpen && isRenameSymbolMode) setIsFindOpen(false);
+              else openFindBar({ renameSymbol: true });
+            }}
+            title="Rename Symbol / Identifier across File (F2)"
+          >
+            ab✎
+          </button>
+          <button
+            type="button"
+            className={`ce-tool-btn ${isGoToLineOpen ? 'active' : ''}`}
+            onClick={() => {
+              setIsFindOpen(false);
+              setIsGoToLineOpen(v => !v);
+              setGoToLineInput(String(cursorPos.ln));
+            }}
+            title="Go to Line (Ctrl+G)"
+          >
+            :Ln
+          </button>
+          <button
+            type="button"
+            className={`ce-tool-btn ${wordWrap ? 'active' : ''}`}
+            onClick={() => setWordWrap(w => !w)}
+            title="Toggle Word Wrap (Alt+Z)"
+          >
+            ↵
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="ce-spawn-term-btn"
+        onClick={handleSpawnTerminalTab}
+        title="Open a new persistent Terminal tab (runs in background until tab is closed)"
+      >
+        &gt;_+
+      </button>
+      {isWriteMode && currentFile && !isSelectedTabTerminal && isTextFileEntry(currentFile.path, currentFile.mimeType) && (
+        <button
+          type="button"
+          className={`ce-diff-mode-pill ${isDiffPreviewActive ? 'active' : ''}`}
+          onClick={() => setIsDiffPreviewActive(v => !v)}
+          title={
+            isDiffPreviewActive
+              ? 'Switch to editable Code View'
+              : 'Inspect Diff Preview against file on disk'
+          }
+        >
+          {isDiffPreviewActive ? '⇄ Diff Preview' : '✎ Edit Code'}
+        </button>
+      )}
+      {saveState !== 'idle' && (
+        <span className={`ce-save ${saveState === 'error' ? 'ce-danger' : ''}`}>
+          {{ saving: 'Saving...', saved: '✓ Saved', error: 'Save failed' }[saveState]}
+        </span>
+      )}
+    </>
+  );
+
+  const banners = (
+    <>
+      {isFindOpen && currentFile && !isSelectedTabTerminal && (
+        <div className="ce-find-bar">
+          <div className="ce-find-row">
+            <button
+              type="button"
+              className="ce-find-chevron"
+              onClick={() => setIsReplaceExpanded(v => !v)}
+              title={isReplaceExpanded ? 'Hide Replace' : 'Show Replace (Ctrl+H)'}
+            >
+              {isReplaceExpanded ? '▾' : '▸'}
+            </button>
+            <input
+              ref={findInputRef}
+              type="text"
+              className="ce-find-input"
+              value={findQuery}
+              placeholder={
+                isRenameSymbolMode
+                  ? 'Symbol to rename...'
+                  : 'Find in file (Enter = Next, Shift+Enter = Prev)...'
+              }
+              onChange={e => {
+                setFindQuery(e.target.value);
+                setActiveMatchIndex(0);
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (e.shiftKey) handleFindPrevious();
+                  else handleFindNext();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setIsFindOpen(false);
+                }
+              }}
+            />
+            <div className="ce-find-toggles">
+              <button
+                type="button"
+                className={`ce-find-opt ${findCaseSensitive ? 'active' : ''}`}
+                onClick={() => setFindCaseSensitive(v => !v)}
+                title="Match Case (Aa)"
+              >
+                Aa
+              </button>
+              <button
+                type="button"
+                className={`ce-find-opt ${findWholeWord ? 'active' : ''}`}
+                onClick={() => setFindWholeWord(v => !v)}
+                title="Match Whole Word (\b)"
+              >
+                [ab]
+              </button>
+              <button
+                type="button"
+                className={`ce-find-opt ${findRegex ? 'active' : ''}`}
+                onClick={() => setFindRegex(v => !v)}
+                title="Use Regular Expression (.*)"
+              >
+                .*
+              </button>
+            </div>
+            <span className="ce-find-count">
+              {findQuery
+                ? searchMatches.length > 0
+                  ? `${activeMatchIndex + 1} of ${searchMatches.length}`
+                  : '0 results'
+                : ''}
+            </span>
+            <button
+              type="button"
+              className="ce-find-nav-btn"
+              disabled={searchMatches.length === 0}
+              onClick={handleFindPrevious}
+              title="Find Previous (Shift+Enter)"
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              className="ce-find-nav-btn"
+              disabled={searchMatches.length === 0}
+              onClick={handleFindNext}
+              title="Find Next (Enter)"
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              className="ce-find-close-btn"
+              onClick={() => setIsFindOpen(false)}
+              title="Close Find Bar (Esc)"
+            >
+              ✕
+            </button>
+          </div>
+          {isReplaceExpanded && (
+            <div className="ce-find-row ce-replace-row">
+              <span className="ce-replace-label">{isRenameSymbolMode ? 'Rename:' : 'Replace:'}</span>
+              <input
+                ref={replaceInputRef}
+                type="text"
+                className="ce-find-input"
+                value={replaceQuery}
+                placeholder={isRenameSymbolMode ? 'New symbol identifier...' : 'Replace with...'}
+                onChange={e => setReplaceQuery(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (isRenameSymbolMode || e.ctrlKey || e.metaKey) handleReplaceAllMatches();
+                    else handleReplaceCurrentMatch();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setIsFindOpen(false);
+                  }
+                }}
+              />
+              {!isRenameSymbolMode && (
+                <button
+                  type="button"
+                  className="ce-replace-btn"
+                  disabled={searchMatches.length === 0}
+                  onClick={handleReplaceCurrentMatch}
+                  title="Replace Current Match (Enter)"
+                >
+                  Replace
+                </button>
+              )}
+              <button
+                type="button"
+                className="ce-replace-btn ce-replace-all-btn"
+                disabled={searchMatches.length === 0}
+                onClick={handleReplaceAllMatches}
+                title={
+                  isRenameSymbolMode
+                    ? 'Rename All Symbol Occurrences (Enter)'
+                    : 'Replace All Matches (Ctrl+Enter)'
+                }
+              >
+                {isRenameSymbolMode
+                  ? `Rename All (${searchMatches.length})`
+                  : `Replace All (${searchMatches.length})`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isGoToLineOpen && currentFile && !isSelectedTabTerminal && (
+        <div className="ce-find-bar ce-gotoline-bar">
+          <div className="ce-find-row">
+            <span className="ce-replace-label">Go to Line (1–{lines.length}):</span>
+            <input
+              type="number"
+              min={1}
+              max={Math.max(1, lines.length)}
+              autoFocus
+              className="ce-find-input"
+              style={{ maxWidth: '140px' }}
+              value={goToLineInput}
+              onChange={e => setGoToLineInput(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const n = Number.parseInt(goToLineInput, 10);
+                  if (Number.isFinite(n)) handleJumpToLine(n);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setIsGoToLineOpen(false);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="ce-replace-btn ce-replace-all-btn"
+              onClick={() => {
+                const n = Number.parseInt(goToLineInput, 10);
+                if (Number.isFinite(n)) handleJumpToLine(n);
+              }}
+            >
+              Go
+            </button>
+            <button
+              type="button"
+              className="ce-find-close-btn"
+              onClick={() => setIsGoToLineOpen(false)}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isWriteMode &&
+        isDiffPreviewActive &&
+        currentFile &&
+        !isSelectedTabTerminal &&
+        isTextFileEntry(currentFile.path, currentFile.mimeType) && (
+          <div className={`ce-diff-banner ${currentFileExistsOnDisk ? 'is-overwrite' : 'is-create'}`}>
+            <div className="ce-diff-banner-left">
+              <span className="ce-diff-badge">
+                {currentFileExistsOnDisk ? '⚠️ OVERWRITE DIFF' : '✨ NEW FILE PREVIEW'}
+              </span>
+              <span className="ce-diff-path" title={currentFile.path}>
+                {currentFile.path}
+              </span>
+            </div>
+            <div className="ce-diff-banner-right">
+              {currentFileDiff ? (
+                currentFileExistsOnDisk && currentFileDiff.identical ? (
+                  <span className="ce-diff-stat-same">No changes (identical to disk)</span>
+                ) : (
+                  <>
+                    <span className="ce-diff-stat-add">+{currentFileDiff.added}</span>
+                    <span className="ce-diff-stat-del">-{currentFileDiff.removed}</span>
+                  </>
+                )
+              ) : (
+                <span className="ce-diff-stat-same">Disk comparison unavailable</span>
+              )}
+              <button
+                type="button"
+                className="ce-diff-toggle-inline"
+                onClick={() => setIsDiffPreviewActive(false)}
+              >
+                Edit Code
+              </button>
+            </div>
+          </div>
+        )}
+    </>
+  );
+
+  return (
+    <WorkspaceShell
+      shell={shell}
+      className="ce-root"
+      mainClassName="ce-editor"
+      onClick={closeAllMenus}
+      isTyping={isTyping}
+      leftSidebar={leftSidebar}
+      overlays={overlays}
+      tabs={tabNodes}
+      toolbarExtras={toolbarExtras}
+      banners={banners}
+    >
+      {terminalSessions.length > 0 && (
+        <div className="ce-terminals-layer" style={{ display: isSelectedTabTerminal ? 'flex' : 'none' }}>
+          {terminalSessions.map(session => (
+            <BrowserTerminalPane
+              key={session.id}
+              session={session}
+              isActive={selectedFileId === session.id}
+              getFilesSnapshot={getFilesSnapshotForTerminal}
+              getFileHistoriesSnapshot={getFileHistoriesSnapshotForTerminal}
+              resolveFileContentById={resolveFileContentById}
+              onUpsertWorkspaceFile={handleTerminalUpsertFile}
+              onDeleteWorkspaceFile={handleTerminalDeleteFile}
+              onOpenWorkspaceFile={idx => openFileTab(idx, true)}
+              onCloseTerminalTab={tabId => closeFileTab(tabId)}
+              onRunningChange={handleTerminalRunningChange}
+            />
+          ))}
+          {isSelectedTabTerminal && (
+            <div className="ce-statusbar">
+              <span className="ce-statusbar-path">
+                &gt;_ {terminalSessions.find(t => t.id === selectedFileId)?.title || 'Terminal'}
+              </span>
+              <div className="ce-statusbar-metrics">
+                <span>{runningTerminalIds.has(selectedFileId || '') ? '● RUNNING' : '● IDLE'}</span>
+                <span>{terminalSessions.length} active terminal(s)</span>
+                <span>XTERM.JS</span>
+                <span>UTF-8</span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isSelectedTabTerminal &&
+        (!currentFile?.path ? (
+          <div className="ce-empty-workspace">
+            <span className="ce-empty-icon">📄</span>
+            <p className="ce-empty">
+              Select a file from the sidebar, click <strong>＋</strong> to create one, or click{' '}
+              <strong>&gt;_+</strong> to open a terminal.
+            </p>
+            {hasReopenableClosedTab && (
+              <button
+                type="button"
+                className="ws-snapshot-return-btn"
+                style={{ marginTop: '8px' }}
+                onClick={() => reopenClosedFileTab(validFileIdsSet)}
+              >
+                ↺ Open Previously Closed Tab
+              </button>
+            )}
+          </div>
+        ) : isTextFileEntry(currentFile.path, currentFile.mimeType) ? (
+          isWriteMode && isDiffPreviewActive && currentFileDiff ? (
+            <>
+              <div className="ce-scroll ce-diff-scroll">
+                <div className="ce-diff-table">
+                  {currentFileDiff.lines.map((row, idx) => (
+                    <div key={idx} className={`ce-diff-row ce-diff-${row.type}`}>
+                      <span className="ce-diff-ln">{row.oldLineNum ?? ''}</span>
+                      <span className="ce-diff-ln">{row.newLineNum ?? ''}</span>
+                      <span className="ce-diff-sign">
+                        {row.type === 'add' ? '+' : row.type === 'del' ? '-' : ' '}
+                      </span>
+                      <span className="ce-diff-text">
+                        <Highlight theme={themes.vsDark} code={row.text || ' '} language={currentLanguage}>
+                          {({ tokens }) => (
+                            <>
+                              {(tokens[0] || []).map((token, key) => {
+                                const cleanContent = token.content.replace(/\r?\n$/, '');
+                                const cls = resolvePrismTokenClass(token.types, cleanContent);
+                                return cls ? (
+                                  <span key={key} className={cls}>{cleanContent}</span>
+                                ) : (
+                                  <React.Fragment key={key}>{cleanContent}</React.Fragment>
+                                );
+                              })}
+                            </>
+                          )}
+                        </Highlight>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="ce-statusbar">
+                <button
+                  type="button"
+                  className="ce-statusbar-path"
+                  title={`${currentFile.path} (Click to open File Menu)`}
+                  onClick={e => {
+                    if (selectedFileId) openFileMenu(e, selectedFileId, currentFile.path);
+                  }}
+                >
+                  <span>{getFileBaseName(currentFile.path)}</span>
+                </button>
+                <div className="ce-statusbar-metrics">
+                  <span>DIFF PREVIEW</span>
+                  <span>+{currentFileDiff.added} / -{currentFileDiff.removed}</span>
+                  <span>{lines.length} lines</span>
+                  <span>UTF-8</span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div ref={editorScrollRef} className="ce-scroll">
+                <div className="ce-gutter">
+                  {lines.map((_, i) => (
+                    <div key={i}>{i + 1}</div>
+                  ))}
+                </div>
+                <div className={`ce-editor-surface ${wordWrap ? 'is-wrapped' : ''}`}>
+                  <Highlight theme={themes.vsDark} code={fileContent} language={currentLanguage}>
+                    {({ tokens }) => {
+                      let runningCharOffset = 0;
+                      return (
+                        <pre className="ce-highlight-layer" aria-hidden="true">
+                          {tokens.map((line, lineIdx) => {
+                            const lineNodes = line.map((token, tokenIdx) => {
+                              const cleanContent = token.content.replace(/\r?\n$/, '');
+                              const tokenStart = runningCharOffset;
+                              runningCharOffset += cleanContent.length;
+                              const cls = resolvePrismTokenClass(token.types, cleanContent);
+                              return renderTokenWithSearchHighlights(
+                                cleanContent,
+                                tokenStart,
+                                cls,
+                                searchMatches,
+                                activeMatchIndex,
+                                `${lineIdx}-${tokenIdx}`,
+                              );
+                            });
+                            runningCharOffset += 1;
+                            return (
+                              <React.Fragment key={lineIdx}>
+                                {lineNodes}
+                                {lineIdx < tokens.length - 1 ? '\n' : null}
+                              </React.Fragment>
+                            );
+                          })}
+                          {fileContent.endsWith('\n') ? ' ' : null}
+                        </pre>
+                      );
+                    }}
+                  </Highlight>
+                  {isLoadingFileContent ? (
+                    <div className="ce-loading-overlay">Loading file content...</div>
+                  ) : (
+                    <textarea
+                      ref={codeTextareaRef}
+                      className="ce-code"
+                      aria-label={currentFile.path}
+                      wrap={wordWrap ? 'soft' : 'off'}
+                      spellCheck={false}
+                      rows={Math.max(lines.length, 1)}
+                      value={fileContent}
+                      onChange={e => {
+                        writeCurrent(e.target.value);
+                        updateCursorMetrics(e.target);
+                      }}
+                      onKeyDown={handleKeyDown}
+                      onClick={e => updateCursorMetrics(e.currentTarget)}
+                      onKeyUp={e => updateCursorMetrics(e.currentTarget)}
+                    />
+                  )}
+                </div>
+              </div>
+              <div className="ce-statusbar">
+                <button
+                  type="button"
+                  className="ce-statusbar-path"
+                  title={`${currentFile.path} (Click to open File Menu)`}
+                  onClick={e => {
+                    if (selectedFileId) openFileMenu(e, selectedFileId, currentFile.path);
+                  }}
+                >
+                  <span>{getFileBaseName(currentFile.path)}</span>
+                </button>
+                <div className="ce-statusbar-metrics">
+                  <span>{getFileExtensionLabel(currentFile.path)}</span>
+                  <button
+                    type="button"
+                    className="ce-statusbar-ln-btn"
+                    onClick={() => {
+                      setIsFindOpen(false);
+                      setIsGoToLineOpen(v => !v);
+                      setGoToLineInput(String(cursorPos.ln));
+                    }}
+                    title="Click to Go to Line (Ctrl+G)"
+                  >
+                    Ln {cursorPos.ln}, Col {cursorPos.col}
+                  </button>
+                  <span>{lines.length} lines</span>
+                  <span>UTF-8</span>
+                </div>
+              </div>
+            </>
+          )
+        ) : isLoadingFileContent ? (
+          <div className="ce-loading-overlay">Loading file content...</div>
+        ) : isCurrentFilePdf && fileContent ? (
+          <CodeEditorPdfPreview
+            dataUrl={fileContent}
+            filePath={currentFile.path}
+            selectedFileId={selectedFileId}
+            onOpenFileMenu={openFileMenu}
+          />
+        ) : isCurrentFileImage ? (
+          <div className="ce-preview-wrap">
+            <img className="ce-preview" src={fileContent} alt={getFileBaseName(currentFile.path)} />
+          </div>
+        ) : (
+          <p className="ce-empty">
+            Binary or unsupported file format ({getFileBaseName(currentFile.path)}).
+          </p>
+        ))}
+    </WorkspaceShell>
+  );
+});
+
+export default CodeEditorView;

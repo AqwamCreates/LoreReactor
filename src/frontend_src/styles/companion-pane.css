@@ -1,0 +1,215 @@
+/* =============================================================================
+   COMPONENT: COMPANION PANE (Strictly Right-Hand Character & Dialogue Panel)
+   src/frontend_src/components/CompanionPane.css
+   ============================================================================= */
+
+.cp-pane {
+  flex: 0 0 340px;
+  width: 340px;
+  min-width: 300px;
+  max-width: 380px;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  isolation: isolate;
+  transition: flex 0.25s ease, max-width 0.25s ease;
+}
+
+.cp-pane.is-expanded,
+.cp-pane:only-child {
+  flex: 1 1 0;
+  width: auto;
+  max-width: none;
+}
+
+.cp-pane > *,
+.cp-pane > .ce-side {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 25%, var(--social-bg) 0%, var(--bg) 80%);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+:where(.cp-pane) button:not(.pip-dialogue-action-btn):not(.action-format-toggle) {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.cp-pane .ce-stage-top-bar {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.cp-pane .ce-stage-status-pill {
+  pointer-events: auto;
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 15, 25, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 10.5px;
+}
+
+.cp-pane .ce-companion-switcher {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  max-width: 65%;
+  scrollbar-width: none;
+}
+
+.cp-pane .ce-companion-switcher::-webkit-scrollbar {
+  display: none;
+}
+
+.cp-pane .ce-companion-chip {
+  padding: 3px 9px !important;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 15, 25, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text);
+  transition: all 0.15s ease;
+}
+
+.cp-pane .ce-companion-chip.active,
+.cp-pane .ce-companion-chip:hover {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cp-pane .ce-pip-avatar-stage .ce-pip-avatar-img {
+  height: 88%;
+  width: 90%;
+  bottom: 8vh;
+  animation: cp-frameless-breathe 4s ease-in-out infinite;
+}
+
+.cp-pane .ce-pip-avatar-stage .ce-pip-avatar-img.attentive {
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 18px var(--accent-bg));
+}
+
+.cp-pane .ce-pip-avatar-stage .ce-pip-avatar-img.speaking {
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 22px var(--accent-border));
+  animation: pip-breathe 2.4s ease-in-out infinite;
+}
+
+.cp-pane .ce-pip-dialogue-box {
+  z-index: 2;
+  min-height: 155px;
+  max-height: 42%;
+  padding: 18px 16px 16px !important;
+}
+
+.cp-pane .ce-pip-dialogue-box.ce-dialogue-full {
+  flex: 1 1 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  border-top: none;
+  padding-top: 42px !important;
+}
+
+.cp-pane .ce-pip-dialogue-box .pip-dialogue-name {
+  top: auto !important;
+  bottom: calc(100% - 12px) !important;
+  left: 12px;
+  width: max-content;
+  max-width: calc(100% - 140px) !important;
+  padding: 4px 12px;
+  border-radius: 14px;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+  box-sizing: border-box;
+  z-index: 3;
+}
+
+.cp-pane .ce-pip-dialogue-box.ce-dialogue-full .pip-dialogue-name {
+  top: 10px !important;
+  bottom: auto !important;
+}
+
+.cp-pane .ce-pip-dialogue-box .pip-dialogue-actions {
+  top: -12px;
+  right: 12px;
+  gap: 4px;
+  z-index: 3;
+}
+
+.cp-pane .ce-pip-dialogue-box.ce-dialogue-full .pip-dialogue-actions {
+  top: 10px;
+}
+
+.cp-pane .ce-pip-dialogue-box .pip-dialogue-action-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 11.5px;
+}
+
+.cp-pane .ce-pip-dialogue-box .pip-dialogue-text,
+.cp-pane .ce-pip-dialogue-box .pip-dialogue-text .message-text {
+  font-size: 14px !important;
+  line-height: 1.55 !important;
+  margin-top: 6px;
+}
+
+.cp-pane .ce-pip-dialogue-box .pip-edit-textarea {
+  font-size: 13.5px !important;
+  line-height: 1.45 !important;
+}
+
+.cp-pane .pip-dialogue-action-btn-active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #fff !important;
+}
+
+@keyframes cp-frameless-breathe {
+  0%, 100% { transform: translateX(-50%) translateY(0) scale(1); }
+  50% { transform: translateX(-50%) translateY(-4px) scale(1.008); }
+}
+
+@media (max-width: 800px) {
+  .cp-pane {
+    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 280px;
+  }
+}

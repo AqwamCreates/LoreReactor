@@ -1,0 +1,122 @@
+name: 'Release'
+
+on:
+  push:
+    tags:
+      - 'v*' # Triggers whenever you push a version tag like v1.0.0
+  workflow_dispatch: # Also lets you trigger it manually from the GitHub Actions tab!
+
+jobs:
+  publish-tauri:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'windows-latest'
+            args: ''
+          - platform: 'ubuntu-22.04'
+            args: '--bundles deb,rpm' # no AppImage: it would bundle LGPL WebKitGTK and GTK
+          - platform: 'macos-latest'
+            args: '--target aarch64-apple-darwin'
+          - platform: 'macos-26-intel'
+            args: '--target x86_64-apple-darwin'
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: setup node
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: setup bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: install dependencies (ubuntu only)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils libxtst-dev libpng++-dev libasound2-dev libudev-dev
+
+      - name: install frontend dependencies
+        run: bun install
+
+      - name: compile node-pty (ubuntu only, it has no Linux prebuild)
+        if: runner.os == 'Linux'
+        run: npm rebuild node-pty
+
+      - name: ensure binaries directory exists
+        run: mkdir -p src-tauri/binaries
+
+      # ── Natively compile the sidecar for the current runner ──
+      - name: build sidecar (Windows)
+        if: matrix.platform == 'windows-latest'
+        run: node scripts/build-sidecar.mjs x86_64-pc-windows-msvc
+
+      - name: build sidecar (Linux)
+        if: runner.os == 'Linux'
+        run: node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
+
+      - name: build sidecar (macOS Apple Silicon)
+        if: contains(matrix.args, 'aarch64-apple-darwin')
+        run: node scripts/build-sidecar.mjs aarch64-apple-darwin
+
+      - name: build sidecar (macOS Intel)
+        if: contains(matrix.args, 'x86_64-apple-darwin')
+        run: node scripts/build-sidecar.mjs x86_64-apple-darwin
+
+      # ── Code signing: every secret is optional ──
+      # A missing secret arrives as an empty string, and Tauri would still try to use it,
+      # so only non-empty values are passed on to the build.
+      - name: export signing credentials that are set
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            if [ -n "${!name}" ]; then
+              printf '%s<<END_OF_SECRET\n%s\nEND_OF_SECRET\n' "$name" "${!name}" >> "$GITHUB_ENV"
+            fi
+          done
+
+      - name: import Windows certificate if set
+        if: runner.os == 'Windows'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) { exit 0 }
+          Set-Content -Path "$env:RUNNER_TEMP\certificate.b64" -Value $env:WINDOWS_CERTIFICATE
+          certutil -decode "$env:RUNNER_TEMP\certificate.b64" "$env:RUNNER_TEMP\certificate.pfx"
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $certificate = Import-PfxCertificate -FilePath "$env:RUNNER_TEMP\certificate.pfx" -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item "$env:RUNNER_TEMP\certificate.b64", "$env:RUNNER_TEMP\certificate.pfx"
+          @{ bundle = @{ windows = @{ certificateThumbprint = $certificate.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = 'http://timestamp.digicert.com' } } } | ConvertTo-Json -Depth 4 | Set-Content signing.conf.json
+          "SIGNING_ARGS=--config signing.conf.json" >> $env:GITHUB_ENV
+
+      # ── Build & Upload via official Tauri Action ──
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'LoreReactor v__VERSION__'
+          releaseBody: 'See the assets below to download and install LoreReactor for your platform.'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }} ${{ env.SIGNING_ARGS }}

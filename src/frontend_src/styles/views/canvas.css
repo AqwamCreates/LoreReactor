@@ -1,0 +1,233 @@
+/* MODE: CANVAS (shared drawing board) */
+.cv-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cv-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  color: var(--text-h);
+  font: 12px var(--mono);
+}
+
+.cv-btn,
+.cv-field {
+  height: 26px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--social-bg);
+  color: var(--text-h);
+  font: 12px var(--mono);
+}
+
+.cv-btn {
+  min-width: 30px;
+  padding: 0 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Fixed square dimensions so icon/visibility toggles never expand or contract */
+.cv-btn.cv-icon-btn {
+  width: 30px;
+  min-width: 30px;
+  max-width: 30px;
+  padding: 0;
+  flex: none;
+  line-height: 1;
+}
+
+.cv-btn:hover:not(:disabled) {
+  background: var(--bg);
+  border-color: var(--accent-border);
+}
+
+.cv-btn.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 8px var(--accent-bg);
+}
+
+.cv-btn:disabled,
+.ws-side-tab:disabled,
+.cv-row input[type='range']:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.cv-btn:focus-visible,
+.ws-side-tab:focus-visible,
+.cv-field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cv-field {
+  width: 76px;
+  padding: 0 6px;
+}
+
+.cv-dim-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.cv-dim-field {
+  width: 64px;
+}
+
+.cv-slider-label {
+  width: 50px;
+  flex: none;
+}
+
+.cv-px-readout {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-tab-input {
+  width: 160px;
+}
+
+.cv-row select.cv-field {
+  width: auto;
+  cursor: pointer;
+}
+
+.cv-btn input[type='color'] {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.cv-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+}
+
+.cv-row input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.cv-row > .cv-name {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.cv-layer-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-layer-alpha {
+  flex: none;
+  opacity: 0.65;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cv-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  container-type: size;
+  touch-action: none;
+  cursor: none;
+}
+
+.cv-view.pan {
+  cursor: grab;
+}
+
+.cv-paper {
+  position: relative;
+  flex: none;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.cv-paper > img,
+.cv-paper > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cv-paper > svg.cv-boxes,
+.cv-cursor {
+  mix-blend-mode: difference;
+}
+
+.cv-cursor {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+}
+
+.cv-cursor::before,
+.cv-cursor::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 19px;
+  height: 1.5px;
+  background: #fff;
+  transform: translate(-50%, -50%);
+}
+
+.cv-cursor::after {
+  width: 1.5px;
+  height: 19px;
+}
+
+.cv-float {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+

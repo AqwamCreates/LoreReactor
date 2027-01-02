@@ -1,0 +1,465 @@
+/* =============================================================================
+   COMPONENT: WORKSPACE SHELL (3-Column Layout + Shared Middle Workspace Frame)
+   src/frontend_src/components/WorkspaceShell.css
+   ============================================================================= */
+
+/* Suppress full-screen location background on .ws-root while keeping .pip-location-bg inside CompanionPane */
+.ws-root,
+.chat-container:has(.ws-root),
+*:has(> .ws-root) {
+  background-color: var(--bg, #0b0d14) !important;
+  background-image: none !important;
+}
+
+.chat-container:has(.ws-root) > div[class*="location-bg"],
+.chat-container:has(.ws-root) > div[class*="location-background"],
+.chat-container:has(.ws-root) > div[class*="location-vignette"],
+.chat-container:has(.ws-root) > img[class*="location-bg"],
+.chat-container:has(.ws-root) > img[class*="location-background"],
+.chat-container:has(.ws-root) > .chat-bg,
+.chat-container:has(.ws-root) > .chat-background,
+*:has(> .ws-root) > div[class*="location-bg"],
+*:has(> .ws-root) > div[class*="location-background"],
+*:has(> .ws-root) > div[class*="location-vignette"],
+*:has(> .ws-root) > img[class*="location-bg"],
+*:has(> .ws-root) > img[class*="location-background"] {
+  display: none !important;
+}
+
+/* ─── Outer Workspace Layout ──────────────────────────────────────────────── */
+.ws-root {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px clamp(8px, 1.5vw, 16px) 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-align: left;
+  font-family: var(--sans);
+  color: var(--text-h);
+  z-index: var(--layer-stage);
+}
+
+.ws-floating-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  flex-shrink: 0;
+}
+
+.ws-body {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.ws-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  box-sizing: border-box;
+}
+
+/* ─── Fill Window ─────────────────────────────────────────────────────────── */
+/* The header steps aside. The bottom dock auto-hides as usual, so chat stays within reach. */
+.chat-container:has(> .ws-root.is-filled) > .app-header {
+  display: none !important;
+}
+
+.ws-root.is-filled {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+/* Hidden rather than unmounted, so the companion's state is there again on collapse. */
+.ws-root.is-filled .cp-pane {
+  display: none;
+}
+
+.ws-root.is-filled .ws-main {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* ─── Shared Middle Workspace Panel & Tab Header ──────────────────────────── */
+.ws-main {
+  flex: 1 1 0;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ws-main:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-bg), 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.ws-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: var(--code-bg);
+  border-bottom: 1px solid var(--border);
+  min-height: 38px;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.ws-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.ws-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-tabs-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.ws-tab {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--social-bg);
+  color: var(--text-h);
+  font: 12.5px var(--mono);
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.ws-tab:hover,
+.ws-tab.menu-open {
+  border-color: var(--accent-border);
+}
+
+.ws-tab.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ws-tab-label,
+.ws-tab-close {
+  background: none;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ws-tab-label {
+  padding: 4px 8px 4px 10px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-tab-close {
+  padding: 4px 8px 4px 4px;
+  font-size: 13px;
+  opacity: 0.6;
+}
+
+.ws-tab-close:hover {
+  opacity: 1;
+  color: #ef4444;
+}
+
+/* ─── Snapshot Timeline Stepper & Turn Actions ────────────────────────────── */
+.ws-timeline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ws-branch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font: 700 12px var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ws-branch-pill:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.ws-turn-stepper,
+.ws-snapshot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.ws-step-btn {
+  min-width: 25px;
+  height: 23px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 12px/1 var(--sans);
+  white-space: nowrap;
+  color: var(--text-h);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ws-step-btn:hover:not(:disabled) {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.ws-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ws-step-btn.is-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ef4444;
+}
+
+.ws-step-btn.is-warn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+}
+
+.ws-step-btn.is-confirm {
+  background: rgba(16, 185, 129, 0.2);
+  color: #10b981;
+}
+
+.ws-turn-counter {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+  padding: 0 6px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.ws-turn-counter.is-past {
+  color: var(--accent);
+}
+
+/* ─── Pane Visibility Toggles ─────────────────────────────────────────────── */
+.ws-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ws-toggle-btn {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--social-bg);
+  color: var(--text-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.ws-toggle-btn:hover {
+  background: var(--bg);
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+}
+
+.ws-toggle-btn.is-active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  box-shadow: 0 0 8px var(--accent-bg);
+}
+
+/* ─── Historical Workspace Snapshot Banner ────────────────────────────────── */
+.ws-snapshot-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  background: var(--accent-bg);
+  border-bottom: 1px solid var(--accent-border);
+  color: var(--text-h);
+  font: 12px var(--sans);
+  flex-shrink: 0;
+}
+
+.ws-snapshot-return-btn {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font: 700 11.5px var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-snapshot-return-btn:hover {
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-root * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 800px) {
+  .ws-body {
+    flex-direction: column;
+  }
+}
+
+/* Tabbed left sidebar, shared by the Canvas and Web Browser views */
+.ws-side {
+  width: 236px;
+  flex: none;
+}
+
+.ws-side.is-expanded {
+  flex: 1 1 0;
+  width: auto;
+}
+
+.ws-side-tabs,
+.ws-side-footer {
+  padding: 5px 6px;
+  min-height: 38px;
+  box-sizing: border-box;
+  align-items: center;
+  background: var(--code-bg);
+  flex-shrink: 0;
+}
+
+.ws-side-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ws-side-footer {
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+
+.ws-side-footer > .ws-side-tab {
+  flex: 1;
+}
+
+.ws-side-tab {
+  height: 26px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--social-bg);
+  color: var(--text-h);
+  font: 12px var(--mono);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.ws-side-tab:hover:not(:disabled) {
+  background: var(--bg);
+  border-color: var(--accent-border);
+}
+
+.ws-side-tab.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ws-side-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+@media (max-width: 800px) {
+  .ws-side {
+    width: 100%;
+    max-height: 38%;
+  }
+}

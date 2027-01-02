@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#16171d" media="(prefers-color-scheme: dark)" />
+    <title>LoreReactor™</title>
+    <style>
+      :root {
+        --bg: #fff;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #16171d;
+        }
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--bg);
+        overflow: hidden;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+      }
+      #splash img {
+        width: min(260px, 50vmin);
+        height: auto;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <!-- Shown until React renders; centered immediately before JS/CSS bundles load -->
+      <div id="splash">
+        <img src="/pwa-512x512.png" alt="LoreReactor" />
+      </div>
+    </div>
+    <script type="module" src="/src/frontend_src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,258 @@
+// src/frontend_src/components/ChatInput.tsx
+
+import type React from 'react';
+import type { LanguageModelStrategy, InteractionData, Character, viewMode } from '../types';
+import { useGenerationStore } from '../hooks/useGenerationStore';
+import { useSlashAutocomplete } from '../hooks/useSlashAutocomplete';
+import { useUIStore } from '../hooks/useUIStore';
+import { FileDropArea } from './FileDropArea';
+import { SlashAutocompleteMenu } from './SlashAutocompleteMenu';
+
+interface ChatInputProps {
+    viewMode?: viewMode;
+    inputText: string;
+    setInputText: (text: string) => void;
+    pendingFiles: File[];
+    setPendingFiles: React.Dispatch<React.SetStateAction<File[]>>;
+    isRecording: boolean;
+    isListening?: boolean;
+    isMicLoading?: boolean;
+    isTranscribing?: boolean;
+    isLoading: boolean;
+    isModelReady: boolean | undefined;
+    isLanguageModelLoading: boolean;
+    modelStatusMessage: string;
+    hasSelectedSpeechToTextModel?: boolean;
+    hasSelectedTextToSpeechModel?: boolean;
+    hasEnabledNarrationTextType?: boolean;
+    localProtagonist: Character | null;
+    activeLanguageModelStrategy?: LanguageModelStrategy;
+    selectedLanguageModelId: string | null;
+    interactionData: InteractionData | null;
+    fileInputRef: React.RefObject<HTMLInputElement | null>;
+    textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+    onFileSelected: (e: React.ChangeEvent<HTMLInputElement>) => void;
+    onInstantSendFiles?: (files: File[]) => void;
+    onToggleMicrophone: () => void;
+    onSend: () => void;
+    onStopGeneration: () => void;
+    /** Cuts off a character who is talking. Returns false when nobody is. */
+    onInterrupt: (willSendMessage: boolean) => boolean;
+    onOpenLanguageModels: () => void;
+    onOpenSpeechToTextModels?: () => void;
+    onOpenTextToSpeechModels?: () => void;
+    onOpenProfiles?: () => void;
+}
+
+export function ChatInput({
+    viewMode,
+    inputText, setInputText, pendingFiles, setPendingFiles,
+    isRecording, isListening = false, isMicLoading = false, isTranscribing = false,
+    isLoading, isModelReady, isLanguageModelLoading, modelStatusMessage,
+    hasSelectedSpeechToTextModel = true,
+    hasSelectedTextToSpeechModel = true,
+    hasEnabledNarrationTextType = true,
+    localProtagonist, activeLanguageModelStrategy, selectedLanguageModelId,
+    interactionData,
+    fileInputRef, textareaRef,
+    onFileSelected, onInstantSendFiles, onToggleMicrophone, onSend, onStopGeneration, onInterrupt, onOpenLanguageModels,
+    onOpenSpeechToTextModels, onOpenTextToSpeechModels, onOpenProfiles,
+}: ChatInputProps) {
+    const isVideoChat = viewMode === 'video chat';
+    const isNarrating = useGenerationStore(s => s.isNarrating);
+    const isBottomUiHidden = useUIStore(s => s.isBottomUiHidden);
+    const showStopButton = isLoading || isNarrating;
+
+    const handleFilesDropped = (droppedFiles: File[]) => {
+        if (isLoading || !isModelReady || isBottomUiHidden) return;
+        if (isVideoChat && onInstantSendFiles) {
+            onInstantSendFiles(droppedFiles);
+        } else {
+            setPendingFiles(prev => [...prev, ...droppedFiles]);
+        }
+    };
+
+    const handleInternalFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = e.target.files ? Array.from(e.target.files) : [];
+        if (files.length > 0) {
+            if (isVideoChat && onInstantSendFiles) {
+                onInstantSendFiles(files);
+            } else {
+                onFileSelected(e);
+            }
+        }
+        requestAnimationFrame(() => { if (fileInputRef.current) fileInputRef.current.value = ''; });
+    };
+
+    const hasSendableInput = isVideoChat
+        ? pendingFiles.length > 0
+        : (inputText.length > 0 || pendingFiles.length > 0);
+
+    const isReadyToSend = Boolean(isModelReady) && Boolean(localProtagonist) && !isTranscribing && !isMicLoading && hasSendableInput;
+
+    /** Enter interrupts a talking character, as speaking over them does, then sends what was typed. */
+    const submitFromKeyboard = () => {
+        const interrupted = onInterrupt(isReadyToSend);
+        if (isReadyToSend && (interrupted || !isLoading)) onSend();
+    };
+
+    const slash = useSlashAutocomplete({
+        inputText, setInputText, interactionData, localProtagonist,
+        enabled: !isVideoChat,
+        focusInput: () => textareaRef.current?.focus(),
+        canSubmit: true,
+        onSubmit: submitFromKeyboard,
+    });
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (slash.handleKeyDown(e)) return;
+
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            // A held key, or the Enter that confirms IME text, must not cut anyone off.
+            if (!e.repeat && !e.nativeEvent.isComposing) submitFromKeyboard();
+        }
+    };
+
+    const micIcon = isMicLoading ? '⏳' : isTranscribing ? '📝' : isRecording ? '⏹' : isListening ? '👂' : '🎙️';
+    const micTitle = isMicLoading
+        ? 'Loading speech recognition...'
+        : isTranscribing
+            ? 'Transcribing audio...'
+            : isRecording
+                ? 'Stop recording'
+                : isListening
+                    ? 'Hands-free listening (speak to record, click to mute)'
+                    : 'Start voice input';
+    const isMicDisabled = (!isRecording && !isListening && (isVideoChat ? !isModelReady : (isLoading || !isModelReady))) || isMicLoading || isTranscribing;
+
+    const isSendDisabled = !showStopButton && (!hasSendableInput || !isModelReady || !localProtagonist || isTranscribing || isMicLoading);
+    const sendButtonIcon = showStopButton ? '⏹' : (isTranscribing || isMicLoading) ? '⏳' : !isModelReady ? '⏳' : '↑';
+
+    const showLmBanner = !activeLanguageModelStrategy && !isModelReady;
+    const showSttBanner = isVideoChat && !hasSelectedSpeechToTextModel;
+    const showTtsBanner = isVideoChat && !hasSelectedTextToSpeechModel;
+    const showNarrationBanner = isVideoChat && hasSelectedTextToSpeechModel && !hasEnabledNarrationTextType;
+    const hasAnyBanner = showLmBanner || showSttBanner || showTtsBanner || showNarrationBanner;
+
+    return (
+        <FileDropArea
+            disabled={isLoading || !isModelReady || isBottomUiHidden}
+            onDropFiles={handleFilesDropped}
+            overlayTitle="Drop Files to Send"
+            overlaySubtitle="Files will be instantly transmitted to the call"
+            className="input-wrapper"
+            style={{ 
+                position: 'relative', 
+                height: 'auto', 
+                flex: '0 0 auto', 
+                overflow: 'visible' 
+            }}
+        >
+            {hasAnyBanner && (
+                <div className="model-status-banner-stack">
+                    {showLmBanner && (
+                        <div className={`model-status-banner ${!selectedLanguageModelId ? 'model-status-warning' : 'model-status-loading'}`}>
+                            {!selectedLanguageModelId && <span className="model-status-icon">🤖</span>}
+                            {isLanguageModelLoading && <span className="model-status-spinner" />}
+                            <span className="model-status-text">{modelStatusMessage}</span>
+                            {!selectedLanguageModelId && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenLanguageModels}>Open Language Models</button>
+                            )}
+                        </div>
+                    )}
+
+                    {showSttBanner && (
+                        <div className="model-status-banner model-status-warning">
+                            <span className="model-status-icon">🎙️</span>
+                            <span className="model-status-text">No Speech-to-Text model selected- voice input disabled.</span>
+                            {onOpenSpeechToTextModels && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenSpeechToTextModels}>Open STT Models</button>
+                            )}
+                        </div>
+                    )}
+
+                    {showTtsBanner && (
+                        <div className="model-status-banner model-status-warning">
+                            <span className="model-status-icon">🗣️</span>
+                            <span className="model-status-text">No Text-to-Speech model selected- voice replies muted.</span>
+                            {onOpenTextToSpeechModels && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenTextToSpeechModels}>Open TTS Models</button>
+                            )}
+                        </div>
+                    )}
+
+                    {showNarrationBanner && (
+                        <div className="model-status-banner model-status-warning">
+                            <span className="model-status-icon">👤</span>
+                            <span className="model-status-text">Voice narration is disabled in the active Profile.</span>
+                            {onOpenProfiles && (
+                                <button type="button" className="model-status-action-button" onClick={onOpenProfiles}>Open Profiles</button>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {!isVideoChat && pendingFiles.length > 0 && (
+                <div className="attachment-strip">
+                    {pendingFiles.map((f, i) => (
+                        <div key={`${f.name}-${i}`} className="attachment-chip">
+                            <span className="attachment-name">{f.name}</span>
+                            <span className="attachment-size">{(f.size / 1024).toFixed(1)} KB</span>
+                            <button type="button" onClick={() => setPendingFiles(p => p.filter((_, j) => j !== i))} className="attachment-remove">×</button>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {slash.isOpen && <SlashAutocompleteMenu {...slash.menuProps} />}
+
+            <div className="input-area">
+                <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isLoading || !isModelReady}
+                    className="attach-button toolbar-button"
+                    title={isVideoChat ? 'Attach and instantly send file' : 'Attach files'}
+                >
+                    📎
+                </button>
+                <input ref={fileInputRef} type="file" multiple hidden onChange={handleInternalFileSelected} />
+                
+                <button
+                    type="button"
+                    onClick={onToggleMicrophone}
+                    disabled={isMicDisabled}
+                    className={`attach-button toolbar-button ${isRecording ? 'stt-mic-active' : ''} ${isTranscribing ? 'stt-mic-transcribing' : ''}`}
+                    title={micTitle}
+                >
+                    {micIcon}
+                </button>
+
+                {!isVideoChat && (
+                    <textarea
+                        ref={textareaRef}
+                        value={inputText}
+                        onChange={e => setInputText(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        {...slash.inputAriaProps}
+                        placeholder={isModelReady ? `Chat as ${localProtagonist?.name || 'User'}. Type / for commands.` : isLanguageModelLoading ? 'Warming up... please wait' : 'Load a model to start chatting...'}
+                        className="chat-input"
+                    />
+                )}
+                {!isVideoChat && (
+                    <button
+                        type="button"
+                        onClick={showStopButton ? onStopGeneration : onSend}
+                        disabled={isSendDisabled}
+                        className={`send-button ${isSendDisabled && !showStopButton ? 'send-button-disabled' : ''}`}
+                        title={showStopButton ? 'Stop generation / audio' : 'Send message'}
+                    >
+                        {sendButtonIcon}
+                    </button>
+                )}
+            </div>
+        </FileDropArea>
+    );
+}
